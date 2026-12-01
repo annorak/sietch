@@ -1,0 +1,170 @@
+families:
+  building_trades:
+    typical_issuers: [City, county, township]
+    permit_types:
+      - code: building
+        name: Building permit
+        description: Construction or alteration of a building.
+      - code: electrical
+        name: Electrical permit
+        description: Installation or alteration of electrical wiring and equipment.
+      - code: plumbing
+        name: Plumbing permit
+        description: Installation or alteration of plumbing systems.
+      - code: mechanical
+        name: Mechanical permit
+        description: Installation or alteration of heating, cooling, or ventilation systems.
+      - code: roofing
+        name: Roofing permit
+        description: Installation, replacement, or repair of a roof.
+      - code: solar_pv
+        name: Solar photovoltaic permit
+        description: Installation of a photovoltaic energy system.
+      - code: demolition
+        name: Demolition permit
+        description: Removal of a building or structure.
+      - code: certificate_of_occupancy
+        name: Certificate of occupancy
+        description: Authorization to occupy a building for its approved use.
+  land_use_zoning:
+    typical_issuers: [City, county]
+    permit_types:
+      - code: zoning_permit
+        name: Zoning permit
+        description: Authorization of a use or development under local zoning rules.
+      - code: variance
+        name: Zoning variance
+        description: Permission to deviate from a zoning requirement on a specific property.
+      - code: conditional_use
+        name: Conditional use permit
+        description: Approval of a land use subject to specified conditions.
+      - code: subdivision_plat
+        name: Subdivision plat approval
+        description: Approval of a plat that divides land into lots.
+      - code: site_plan
+        name: Site plan approval
+        description: Approval of the layout and development of a site.
+  right_of_way_transportation:
+    typical_issuers: [City, county, state DOT]
+    permit_types:
+      - code: row_encroachment
+        name: Right-of-way encroachment permit
+        description: Placement of improvements or objects in a public right of way.
+      - code: driveway
+        name: Driveway permit
+        description: Construction or alteration of driveway access to a public road.
+      - code: street_cut
+        name: Street cut permit
+        description: Excavation in a public street.
+      - code: oversize_overweight
+        name: Oversize or overweight vehicle permit
+        description: Movement of a vehicle or load that exceeds road size or weight limits.
+  fire_hazmat:
+    typical_issuers: [Fire district, city, state fire marshal]
+    permit_types:
+      - code: fire_operational
+        name: Fire operational permit
+        description: Operation of an activity subject to fire code approval.
+      - code: fire_construction
+        name: Fire construction permit
+        description: Construction or installation work subject to fire code approval.
+      - code: hazmat_storage
+        name: Hazardous materials storage permit
+        description: Storage of hazardous materials at a specified site.
+  environmental_water:
+    typical_issuers: [EPA, state environmental agency, Army Corps of Engineers]
+    permit_types:
+      - code: npdes_discharge
+        name: NPDES discharge permit
+        description: Discharge of pollutants under the National Pollutant Discharge Elimination System.
+      - code: stormwater_construction
+        name: Construction stormwater permit
+        description: Stormwater discharges associated with construction activity.
+      - code: wetlands_404
+        name: Section 404 permit
+        description: Discharge of dredged or fill material into waters covered by Section 404.
+      - code: water_quality_401
+        name: Section 401 water quality certification
+        description: Certification of water quality compliance for a federally licensed or permitted activity.
+  environmental_air:
+    typical_issuers: [State or local air district, EPA]
+    permit_types:
+      - code: air_construction
+        name: Air construction permit
+        description: Construction or modification of a source of air emissions.
+      - code: air_operating_title_v
+        name: Title V air operating permit
+        description: Operation of an air emissions source subject to Title V.
+  environmental_waste:
+    typical_issuers: [State environmental agency, EPA]
+    permit_types:
+      - code: hazardous_waste_rcra
+        name: RCRA hazardous waste permit
+        description: Treatment, storage, or disposal of hazardous waste under RCRA.
+      - code: solid_waste_facility
+        name: Solid waste facility permit
+        description: Construction or operation of a solid waste facility.
+  health:
+    typical_issuers: [County or state health department]
+    permit_types:
+      - code: food_establishment
+        name: Food establishment permit
+        description: Operation of an establishment that prepares or sells food.
+      - code: septic_onsite
+        name: Onsite wastewater permit
+        description: Installation or alteration of an onsite sewage treatment system.
+      - code: private_well
+        name: Private well permit
+        description: Construction or alteration of a private water well.
+      - code: public_pool
+        name: Public pool permit
+        description: Construction or operation of a public swimming pool.
+  energy_natural_resources:
+    typical_issuers: [State agencies, BLM, FERC]
+    permit_types:
+      - code: oil_gas_drilling
+        name: Oil and gas drilling permit
+        description: Drilling a well to explore for or produce oil or gas.
+      - code: mining
+        name: Mining permit
+        description: Extraction of minerals at a specified site.
+      - code: water_rights
+        name: Water rights authorization
+        description: Diversion or use of water under a water right.
+      - code: energy_facility_siting
+        name: Energy facility siting permit
+        description: Approval of the location of an energy facility.
+      - code: hydropower_license
+        name: Hydropower license
+        description: Construction or operation of a licensed hydroelectric project.
+  telecom_aviation:
+    typical_issuers: [FCC, FAA, city]
+    permit_types:
+      - code: antenna_structure
+        name: Antenna structure registration
+        description: Registration of an antenna support structure.
+      - code: wireless_license
+        name: Wireless license
+        description: Authorization to operate a wireless radio service.
+      - code: faa_obstruction
+        name: FAA obstruction determination
+        description: Review of a proposed structure for its effects on navigable airspace.
+      - code: small_cell
+        name: Small cell permit
+        description: Installation of small wireless facilities.
+  events_film:
+    typical_issuers: [City]
+    permit_types:
+      - code: special_event
+        name: Special event permit
+        description: Authorization to hold a special event at a specified place and time.
+      - code: film
+        name: Film permit
+        description: Authorization to film at a specified location.
+  alcohol:
+    typical_issuers: [State, city]
+    permit_types:
+      - code: liquor_premises
+        name: Alcohol premises license
+        description: Sale or service of alcoholic beverages at a licensed premises.
+review: []

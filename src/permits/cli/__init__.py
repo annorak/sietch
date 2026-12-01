@@ -1,5 +1,8 @@
 """Operator commands."""
 
+from pathlib import Path
+from typing import Annotated
+
 import typer
 from pydantic import ValidationError
 from pydantic_settings.exceptions import SettingsError
@@ -30,6 +33,20 @@ def doctor() -> None:
         raise typer.Exit(1) from None
     if not run_doctor(settings):
         raise typer.Exit(1)
+
+
+@app.command()
+def load_taxonomy(
+    path: Annotated[
+        Path, typer.Option(exists=True, dir_okay=False, readable=True)
+    ] = Path("config/taxonomy.yaml"),
+) -> None:
+    """Upsert the reviewed permit types by code."""
+    from permits.core.config import load_settings
+    from permits.db.taxonomy import upsert_permit_types
+
+    count = upsert_permit_types(path, load_settings().database_url.get_secret_value())
+    typer.echo(f"Loaded {count} permit types")
 
 
 def main() -> None:

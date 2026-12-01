@@ -335,7 +335,7 @@ These are the rules that keep the system correct. Every code review checks them.
 | `staging` | Integration tests against a handful of real, low-traffic sources | Small RDS | Separate S3 bucket | Glue database `permits_staging` |
 | `prod` | The backfill | RDS sized in Phase 3 | Production S3 bucket | Glue database `permits` |
 
-From the repository root, run `docker compose up -d && uv run permits doctor`. Compose starts Postgres 16 and MinIO on loopback and creates the local bucket. The SQL catalog uses the same Postgres database. Iceberg stores its table files under `warehouse/` in MinIO. The local defaults work without an environment file. To override them, copy `.env.example` to `.env` or set process environment variables.
+From the repository root, run `docker compose up -d && uv run alembic upgrade head && uv run permits doctor`. Compose starts Postgres 16 and MinIO on loopback and creates the local bucket. The SQL catalog uses the same Postgres database. Iceberg stores its table files under `warehouse/` in MinIO. The local defaults work without an environment file. To override them, copy `.env.example` to `.env` or set process environment variables.
 
 Doctor requires the second conditional upload to return HTTP 412 on every run. If an emulator accepts it, upgrade the emulator. A separate existence check cannot protect concurrent writes.
 
@@ -626,7 +626,7 @@ WHERE origin IN ('manual', 'records_request');
 
 ### 8.4 Permit taxonomy v1
 
-The taxonomy lives in `config/taxonomy.yaml` and is reviewed like code. Each family has codes; each code says which kinds of issuers typically issue it.
+After upgrading the database, run `uv run permits load-taxonomy` from the repository root to insert or update codes from `config/taxonomy.yaml` in one transaction. Codes absent from the file retain their existing rows. The taxonomy is reviewed like code. Each family has codes; each code says which kinds of issuers typically issue it.
 
 | Family | Example codes | Typical issuers |
 |---|---|---|
@@ -1422,7 +1422,7 @@ Pause the affected hosts and sources immediately. Forward the notice to counsel 
 
 | Command | What it does |
 |---|---|
-| `permits doctor` | Checks connectivity and permissions for Postgres, S3, Glue and egress |
+| `permits doctor` | Checks the Postgres migration revision against the packaged head and probes S3, the Iceberg catalog and egress |
 | `permits issuers load <seed> [--sha256 <hash>]` | Loads a seed list: `census-puf`, `bps`, `federal-inventory` or `tribes` from an ingested file (by its hash), or `research` from `config/agencies/` |
 | `permits cells generate` | Builds or updates cells from the rules |
 | `permits cells sample --n 100` | Exports random cells for a spot check |

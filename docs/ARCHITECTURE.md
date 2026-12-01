@@ -82,6 +82,6 @@ Each row supplies the same connector interface. A new source on a known platform
 
 ## Validation
 
-Run `uv run mypy` to check the entire package in strict mode, `uv run pytest` to enforce the import boundaries, and `uv run ruff check .` plus `uv run ruff format --check .` to check style.
+Start the test database with `docker compose up -d --wait postgres`. The migration tests create and drop their own databases on that service. Run `uv run mypy` to check the entire package in strict mode, `uv run pytest` to exercise the schema and enforce the import boundaries, and `uv run ruff check .` plus `uv run ruff format --check .` to check style.
 
 Run `uv run pre-commit install` to enable the local Git hook. Run `uv run pre-commit run --all-files` to run the same quality checks as CI. CI also starts the Compose stack and runs `permits doctor` twice against the same bucket.

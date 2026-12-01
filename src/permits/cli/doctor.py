@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from ipaddress import ip_address
+from pathlib import Path
 from time import monotonic, sleep
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -11,6 +12,7 @@ import httpx
 import psycopg
 import pyarrow as pa  # type: ignore[import-untyped]
 import typer
+from alembic.script import ScriptDirectory
 from botocore.config import Config
 from botocore.exceptions import ClientError
 from pyiceberg.catalog import load_catalog
@@ -41,10 +43,22 @@ def check_postgres(settings: Settings) -> str:
         connection.cursor() as cursor,
     ):
         cursor.execute("SET statement_timeout = '10s'")
-        cursor.execute("SELECT 1")
-        if cursor.fetchone() != (1,):
-            raise ProbeFailure("Postgres SELECT 1 returned an unexpected result")
-    return "SELECT 1"
+        try:
+            cursor.execute("SELECT version_num FROM alembic_version")
+        except psycopg.errors.UndefinedTable as error:
+            raise ProbeFailure(
+                "migrations missing; run uv run alembic upgrade head"
+            ) from error
+        applied = {version for (version,) in cursor.fetchall()}
+    revisions = ScriptDirectory(
+        Path(__file__).resolve().parents[1] / "db" / "migrations"
+    )
+    heads = set(revisions.get_heads())
+    if not heads or applied != heads:
+        raise ProbeFailure(
+            "migrations differ from package head; check uv run alembic current"
+        )
+    return "migrations at head (" + ", ".join(sorted(heads)) + ")"
 
 
 def create_s3_client(settings: Settings) -> "S3Client":

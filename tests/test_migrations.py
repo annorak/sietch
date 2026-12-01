@@ -1,0 +1,175 @@
+import subprocess
+import sys
+from uuid import uuid4
+
+import psycopg
+import pytest
+from psycopg import errors, sql
+
+COMPOSE_URL = "postgresql://permits:permits@127.0.0.1:5432"
+TABLES = {
+    "issuers",
+    "permit_types",
+    "cells",
+    "candidates",
+    "sources",
+    "source_cells",
+    "tasks",
+    "hosts",
+    "fetch_staging",
+    "records_requests",
+    "completeness_checks",
+}
+
+
+@pytest.fixture
+def database_url():
+    name = f"permits_test_{uuid4().hex}"
+    identifier = sql.Identifier(name)
+    with psycopg.connect(f"{COMPOSE_URL}/postgres", autocommit=True) as admin:
+        admin.execute(
+            sql.SQL("CREATE DATABASE {} TEMPLATE template0").format(identifier)
+        )
+        try:
+            yield f"{COMPOSE_URL}/{name}"
+        finally:
+            admin.execute(sql.SQL("DROP DATABASE {}").format(identifier))
+
+
+def migrate(url, direction, revision):
+    subprocess.run(
+        [sys.executable, "-m", "alembic", direction, revision],
+        env={"ENVIRONMENT": "local", "DATABASE_URL": url},
+        check=True,
+    )
+
+
+@pytest.fixture
+def db(database_url):
+    migrate(database_url, "upgrade", "head")
+    with psycopg.connect(database_url) as connection:
+        connection.execute(
+            "INSERT INTO issuers (issuer_id, level, kind, name, seed_source) "
+            "VALUES ('city', 'local', 'municipality', 'Test City', 'fixture')"
+        )
+        connection.execute(
+            "INSERT INTO permit_types (code, family, name, description) "
+            "VALUES ('test_type', 'test_family', 'Test permit', 'Test description')"
+        )
+        connection.execute(
+            "INSERT INTO sources (source_id, issuer_id, platform, config) "
+            "VALUES ('portal', 'city', 'socrata', '{}')"
+        )
+        yield connection
+
+
+def test_tasks_reject_duplicate_work(db):
+    insert = (
+        "INSERT INTO tasks (source_id, kind, params, params_hash, host) "
+        "VALUES ('portal', 'page', '{}', 'same-hash', 'example.test')"
+    )
+    db.execute(insert)
+    with pytest.raises(errors.UniqueViolation):
+        db.execute(insert)
+
+
+def test_blocked_cell_requires_reason(db):
+    insert = (
+        "INSERT INTO cells (issuer_id, permit_type, status, reason) "
+        "VALUES ('city', 'test_type', 'blocked', %s)"
+    )
+    with pytest.raises(errors.CheckViolation), db.transaction():
+        db.execute(insert, (None,))
+    db.execute(insert, ("Login required",))
+
+
+def test_candidates_reject_duplicate_url_for_unknown_issuer(db):
+    insert = "INSERT INTO candidates (url, finder) VALUES (%s, %s)"
+    db.execute(insert, ("https://example.test/permits", "catalog"))
+    with pytest.raises(errors.UniqueViolation):
+        db.execute(insert, ("https://example.test/permits", "crawl"))
+
+
+def test_source_cells_require_existing_cell(db):
+    link = (
+        "INSERT INTO source_cells (source_id, issuer_id, permit_type) "
+        "VALUES ('portal', 'city', 'test_type')"
+    )
+    with pytest.raises(errors.ForeignKeyViolation), db.transaction():
+        db.execute(link)
+    db.execute(
+        "INSERT INTO cells (issuer_id, permit_type) VALUES ('city', 'test_type')"
+    )
+    db.execute(link)
+
+
+def test_migrations_round_trip(database_url):
+    def tables():
+        with psycopg.connect(database_url) as connection:
+            rows = connection.execute(
+                "SELECT tablename FROM pg_tables WHERE schemaname = 'public' "
+                "AND tablename <> 'alembic_version'"
+            )
+            return {name for (name,) in rows}
+
+    assert tables() == set()
+    migrate(database_url, "upgrade", "head")
+    assert tables() == TABLES
+    migrate(database_url, "downgrade", "base")
+    assert tables() == set()
+    migrate(database_url, "upgrade", "head")
+    assert tables() == TABLES
+
+
+def test_doctor_requires_current_migrations(database_url):
+    from pydantic import SecretStr
+
+    from permits.cli.doctor import ProbeFailure, check_postgres
+    from permits.core.config import Settings
+
+    settings = Settings(database_url=SecretStr(database_url))
+    with pytest.raises(ProbeFailure, match="uv run alembic upgrade head"):
+        check_postgres(settings)
+    migrate(database_url, "upgrade", "head")
+    assert "migrations at head" in check_postgres(settings)
+    with psycopg.connect(database_url) as connection:
+        connection.execute(
+            "UPDATE alembic_version SET version_num = 'unknown_revision'"
+        )
+    with pytest.raises(ProbeFailure, match="migrations"):
+        check_postgres(settings)
+
+
+def test_load_taxonomy_upserts_and_preserves_other_codes(database_url, monkeypatch):
+    from typer.testing import CliRunner
+
+    from permits.cli import app
+
+    migrate(database_url, "upgrade", "head")
+    monkeypatch.setenv("ENVIRONMENT", "local")
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    with psycopg.connect(database_url) as connection:
+        connection.execute(
+            "INSERT INTO permit_types (code, family, name, description) VALUES "
+            "('building', 'stale', 'Old name', 'Old description'), "
+            "('local_code', 'local', 'Local permit', 'Local description')"
+        )
+    runner = CliRunner()
+    for _ in range(2):
+        result = runner.invoke(app, ["load-taxonomy"])
+        assert result.exit_code == 0, result.output
+
+    with psycopg.connect(database_url) as connection:
+        assert connection.execute(
+            "SELECT family, name, description FROM permit_types WHERE code = 'building'"
+        ).fetchone() == (
+            "building_trades",
+            "Building permit",
+            "Construction or alteration of a building.",
+        )
+        assert connection.execute("SELECT count(*) FROM permit_types").fetchone() == (
+            45,
+        )
+        assert connection.execute(
+            "SELECT name FROM permit_types WHERE code = 'local_code'"
+        ).fetchone() == ("Local permit",)
