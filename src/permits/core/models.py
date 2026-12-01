@@ -1,0 +1,226 @@
+"""Connector values and typed snapshots of the section 8.1 tables."""
+
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from enum import Enum
+from typing import BinaryIO, Literal
+from uuid import UUID
+
+type Json = None | bool | int | float | str | list[Json] | dict[str, Json]
+type Params = dict[str, Json]
+type Lane = Literal["http", "browser", "discovery"]
+type Origin = Literal["crawler", "manual", "records_request"]
+type RequestStatus = Literal[
+    "draft",
+    "filed",
+    "acknowledged",
+    "fee_requested",
+    "fee_paid",
+    "partially_fulfilled",
+    "fulfilled",
+    "denied",
+    "appealed",
+    "closed",
+]
+
+
+class Outcome(str, Enum):
+    """Signal that the worker translates into a durable task transition."""
+
+    DONE = "done"
+    RETRY = "retry"
+    SPLIT = "split"
+    BLOCKED = "blocked"
+    GONE = "gone"
+    BROKEN = "broken"
+
+
+@dataclass(frozen=True)
+class TaskSpec:
+    """Work to enqueue. A missing host inherits the source host."""
+
+    kind: str
+    params: Params
+    lane: Lane = "http"
+    host: str | None = None
+    priority: int = 100
+    expected_count: int | None = None
+
+
+@dataclass
+class ProbeResult:
+    """Evidence and normalized config returned by a platform probe."""
+
+    ok: bool
+    platform: str
+    config: Params
+    access: Literal["public", "login_required", "captcha"]
+    issuer_hint: str | None
+    earliest_date: str | None
+    reported_total: int | None
+    notes: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
+class Candidate:
+    """Discovery observation. Postgres assigns the ID and time on insertion."""
+
+    url: str
+    finder: str
+    issuer_id: str | None
+    platform_guess: str | None
+    confidence: float | None
+    status: Literal["new", "verified", "rejected", "needs_review"] = "new"
+    reject_reason: str | None = None
+    candidate_id: int | None = None
+    found_at: datetime | None = None
+
+
+@dataclass
+class Result:
+    """A task's proposed outcome. Every outcome except DONE requires a note."""
+
+    outcome: Outcome
+    next_tasks: list[TaskSpec] = field(default_factory=list)
+    saved_count: int | None = None
+    expected_count: int | None = None
+    note: str = ""
+    retry_after_s: int | None = None
+    candidates: list[Candidate] = field(default_factory=list)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Issuer:
+    """Issuer identity and the seed from which it was established."""
+
+    issuer_id: str
+    level: Literal["federal", "state", "territory", "local", "tribal"]
+    kind: str
+    name: str
+    state_code: str | None
+    census_gov_id: str | None
+    fips_place: str | None
+    fips_county: str | None
+    population: int | None
+    website: str | None
+    parent_issuer_id: str | None
+    seed_source: str
+    created_at: datetime
+
+
+@dataclass(frozen=True, kw_only=True)
+class Cell:
+    """Coverage and evidence for an expected issuer and permit type."""
+
+    issuer_id: str
+    permit_type: str
+    status: Literal[
+        "expected",
+        "searching",
+        "covered",
+        "partial",
+        "blocked",
+        "no_online_source",
+        "requested",
+        "received",
+        "not_public",
+        "not_applicable",
+    ]
+    covered_from: date | None
+    covered_to: date | None
+    reason: str | None
+    evidence: Params
+    updated_at: datetime
+
+
+@dataclass(frozen=True, kw_only=True)
+class Source:
+    """A platform configuration, including issuer-less discovery sources."""
+
+    source_id: str
+    issuer_id: str | None
+    platform: str
+    config: Params
+    host: str | None
+    status: Literal["active", "paused", "blocked", "gone", "broken", "done"]
+    date_from: date | None
+    date_to: date | None
+    reported_total: int | None
+    last_success_at: datetime | None
+    notes: str | None
+    created_at: datetime
+
+
+@dataclass(frozen=True, kw_only=True)
+class Task:
+    """Queue snapshot with its source joined on tasks.source_id for dispatch."""
+
+    task_id: int
+    source: Source
+    lane: Lane
+    kind: str
+    params: Params
+    params_hash: str
+    parent_task_id: int | None
+    host: str
+    priority: int
+    status: Literal["ready", "running", "done", "dead", "blocked", "split"]
+    attempts: int
+    max_attempts: int
+    next_attempt_at: datetime
+    lease_until: datetime | None
+    worker_id: str | None
+    outcome: Outcome | None
+    last_error: str | None
+    expected_count: int | None
+    saved_count: int | None
+    created_at: datetime
+    finished_at: datetime | None
+
+    @property
+    def source_id(self) -> str:
+        """Expose the queue foreign key from the joined source."""
+        raise NotImplementedError
+
+
+@dataclass(frozen=True, kw_only=True)
+class Fetched:
+    """Saved response with a seekable body borrowed for the current fetch scope."""
+
+    fetch_id: UUID
+    final_url: str
+    status_code: int
+    headers: dict[str, str]
+    body: BinaryIO
+    sha256: str
+    s3_key: str
+
+
+@dataclass(frozen=True, kw_only=True)
+class FetchRecord:
+    """One fetch_staging row. Manual ingests can omit HTTP and task metadata."""
+
+    fetch_id: UUID
+    origin: Origin
+    task_id: int | None
+    task_kind: str | None
+    task_params: Params | None
+    source_id: str | None
+    issuer_id: str | None
+    request_id: int | None
+    url: str | None
+    final_url: str | None
+    method: str | None
+    request_params: Params | None
+    status_code: int | None
+    response_headers: dict[str, str] | None
+    content_type: str | None
+    bytes: int
+    sha256: str
+    s3_key: str
+    fetched_at: datetime
+    connector: str | None
+    connector_version: str | None
+    operator: str | None
+    note: str | None
+    batch_id: UUID | None
