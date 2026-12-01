@@ -465,6 +465,7 @@ CREATE TABLE tasks (
   max_attempts    smallint NOT NULL DEFAULT 8,
   next_attempt_at timestamptz NOT NULL DEFAULT now(),
   lease_until     timestamptz,                   -- set while running
+  claim_deadline  timestamptz,                   -- fixed for the current claim
   worker_id       text,
   outcome         text,                          -- last Outcome name
   last_error      text,
@@ -826,12 +827,14 @@ Errors map to outcomes automatically, so connectors stay short:
 
 ```sql
 WITH next_task AS (
-  SELECT t.task_id
+  SELECT t.task_id,
+         now() + make_interval(secs => %(max_claim_seconds)s) AS claim_deadline
   FROM tasks t
   JOIN sources s ON s.source_id = t.source_id
   JOIN hosts   h ON h.host = t.host
   WHERE t.lane = %(lane)s
     AND t.status = 'ready'
+    AND t.attempts < t.max_attempts
     AND t.next_attempt_at <= now()
     AND s.status = 'active'
     AND (h.paused_until IS NULL OR h.paused_until <= now())
@@ -844,11 +847,14 @@ UPDATE tasks t
 SET status = 'running',
     attempts = t.attempts + 1,
     worker_id = %(worker_id)s,
-    lease_until = now() + interval '15 minutes'
+    claim_deadline = next_task.claim_deadline,
+    lease_until = LEAST(now() + interval '15 minutes', next_task.claim_deadline)
 FROM next_task
 WHERE t.task_id = next_task.task_id
 RETURNING t.*;
 ```
+
+Each claim gets a new deadline. `max_claim_seconds` must be positive and finite.
 
 If claims get slow because many ready tasks belong to busy hosts, claim in two steps: first pick a host whose slot is free, then pick a task for that host.
 
@@ -864,18 +870,36 @@ RETURNING next_slot_at - make_interval(secs => min_interval_ms / 1000.0) AS send
 **Heartbeat.** Long tasks (big downloads) extend their lease every 5 minutes. If this updates zero rows, the lease was lost: stop and don't finish the task.
 
 ```sql
-UPDATE tasks SET lease_until = now() + interval '15 minutes'
-WHERE task_id = %(task_id)s AND worker_id = %(worker_id)s AND status = 'running';
+UPDATE tasks
+SET lease_until = LEAST(now() + interval '15 minutes', claim_deadline)
+WHERE task_id = %(task_id)s AND worker_id = %(worker_id)s AND status = 'running'
+  AND now() < claim_deadline;
 ```
 
 **Finishing a task.** One transaction updates the task (only if this worker still owns it), inserts children with `ON CONFLICT (source_id, kind, params_hash) DO NOTHING`, and applies the side effects from 9.3. If the ownership check updates zero rows, roll back.
+
+Compute `next_status` from section 9.3 and the claimed attempt count.
+For a retry that returns to `ready`, supply its backoff timestamp as
+`retry_at`. Otherwise supply NULL. Run this update before inserting children
+or applying source and host effects. Roll back if it returns no row.
+
+```sql
+UPDATE tasks
+SET status = %(next_status)s, outcome = %(outcome)s,
+    next_attempt_at = COALESCE(%(retry_at)s, next_attempt_at),
+    finished_at = CASE WHEN %(next_status)s::task_status = 'ready' THEN NULL ELSE now() END,
+    worker_id = NULL, lease_until = NULL, claim_deadline = NULL
+WHERE task_id = %(task_id)s AND worker_id = %(worker_id)s AND status = 'running'
+RETURNING task_id;
+```
 
 **Reaper.** Runs every minute and frees tasks whose worker died:
 
 ```sql
 UPDATE tasks
 SET status = CASE WHEN attempts >= max_attempts THEN 'dead'::task_status ELSE 'ready'::task_status END,
-    worker_id = NULL, lease_until = NULL, last_error = 'lease expired', next_attempt_at = now()
+    worker_id = NULL, lease_until = NULL, claim_deadline = NULL,
+    last_error = 'lease expired', next_attempt_at = now()
 WHERE status = 'running' AND lease_until < now();
 ```
 
@@ -884,11 +908,21 @@ WHERE status = 'running' AND lease_until < now();
 ```sql
 UPDATE tasks
 SET status = 'ready', attempts = attempts - 1, worker_id = NULL, lease_until = NULL,
-    next_attempt_at = %(send_at)s
+    claim_deadline = NULL, next_attempt_at = %(send_at)s
 WHERE task_id = %(task_id)s AND worker_id = %(worker_id)s AND status = 'running';
 ```
 
 **Retry backoff.** After failed attempt 1: 1 minute. Then 5 minutes, 30 minutes, 2 hours, 6 hours, 12 hours, 24 hours. After attempt 8: `dead`. Add plus or minus 20% random jitter so retries don't arrive in waves.
+
+**Operator reopen.** Reopen gives the selected terminal tasks a fresh attempt
+budget and makes them due immediately. Claim still requires an active source.
+
+```sql
+UPDATE tasks
+SET status = 'ready', attempts = 0, next_attempt_at = now(), finished_at = NULL
+WHERE task_id = ANY(%(task_ids)s)
+  AND status IN ('done', 'dead', 'blocked', 'split');
+```
 
 ### 9.8 The worker loop
 
