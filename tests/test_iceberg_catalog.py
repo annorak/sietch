@@ -315,7 +315,7 @@ def test_glue_uses_existing_raw_namespace(monkeypatch):
     )
     settings = Settings(
         _env_file=None,
-        environment="prod",
+        permits_env="prod",
         database_url="postgresql://test:test@localhost/test",
         s3_bucket="test-bucket",
         iceberg_catalog="glue",

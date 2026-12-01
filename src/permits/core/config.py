@@ -16,7 +16,9 @@ class Settings(BaseSettings):
         env_file=".env", extra="ignore", hide_input_in_errors=True
     )
 
-    environment: Literal["local", "staging", "prod"] = "local"
+    environment: Literal["local", "staging", "prod"] = Field(
+        default="local", validation_alias="permits_env"
+    )
     database_url: SecretStr = SecretStr(
         "postgresql://permits:permits@127.0.0.1:5432/permits"
     )
@@ -35,7 +37,7 @@ class Settings(BaseSettings):
     def require_deployment_settings(
         cls, values: dict[str, object]
     ) -> dict[str, object]:
-        if values.get("environment", "local") != "local":
+        if values.get("permits_env") in ("staging", "prod"):
             required = {
                 "database_url",
                 "s3_bucket",

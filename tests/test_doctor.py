@@ -401,6 +401,7 @@ def test_local_s3_uses_isolated_development_credentials(monkeypatch):
     create_s3_client(
         SimpleNamespace(environment="local", s3_endpoint="http://127.0.0.1:9000")
     )
+    assert create.call_args.kwargs["endpoint_url"] == "http://127.0.0.1:9000"
     assert create.call_args.kwargs["aws_access_key_id"] == "permits-local"
     assert create.call_args.kwargs["aws_secret_access_key"] == "permits-local-secret"
     assert create.call_args.kwargs["region_name"] == "us-east-1"
@@ -453,6 +454,8 @@ def test_local_iceberg_normalizes_postgres_scheme(monkeypatch, iceberg_file_io, 
             database_url=SecretStr(f"{scheme}://test:test@localhost/permits"),
         )
     )
+    assert load.call_args.kwargs["type"] == "sql"
+    assert load.call_args.kwargs["s3.endpoint"] == "http://127.0.0.1:9000"
     assert (
         load.call_args.kwargs["uri"]
         == "postgresql+psycopg://test:test@localhost/permits"

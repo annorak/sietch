@@ -26,7 +26,7 @@ URL = "https://example.test/download"
 @pytest.fixture
 def minio():
     settings = Settings(
-        environment="local", s3_endpoint="http://127.0.0.1:9000", _env_file=None
+        permits_env="local", s3_endpoint="http://127.0.0.1:9000", _env_file=None
     )
     with closing(create_s3_client(settings)) as client:
         yield client, settings.s3_bucket

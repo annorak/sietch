@@ -39,7 +39,7 @@ def database_url():
 def migrate(url, direction, revision):
     subprocess.run(
         [sys.executable, "-m", "alembic", direction, revision],
-        env={"ENVIRONMENT": "local", "DATABASE_URL": url},
+        env={"PERMITS_ENV": "local", "DATABASE_URL": url},
         check=True,
     )
 
@@ -169,7 +169,7 @@ def test_load_taxonomy_upserts_and_preserves_other_codes(database_url, monkeypat
     from permits.cli import app
 
     migrate(database_url, "upgrade", "head")
-    monkeypatch.setenv("ENVIRONMENT", "local")
+    monkeypatch.setenv("PERMITS_ENV", "local")
     monkeypatch.setenv("DATABASE_URL", database_url)
     with psycopg.connect(database_url) as connection:
         connection.execute(

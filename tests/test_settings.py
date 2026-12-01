@@ -4,18 +4,22 @@ from datetime import date
 
 import pytest
 from pydantic import ValidationError
+from typer.testing import CliRunner
 
+from permits.cli import app
 from permits.core.config import Settings, load_settings
 
 
 @pytest.fixture(autouse=True)
 def isolate_settings(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PERMITS_ENV", raising=False)
     for field in Settings.model_fields:
         monkeypatch.delenv(field.upper(), raising=False)
 
 
-def test_local_defaults():
+def test_local_defaults(monkeypatch):
+    monkeypatch.setenv("ENVIRONMENT", "prod")
     settings = load_settings()
     assert settings.environment == "local"
     assert settings.database_url.get_secret_value() == (
@@ -32,8 +36,10 @@ def test_local_defaults():
 
 def test_environment_overrides_dotenv(monkeypatch, tmp_path):
     (tmp_path / ".env").write_text(
+        "PERMITS_ENV=prod\n"
         "BACKFILL_AS_OF=2024-12-31\nLANE=browser\nWORKER_ID=dotenv-worker\n"
     )
+    monkeypatch.setenv("PERMITS_ENV", "local")
     monkeypatch.setenv("BACKFILL_AS_OF", "2025-06-30")
     settings = load_settings()
     assert settings.backfill_as_of == date(2025, 6, 30)
@@ -46,7 +52,7 @@ def test_environment_overrides_dotenv(monkeypatch, tmp_path):
     [
         ("BACKFILL_AS_OF", "yesterday"),
         ("LANE", "ftp"),
-        ("ENVIRONMENT", "production"),
+        ("PERMITS_ENV", "production"),
         ("ICEBERG_CATALOG", "hive"),
         ("S3_ENDPOINT", "ftp://localhost"),
         ("S3_ENDPOINT", "https://s3.amazonaws.com"),
@@ -73,7 +79,7 @@ def test_contact_root_url_accepts_user_agent_without_normalized_slash(monkeypatc
 
 @pytest.mark.parametrize("environment", ["staging", "prod"])
 def test_deployments_require_explicit_values(monkeypatch, environment):
-    monkeypatch.setenv("ENVIRONMENT", environment)
+    monkeypatch.setenv("PERMITS_ENV", environment)
     with pytest.raises(ValidationError, match="Required deployment settings"):
         load_settings()
 
@@ -81,7 +87,7 @@ def test_deployments_require_explicit_values(monkeypatch, environment):
 @pytest.fixture
 def deployment_environment(monkeypatch):
     for key, value in {
-        "ENVIRONMENT": "staging",
+        "PERMITS_ENV": "staging",
         "DATABASE_URL": "postgresql://worker:secret@db.internal/permits",
         "S3_BUCKET": "permits-staging",
         "ICEBERG_CATALOG": "glue",
@@ -91,8 +97,13 @@ def deployment_environment(monkeypatch):
         monkeypatch.setenv(key, value)
 
 
-def test_deployment_has_no_local_s3_endpoint(deployment_environment):
+@pytest.mark.parametrize("environment", ["staging", "prod"])
+def test_deployment_has_no_local_s3_endpoint(
+    deployment_environment, monkeypatch, environment
+):
+    monkeypatch.setenv("PERMITS_ENV", environment)
     settings = load_settings()
+    assert settings.environment == environment
     assert settings.s3_endpoint is None
     assert settings.iceberg_catalog == "glue"
     assert "secret" not in repr(settings)
@@ -109,3 +120,24 @@ def test_deployment_rejects_sql_catalog(monkeypatch, deployment_environment):
 def test_local_minio_hosts(monkeypatch, host):
     monkeypatch.setenv("S3_ENDPOINT", f"http://{host}:9000")
     assert load_settings().s3_endpoint is not None
+
+
+@pytest.mark.parametrize("command", ["doctor", "load-taxonomy", "commit", "reconcile"])
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [("S3_ENDPOINT", "https://s3.amazonaws.com"), ("ICEBERG_CATALOG", "glue")],
+)
+def test_commands_refuse_unsafe_local_settings(monkeypatch, command, name, value):
+    monkeypatch.setenv("PERMITS_ENV", "local")
+    monkeypatch.setenv(name, value)
+
+    def unexpected_io(*args, **kwargs):
+        pytest.fail(f"{command} started with unsafe local settings")
+
+    monkeypatch.setattr("psycopg.connect", unexpected_io)
+    monkeypatch.setattr("permits.cli.doctor.run_doctor", unexpected_io)
+    monkeypatch.setattr("permits.cli.doctor.create_s3_client", unexpected_io)
+    result = CliRunner().invoke(app, [command])
+    assert result.exit_code == 1
+    assert "FAIL configuration" in result.output
+    assert name in result.output

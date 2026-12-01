@@ -11,18 +11,13 @@ app = typer.Typer(no_args_is_help=True)
 
 
 @app.callback()
-def cli() -> None:
+def cli(ctx: typer.Context) -> None:
     """Operate the permit backfill services."""
 
-
-@app.command()
-def doctor() -> None:
-    """Check database, storage, catalog, and public egress connectivity."""
-    from permits.cli.doctor import run_doctor
     from permits.core.config import load_settings
 
     try:
-        settings = load_settings()
+        ctx.obj = load_settings()
     except ValidationError as error:
         for item in error.errors(include_input=False, include_context=False):
             field = ".".join(str(part) for part in item["loc"]) or "settings"
@@ -31,26 +26,34 @@ def doctor() -> None:
     except SettingsError:
         typer.echo("FAIL configuration: could not parse environment settings", err=True)
         raise typer.Exit(1) from None
-    if not run_doctor(settings):
+
+
+@app.command()
+def doctor(ctx: typer.Context) -> None:
+    """Check database, storage, catalog, and public egress connectivity."""
+    from permits.cli.doctor import run_doctor
+
+    if not run_doctor(ctx.obj):
         raise typer.Exit(1)
 
 
 @app.command()
 def load_taxonomy(
+    ctx: typer.Context,
     path: Annotated[
         Path, typer.Option(exists=True, dir_okay=False, readable=True)
     ] = Path("config/taxonomy.yaml"),
 ) -> None:
     """Upsert the reviewed permit types by code."""
-    from permits.core.config import load_settings
     from permits.db.taxonomy import upsert_permit_types
 
-    count = upsert_permit_types(path, load_settings().database_url.get_secret_value())
+    count = upsert_permit_types(path, ctx.obj.database_url.get_secret_value())
     typer.echo(f"Loaded {count} permit types")
 
 
 @app.command()
 def commit(
+    ctx: typer.Context,
     once: Annotated[
         bool,
         typer.Option("--once", help="Recover pending batches and claim one new batch."),
@@ -61,13 +64,12 @@ def commit(
 
     import psycopg
 
-    from permits.core.config import load_settings
     from permits.db.repositories import Repositories
     from permits.iceberg.catalog import Catalog
     from permits.iceberg.committer import commit_once
     from permits.storage.staging import Staging
 
-    settings = load_settings()
+    settings = ctx.obj
     with psycopg.connect(
         settings.database_url.get_secret_value(), autocommit=True, connect_timeout=10
     ) as connection:
@@ -84,15 +86,14 @@ def commit(
 
 
 @app.command()
-def reconcile() -> None:
+def reconcile(ctx: typer.Context) -> None:
     """Report missing raw objects and orphans. Exit 1 when objects are missing."""
     from contextlib import closing
 
     from permits.cli.doctor import create_s3_client
-    from permits.core.config import load_settings
     from permits.iceberg.reconcile import reconcile as compare_objects
 
-    settings = load_settings()
+    settings = ctx.obj
     with closing(create_s3_client(settings)) as client:
         report = compare_objects(settings, client)
     for key in report.missing_keys:

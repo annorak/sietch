@@ -337,9 +337,11 @@ These are the rules that keep the system correct. Every code review checks them.
 
 From the repository root, run `docker compose up -d && uv run alembic upgrade head && uv run permits doctor`. Compose starts Postgres 16 and MinIO on loopback and creates the local bucket. The SQL catalog uses the same Postgres database. Iceberg stores its table files under `warehouse/` in MinIO. The local defaults work without an environment file. To override them, copy `.env.example` to `.env` or set process environment variables.
 
+In local mode, the default, every command requires a loopback or `minio` host in `S3_ENDPOINT` and `ICEBERG_CATALOG=sql`.
+
 Doctor requires the second conditional upload to return HTTP 412 on every run. If an emulator accepts it, upgrade the emulator. A separate existence check cannot protect concurrent writes.
 
-Set `ENVIRONMENT=staging` or `ENVIRONMENT=prod` for AWS, along with `DATABASE_URL`, `S3_BUCKET`, `ICEBERG_CATALOG=glue`, `CRAWLER_CONTACT_URL`, and a `USER_AGENT` containing that URL. Omit `S3_ENDPOINT` to use AWS S3. Doctor tests the raw bucket policy with the worker's AWS credentials. For the Iceberg check, supply short-lived committer credentials through the `permits` PyIceberg catalog's `client.access-key-id`, `client.secret-access-key`, and `client.session-token` properties. The existing Glue database is `permits_staging` or `permits`. Run doctor from the worker subnet to observe its egress IP.
+Set `PERMITS_ENV=staging` or `PERMITS_ENV=prod` for AWS, along with `DATABASE_URL`, `S3_BUCKET`, `ICEBERG_CATALOG=glue`, `CRAWLER_CONTACT_URL`, and a `USER_AGENT` containing that URL. Omit `S3_ENDPOINT` to use AWS S3. Doctor tests the raw bucket policy with the worker's AWS credentials. For the Iceberg check, supply short-lived committer credentials through the `permits` PyIceberg catalog's `client.access-key-id`, `client.secret-access-key`, and `client.session-token` properties. The existing Glue database is `permits_staging` or `permits`. Run doctor from the worker subnet to observe its egress IP.
 
 ### 7.6 Team and roles
 

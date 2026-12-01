@@ -19,7 +19,7 @@ pytest_plugins = ("test_migrations",)
 def test_commit_and_reconcile_local_stack(db, database_url, monkeypatch):
     bucket = "permits-local-manifest-cli-test"
     for name, value in {
-        "ENVIRONMENT": "local",
+        "PERMITS_ENV": "local",
         "DATABASE_URL": database_url,
         "S3_BUCKET": bucket,
         "S3_ENDPOINT": "http://127.0.0.1:9000",
