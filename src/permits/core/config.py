@@ -1,16 +1,79 @@
 """Settings used at process startup."""
 
-from dataclasses import dataclass
 from datetime import date
+from typing import Literal, Self
+
+from pydantic import Field, HttpUrl, SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from permits.core.models import Lane
 
 
-@dataclass(frozen=True)
-class Settings:
-    """Backfill cutoff shared by planners, discovery, and coverage checks."""
+class Settings(BaseSettings):
+    """Validate environment variables and optional local .env values at startup."""
 
-    backfill_as_of: date
+    model_config = SettingsConfigDict(
+        env_file=".env", extra="ignore", hide_input_in_errors=True
+    )
+
+    environment: Literal["local", "staging", "prod"] = "local"
+    database_url: SecretStr = SecretStr(
+        "postgresql://permits:permits@127.0.0.1:5432/permits"
+    )
+    s3_bucket: str = Field(default="permits-local", min_length=1)
+    s3_endpoint: HttpUrl | None = HttpUrl("http://127.0.0.1:9000")
+    iceberg_catalog: Literal["sql", "glue"] = "sql"
+    backfill_as_of: date = date(2026, 11, 30)
+    crawler_contact_url: HttpUrl = HttpUrl("https://crawler.invalid/contact")
+    user_agent: str = "PermitsBackfill/0.1 (+https://crawler.invalid/contact)"
+    lane: Lane = "http"
+    worker_id: str = Field(default="local", min_length=1)
+
+    @model_validator(mode="before")
+    @classmethod
+    def require_deployment_settings(
+        cls, values: dict[str, object]
+    ) -> dict[str, object]:
+        if values.get("environment", "local") != "local":
+            required = {
+                "database_url",
+                "s3_bucket",
+                "iceberg_catalog",
+                "crawler_contact_url",
+                "user_agent",
+            }
+            missing = required - values.keys()
+            if missing:
+                raise ValueError(
+                    "Required deployment settings: " + ", ".join(sorted(missing))
+                )
+            values.setdefault("s3_endpoint", None)
+        return values
+
+    @model_validator(mode="after")
+    def validate_environment(self) -> Self:
+        contact_url = str(self.crawler_contact_url).rstrip("/")
+        if contact_url not in self.user_agent:
+            raise ValueError("USER_AGENT must contain CRAWLER_CONTACT_URL")
+        if not self.database_url.get_secret_value().startswith(
+            ("postgresql://", "postgres://")
+        ):
+            raise ValueError("DATABASE_URL must be a PostgreSQL connection URL")
+        if self.environment == "local":
+            if self.iceberg_catalog != "sql":
+                raise ValueError("local requires ICEBERG_CATALOG=sql")
+            if self.s3_endpoint is None or self.s3_endpoint.host not in {
+                "localhost",
+                "127.0.0.1",
+                "[::1]",
+                "minio",
+            }:
+                raise ValueError("local requires a loopback or minio S3_ENDPOINT")
+        elif self.iceberg_catalog != "glue":
+            raise ValueError("staging and prod require ICEBERG_CATALOG=glue")
+        return self
 
 
 def load_settings() -> Settings:
-    """Read BACKFILL_AS_OF from the environment using pydantic-settings."""
-    raise NotImplementedError
+    """Read process environment, taking precedence over .env and local defaults."""
+    return Settings()

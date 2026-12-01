@@ -1,6 +1,6 @@
 # Permit backfill package
 
-This is the design for `src/permits`. The schemas and runtime contracts come from [PROJECT.md, sections 7–9](../PROJECT.md#7-architecture). Production callables are typed stubs. The import test runs without a database, bucket or network connection.
+This is the design for `src/permits`. The settings loader and `permits doctor` are implemented. The backfill pipeline is represented by typed stubs. The import test runs without a database, bucket or network connection. [Project plan, sections 7–9](../PROJECT.md#7-architecture)
 
 ## Package boundaries
 
@@ -26,7 +26,7 @@ Package initializers mark namespaces. The three exceptions, `cli`, `discovery.fi
 | Module | Responsibility |
 | --- | --- |
 | `core.models` | Defines `Outcome`, `TaskSpec`, `ProbeResult`, and `Result` for connectors. It also defines registry and queue snapshots (`Issuer`, `Cell`, `Candidate`, `Source`, `Task`), the readable `Fetched` response, and the durable `FetchRecord` staging row. |
-| `core.config` | Loads the required `BACKFILL_AS_OF` setting at process startup. Planning uses that cutoff when establishing the source date range. |
+| `core.config` | Parses the deployment, database, object store, catalog, crawler identity, worker lane and backfill cutoff at startup. |
 | `db.queue` | Claims and reaps leased work, postpones busy hosts, and commits task results. The queue owns the transaction covering ownership checks, child insertion, candidates and outcome side effects. |
 | `db.hosts` | Reserves send times in Postgres and records failures and pauses against the actual request host, including redirect targets. Every worker using a shared host consumes the same budget. |
 | `db.repositories` | Reads issuers, sources, cells and per-source task snapshots. It owns registry updates, verified source-to-cell links, and storage of completeness evidence. |
@@ -83,3 +83,5 @@ Each row supplies the same connector interface. A new source on a known platform
 ## Validation
 
 Run `uv run mypy` to check the entire package in strict mode, `uv run pytest` to enforce the import boundaries, and `uv run ruff check .` plus `uv run ruff format --check .` to check style.
+
+Run `uv run pre-commit install` to enable the local Git hook. Run `uv run pre-commit run --all-files` to run the same quality checks as CI. CI also starts the Compose stack and runs `permits doctor` twice against the same bucket.

@@ -1,11 +1,36 @@
+[build-system]
+requires = ["uv_build>=0.11,<0.12"]
+build-backend = "uv_build"
+
 [project]
 name = "permits"
 version = "0.0.0"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "boto3>=1.35.2",
+    "httpx",
+    "psycopg[binary]>=3",
+    "pydantic-settings>=2",
+    "pyarrow>=23",
+    "pyiceberg[glue]>=0.10",
+    "sqlalchemy>=2.0.18,<3",
+    "typer",
+]
+
+[project.scripts]
+permits = "permits.cli:main"
 
 [dependency-groups]
-dev = ["mypy", "pytest", "ruff"]
+dev = [
+    "boto3-stubs[s3]",
+    "mypy",
+    "pre-commit",
+    "pytest",
+    "ruff",
+]
+
+[tool.ruff]
+target-version = "py312"
 
 [tool.mypy]
 python_version = "3.12"

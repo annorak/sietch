@@ -1,0 +1,22 @@
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v7
+        with:
+          version: "0.11.31"
+      - run: uv sync --locked
+      - run: uv run --locked pre-commit run --all-files
+      - run: docker compose up -d
+      - run: uv run --locked permits doctor
+      - name: Check the existing probe object
+        run: uv run --locked permits doctor

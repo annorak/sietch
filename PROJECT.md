@@ -335,7 +335,11 @@ These are the rules that keep the system correct. Every code review checks them.
 | `staging` | Integration tests against a handful of real, low-traffic sources | Small RDS | Separate S3 bucket | Glue database `permits_staging` |
 | `prod` | The backfill | RDS sized in Phase 3 | Production S3 bucket | Glue database `permits` |
 
-If your local S3 emulator does not enforce "write only if absent", the storage writer falls back to checking for the key before uploading. This fallback is allowed in `local` only.
+From the repository root, run `docker compose up -d && uv run permits doctor`. Compose starts Postgres 16 and MinIO on loopback and creates the local bucket. The SQL catalog uses the same Postgres database. Iceberg stores its table files under `warehouse/` in MinIO. The local defaults work without an environment file. To override them, copy `.env.example` to `.env` or set process environment variables.
+
+Doctor requires the second conditional upload to return HTTP 412 on every run. If an emulator accepts it, upgrade the emulator. A separate existence check cannot protect concurrent writes.
+
+Set `ENVIRONMENT=staging` or `ENVIRONMENT=prod` for AWS, along with `DATABASE_URL`, `S3_BUCKET`, `ICEBERG_CATALOG=glue`, `CRAWLER_CONTACT_URL`, and a `USER_AGENT` containing that URL. Omit `S3_ENDPOINT` to use AWS S3. Doctor tests the raw bucket policy with the worker's AWS credentials. For the Iceberg check, supply short-lived committer credentials through the `permits` PyIceberg catalog's `client.access-key-id`, `client.secret-access-key`, and `client.session-token` properties. The existing Glue database is `permits_staging` or `permits`. Run doctor from the worker subnet to observe its egress IP.
 
 ### 7.6 Team and roles
 
@@ -931,7 +935,7 @@ This gives exactly-once rows in Iceberg even if the committer crashes at any poi
 
 ### 9.10 Reconciliation
 
-Turn on **S3 Inventory** (a daily Parquet listing of every object) for `raw/`, and run a weekly Athena query comparing it with the manifest:
+Turn on **S3 Inventory** (a daily Parquet listing of every object) for `raw/`, and run a weekly Athena query comparing it with the manifest. Exclude the fixed diagnostic object `raw/_doctor/v1/conditional` from the comparison. Doctor uses the same bytes on every run. Its deletion check targets the reserved, unwritten key `raw/_doctor/v1/delete-denied`.
 
 - **Manifest rows whose object is missing:** must be zero. Any other number is a severity-1 bug.
 - **Objects with no manifest row ("orphans"):** expected in small numbers. They happen when a worker uploads the bytes and dies before staging the row. Usually the task re-runs, gets the same bytes, sees `412`, stages the row, and the orphan disappears. Orphans that remain (because the source changed between runs) are harmless; list them in the weekly report and leave them in place, because raw is immutable.
