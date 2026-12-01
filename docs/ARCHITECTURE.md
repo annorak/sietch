@@ -1,6 +1,6 @@
 # Permit backfill package
 
-This is the design for `src/permits`. The settings loader and `permits doctor` are implemented. The backfill pipeline is represented by typed stubs. The import test runs without a database, bucket or network connection. [Project plan, sections 7–9](../PROJECT.md#7-architecture)
+The settings loader, `permits doctor`, Postgres task queue, and host budgets are implemented. Most other backfill components are typed stubs. The import test runs without a database, bucket or network connection. [Project plan, sections 7–9](../PROJECT.md#7-architecture)
 
 ## Package boundaries
 
@@ -76,6 +76,8 @@ Each row supplies the same connector interface. A new source on a known platform
 
 **Task.** A claim returns a task joined to its source. The worker stops when a heartbeat loses ownership. `HostBusyError` postpones the task to its next slot and refunds the attempt. For other results the queue checks the running owner and commits all section 9.3 effects together: counts, children, candidate rows, source and cell transitions, and request drafts as applicable. A retry or restart can safely repeat planning because children are unique by source, kind and canonical parameter hash. `SPLIT` children must cover the parent exactly. Inconclusive responses cannot produce `DONE`.
 
+The queue checks the task ID, worker ID, and running status on each ownership update. Each worker processes one claim at a time. A worker ID must remain unique while an earlier process using that ID can still send requests. [Task lifecycle model](statechart/README.md)
+
 **Commit.** The single committer recovers durable batch IDs before claiming new work. A retained snapshot with the ID proves the append happened, so a retry can clear those staging rows. Otherwise it appends that batch with the same ID before cleanup. Snapshot retention must cover the recovery interval (section 9.9 specifies at least seven days). If the recovery evidence has expired, an operator must establish whether the append happened before replay.
 
 **Reconciliation.** A crash after upload and before staging can leave a raw orphan. A repeated download can repair its provenance if the source still serves those bytes. Reconciliation reports persistent orphans and leaves the files in place. A manifest reference to a missing object is a severity-one error.
@@ -83,5 +85,7 @@ Each row supplies the same connector interface. A new source on a known platform
 ## Validation
 
 Start the test database with `docker compose up -d --wait postgres`. The migration tests create and drop their own databases on that service. Run `uv run mypy` to check the entire package in strict mode, `uv run pytest` to exercise the schema and enforce the import boundaries, and `uv run ruff check .` plus `uv run ruff format --check .` to check style.
+
+Run `uv run pytest -q -s tests/test_queue.py::test_concurrent_claim_and_finish` to print the p95 time from claim through committed finish. The test uses 50 connections and 10,000 tasks on one source. It checks every claimed ID and verifies the final task states before reporting latency.
 
 Run `uv run pre-commit install` to enable the local Git hook. Run `uv run pre-commit run --all-files` to run the same quality checks as CI. CI also starts the Compose stack and runs `permits doctor` twice against the same bucket.

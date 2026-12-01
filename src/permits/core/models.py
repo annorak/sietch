@@ -169,6 +169,7 @@ class Task:
     max_attempts: int
     next_attempt_at: datetime
     lease_until: datetime | None
+    claim_deadline: datetime | None = None
     worker_id: str | None
     outcome: Outcome | None
     last_error: str | None
@@ -180,7 +181,7 @@ class Task:
     @property
     def source_id(self) -> str:
         """Expose the queue foreign key from the joined source."""
-        raise NotImplementedError
+        return self.source.source_id
 
 
 @dataclass(frozen=True, kw_only=True)

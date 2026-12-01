@@ -73,6 +73,29 @@ def test_tasks_reject_duplicate_work(db):
         db.execute(insert)
 
 
+def test_upgrade_preserves_running_lease(database_url):
+    migrate(database_url, "upgrade", "0001_schema")
+    with psycopg.connect(database_url) as connection:
+        connection.execute(
+            "INSERT INTO sources (source_id, platform, config, host) "
+            "VALUES ('portal', 'socrata', '{}', 'example.test')"
+        )
+        (deadline,) = connection.execute(
+            "INSERT INTO tasks "
+            "(source_id, kind, params, params_hash, host, status, attempts, "
+            "worker_id, lease_until) VALUES ('portal', 'page', '{}', 'p1', "
+            "'example.test', 'running', 1, 'worker-a', now() + interval '5 minutes') "
+            "RETURNING lease_until"
+        ).fetchone()
+
+    migrate(database_url, "upgrade", "head")
+    with psycopg.connect(database_url) as connection:
+        row = connection.execute(
+            "SELECT status, worker_id, attempts, lease_until, claim_deadline FROM tasks"
+        ).fetchone()
+    assert row == ("running", "worker-a", 1, deadline, deadline)
+
+
 def test_blocked_cell_requires_reason(db):
     insert = (
         "INSERT INTO cells (issuer_id, permit_type, status, reason) "

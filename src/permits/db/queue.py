@@ -1,33 +1,335 @@
 """Postgres task claims, leases and completion transactions."""
 
-from datetime import datetime
+import json
+import random
+from datetime import datetime, timedelta
+from hashlib import sha256
+from math import inf
+from uuid import uuid4
 
-from permits.core.models import Lane, Result, Source, Task, TaskSpec
+from psycopg import Connection, Rollback
+from psycopg.rows import class_row, dict_row
+from pydantic import TypeAdapter
+
+from permits.core.models import Lane, Outcome, Result, Source, Task, TaskSpec
+
+_TASK = TypeAdapter(Task)
+_BACKOFF_MINUTES = (1, 5, 30, 2 * 60, 6 * 60, 12 * 60, 24 * 60)
+
+
+def _retry_delay(attempt: int, retry_after_s: int | None) -> timedelta:
+    if retry_after_s is not None:
+        return timedelta(seconds=max(0, min(retry_after_s, 24 * 60 * 60)))
+    minutes = _BACKOFF_MINUTES[min(attempt, len(_BACKOFF_MINUTES)) - 1]
+    return timedelta(minutes=minutes * random.uniform(0.8, 1.2))
 
 
 class Queue:
     """Own the transaction that changes a task and all of its dependent rows."""
 
+    def __init__(self, connection: Connection, *, max_claim_seconds: int) -> None:
+        """Use a worker-owned connection that is idle between queue operations."""
+        if not 0 < max_claim_seconds < inf:
+            raise ValueError("max_claim_seconds must be positive and finite")
+        self._connection = connection
+        self._max_claim_seconds = max_claim_seconds
+
     def enqueue(self, source: Source, specs: list[TaskSpec]) -> None:
         """Insert root tasks idempotently by source, kind and canonical params hash."""
-        raise NotImplementedError
+        with self._connection.transaction():
+            self._insert_tasks(source, specs, parent_id=None)
+
+    def _insert_tasks(
+        self, source: Source, specs: list[TaskSpec], parent_id: int | None
+    ) -> None:
+        if not specs:
+            return
+        hosts = set()
+        rows = []
+        for spec in specs:
+            host = spec.host or source.host
+            if not host:
+                raise ValueError(
+                    f"Missing host for {spec.kind} task on {source.source_id}"
+                )
+            hosts.add(host)
+            params = json.dumps(
+                spec.params,
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+                allow_nan=False,
+            )
+            rows.append(
+                (
+                    source.source_id,
+                    spec.kind,
+                    params,
+                    sha256(params.encode()).hexdigest(),
+                    parent_id,
+                    host,
+                    spec.lane,
+                    spec.priority,
+                    spec.expected_count,
+                )
+            )
+
+        with self._connection.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO hosts (host) VALUES (%s) ON CONFLICT (host) DO NOTHING",
+                ((host,) for host in sorted(hosts)),
+            )
+            cur.executemany(
+                """
+                INSERT INTO tasks (source_id, kind, params, params_hash, parent_task_id,
+                                   host, lane, priority, expected_count)
+                VALUES (%s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s)
+                ON CONFLICT (source_id, kind, params_hash) DO NOTHING
+                """,
+                rows,
+            )
 
     def claim(self, lane: Lane, worker_id: str) -> Task | None:
         """Lease one eligible task from an active source and return its joined source."""
-        raise NotImplementedError
+        with (
+            self._connection.transaction(),
+            self._connection.cursor(row_factory=dict_row) as cur,
+        ):
+            cur.execute(
+                """
+                WITH next_task AS (
+                    SELECT t.task_id, to_jsonb(s) AS source,
+                           now() + make_interval(secs => %s) AS claim_deadline
+                    FROM tasks t
+                    JOIN sources s ON s.source_id = t.source_id
+                    JOIN hosts h ON h.host = t.host
+                    WHERE t.lane = %s AND t.status = 'ready'
+                      AND t.attempts < t.max_attempts AND t.next_attempt_at <= now()
+                      AND s.status = 'active'
+                      AND (h.paused_until IS NULL OR h.paused_until <= now())
+                      AND h.next_slot_at <= now() + interval '5 seconds'
+                    ORDER BY t.priority, t.next_attempt_at
+                    LIMIT 1 FOR UPDATE OF t SKIP LOCKED
+                )
+                UPDATE tasks t
+                SET status = 'running', attempts = t.attempts + 1, worker_id = %s,
+                    claim_deadline = next_task.claim_deadline,
+                    lease_until = least(
+                        now() + interval '15 minutes', next_task.claim_deadline
+                    )
+                FROM next_task WHERE t.task_id = next_task.task_id
+                RETURNING t.*, next_task.source
+                """,
+                (self._max_claim_seconds, lane, worker_id),
+            )
+            row = cur.fetchone()
+            return _TASK.validate_python(row) if row is not None else None
 
-    def heartbeat(self, task_id: int, worker_id: str) -> bool:
+    def heartbeat(self, task: Task) -> bool:
         """Extend an owned running lease. False tells the worker to stop."""
-        raise NotImplementedError
+        with self._connection.transaction():
+            updated = self._connection.execute(
+                """
+                UPDATE tasks
+                SET lease_until = least(now() + interval '15 minutes', claim_deadline)
+                WHERE task_id = %s AND worker_id = %s AND status = 'running'
+                  AND now() < claim_deadline
+                """,
+                (task.task_id, task.worker_id),
+            )
+            return updated.rowcount == 1
 
-    def postpone(self, task_id: int, worker_id: str, until: datetime) -> None:
+    def postpone(self, task: Task, until: datetime) -> None:
         """Release an owned host-busy task and refund the claim attempt."""
-        raise NotImplementedError
+        with self._connection.transaction():
+            self._connection.execute(
+                """
+                UPDATE tasks SET status = 'ready', attempts = attempts - 1,
+                    worker_id = NULL, lease_until = NULL, claim_deadline = NULL,
+                    next_attempt_at = %s
+                WHERE task_id = %s AND worker_id = %s AND status = 'running'
+                """,
+                (until, task.task_id, task.worker_id),
+            )
 
-    def finish(self, task_id: int, worker_id: str, result: Result) -> None:
+    def finish(self, task: Task, result: Result) -> None:
         """Check ownership, insert children and apply section 9.3 effects atomically."""
-        raise NotImplementedError
+        outcome = result.outcome
+        delay = None
+        if outcome is Outcome.RETRY:
+            status = "dead"
+            if task.attempts < task.max_attempts:
+                status = "ready"
+                delay = _retry_delay(task.attempts, result.retry_after_s)
+        elif outcome in (Outcome.GONE, Outcome.BROKEN):
+            status = "dead"
+        else:
+            status = outcome.value
+
+        with self._connection.transaction(), self._connection.cursor() as cur:
+            cur.execute(
+                """
+                UPDATE tasks SET status = %(status)s::task_status, outcome = %(outcome)s,
+                    saved_count = %(saved)s,
+                    expected_count = coalesce(%(expected)s, expected_count),
+                    last_error = %(error)s,
+                    next_attempt_at = coalesce(now() + %(delay)s::interval, next_attempt_at),
+                    finished_at = CASE WHEN %(status)s::task_status = 'ready'
+                                       THEN NULL ELSE now() END,
+                    worker_id = NULL, lease_until = NULL, claim_deadline = NULL
+                WHERE task_id = %(id)s AND worker_id = %(worker)s AND status = 'running'
+                """,
+                {
+                    "status": status,
+                    "outcome": outcome.value,
+                    "saved": result.saved_count,
+                    "expected": result.expected_count,
+                    "error": None if outcome is Outcome.DONE else result.note,
+                    "delay": delay,
+                    "id": task.task_id,
+                    "worker": task.worker_id,
+                },
+            )
+            if cur.rowcount == 0:
+                raise Rollback()
+            if outcome is not Outcome.DONE and not result.note.strip():
+                raise ValueError(f"{outcome.name} requires a note")
+            if outcome is Outcome.RETRY:
+                return
+            if outcome in (Outcome.BLOCKED, Outcome.GONE, Outcome.BROKEN):
+                self._stop_source(task, result)
+                return
+            if outcome is Outcome.SPLIT:
+                if not result.next_tasks:
+                    raise ValueError("SPLIT requires children")
+                if any(
+                    child.kind == task.kind and child.params == task.params
+                    for child in result.next_tasks
+                ):
+                    raise ValueError(
+                        "A split child must cover a smaller slice than its parent"
+                    )
+
+            if outcome is Outcome.DONE:
+                cur.execute(
+                    "UPDATE sources SET last_success_at = greatest(last_success_at, now()) "
+                    "WHERE source_id = %s",
+                    (task.source.source_id,),
+                )
+                cur.execute(
+                    "UPDATE hosts SET consecutive_failures = 0 "
+                    "WHERE host = %s AND consecutive_failures <> 0",
+                    (task.host,),
+                )
+            self._insert_tasks(task.source, result.next_tasks, parent_id=task.task_id)
+            if result.candidates:
+                cur.executemany(
+                    """
+                    INSERT INTO candidates (issuer_id, url, finder, platform_guess, confidence,
+                                            status, reject_reason)
+                    VALUES (%(issuer_id)s, %(url)s, %(finder)s, %(platform_guess)s, %(confidence)s,
+                            %(status)s, %(reject_reason)s)
+                    ON CONFLICT (issuer_id, url) DO NOTHING
+                    """,
+                    (vars(candidate) for candidate in result.candidates),
+                )
+
+    def _stop_source(self, task: Task, result: Result) -> None:
+        source = task.source
+        changed = self._connection.execute(
+            """
+            UPDATE sources SET status = %(status)s::source_status
+            WHERE source_id = %(source_id)s AND status <> %(status)s::source_status
+            """,
+            {"status": result.outcome.value, "source_id": source.source_id},
+        )
+        if changed.rowcount == 0:
+            return
+        if result.outcome is Outcome.BROKEN:
+            self._connection.execute(
+                "SELECT pg_notify('permits_source_broken', %s)", (str(task.task_id),)
+            )
+            return
+        if result.outcome is Outcome.GONE:
+            if source.issuer_id is not None:
+                self._rediscover_issuer(source.issuer_id, task.task_id)
+            return
+
+        self._connection.execute(
+            """
+            WITH affected AS (
+                UPDATE cells c SET status = 'blocked', reason = %(reason)s, updated_at = now()
+                FROM source_cells sc
+                WHERE sc.source_id = %(source)s
+                  AND (c.issuer_id, c.permit_type) = (sc.issuer_id, sc.permit_type)
+                RETURNING c.issuer_id, c.permit_type
+            ), drafts AS (
+                SELECT issuer_id, array_agg(permit_type ORDER BY permit_type) AS permit_types
+                FROM affected GROUP BY issuer_id
+                UNION ALL
+                SELECT %(publisher)s::text, ARRAY[]::text[]
+                WHERE %(publisher)s::text IS NOT NULL AND NOT EXISTS (SELECT 1 FROM affected)
+            )
+            INSERT INTO records_requests (issuer_id, permit_types, date_from, date_to, notes)
+            SELECT issuer_id, permit_types, %(date_from)s::date, %(date_to)s::date, %(notes)s
+            FROM drafts
+            """,
+            {
+                "source": source.source_id,
+                "publisher": source.issuer_id,
+                "reason": result.note,
+                "date_from": source.date_from,
+                "date_to": source.date_to,
+                "notes": f"Source {source.source_id}, task {task.task_id}: {result.note}",
+            },
+        )
+
+    def _rediscover_issuer(self, issuer_id: str, parent_id: int) -> None:
+        with self._connection.cursor(row_factory=class_row(Source)) as cur:
+            finders = cur.execute(
+                "SELECT * FROM sources WHERE issuer_id IS NULL AND config ? 'issuer_task' "
+                "ORDER BY source_id"
+            ).fetchall()
+        if not finders:
+            raise ValueError(
+                f"No finder has an issuer_task route for rediscovery of {issuer_id}"
+            )
+
+        episode = str(uuid4())
+        for finder in finders:
+            route = finder.config["issuer_task"]
+            if not isinstance(route, dict):
+                raise TypeError(f"{finder.source_id}: issuer_task must be an object")
+            kind, host = route.get("kind"), route.get("host")
+            if (
+                not isinstance(kind, str)
+                or not kind.strip()
+                or not isinstance(host, str)
+                or not host.strip()
+            ):
+                raise ValueError(
+                    f"{finder.source_id}: issuer_task requires a kind and host"
+                )
+            spec = TaskSpec(
+                kind=kind,
+                params={"issuer_id": issuer_id, "rediscovery_id": episode},
+                lane="discovery",
+                host=host,
+            )
+            self._insert_tasks(finder, [spec], parent_id=parent_id)
 
     def reap(self) -> int:
         """Release expired leases, exhausting tasks at their attempt limit."""
-        raise NotImplementedError
+        with self._connection.transaction():
+            updated = self._connection.execute(
+                """
+                UPDATE tasks
+                SET status = CASE WHEN attempts >= max_attempts THEN 'dead'::task_status
+                                  ELSE 'ready'::task_status END,
+                    worker_id = NULL, lease_until = NULL, claim_deadline = NULL,
+                    last_error = 'lease expired', next_attempt_at = now(),
+                    finished_at = CASE WHEN attempts >= max_attempts THEN now() END
+                WHERE status = 'running' AND lease_until < now()
+                """
+            )
+            return updated.rowcount

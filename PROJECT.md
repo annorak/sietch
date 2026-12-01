@@ -528,9 +528,9 @@ CREATE TABLE records_requests (
   permit_types     text[] NOT NULL,
   date_from        date,
   date_to          date,
-  law              text NOT NULL,              -- 'FOIA' or the state law, e.g. 'TX Public Information Act'
-  channel          text NOT NULL,              -- agency_portal | email | mail | muckrock | foia_gov
-  requester        text NOT NULL,              -- the person (or in-state agent) filing
+  law              text,                       -- 'FOIA' or the applicable state law
+  channel          text,                       -- agency_portal | email | mail | muckrock | foia_gov
+  requester        text,                       -- the person (or in-state agent) filing
   status           request_status NOT NULL DEFAULT 'draft',
   tracking_number  text,
   filed_at         date,
@@ -540,7 +540,9 @@ CREATE TABLE records_requests (
   fee_paid_usd     numeric(10,2),
   letter_sha256    char(64),                   -- the exact letter we sent, stored in raw/
   notes            text,
-  updated_at       timestamptz NOT NULL DEFAULT now()
+  updated_at       timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT records_requests_filing_metadata CHECK (
+    status = 'draft' OR (law IS NOT NULL AND channel IS NOT NULL AND requester IS NOT NULL))
 );
 
 -- Evidence that each source is complete.
@@ -694,20 +696,22 @@ from typing import Any, Protocol
 
 
 class Outcome(str, Enum):
-    DONE = "done"        # slice fully saved and validated
-    RETRY = "retry"      # temporary problem; try again later
-    SPLIT = "split"      # too big; replaced by the smaller tasks in next_tasks
+    DONE = "done"  # slice fully saved and validated
+    RETRY = "retry"  # temporary problem; try again later
+    SPLIT = "split"  # too big; replaced by the smaller tasks in next_tasks
     BLOCKED = "blocked"  # login page, CAPTCHA, 401/403: needs a records request
-    GONE = "gone"        # 404/410, dead domain, moved: needs rediscovery
-    BROKEN = "broken"    # the page or API changed shape: the connector needs a fix
+    GONE = "gone"  # 404/410, dead domain, moved: needs rediscovery
+    BROKEN = "broken"  # the page or API changed shape: the connector needs a fix
 
 
 @dataclass(frozen=True)
 class TaskSpec:
-    kind: str                          # "window", "page", "file", "detail", "count"
-    params: dict[str, Any]             # {"from": "2019-03-01", "to": "2019-03-31"}
-    lane: str = "http"                 # "http", "browser" or "discovery"
-    host: str | None = None            # defaults to the source's host; set it when tasks call many servers
+    kind: str  # "window", "page", "file", "detail", "count"
+    params: dict[str, Any]  # {"from": "2019-03-01", "to": "2019-03-31"}
+    lane: str = "http"  # "http", "browser" or "discovery"
+    host: str | None = (
+        None  # defaults to the source's host; set it when tasks call many servers
+    )
     priority: int = 100
     expected_count: int | None = None  # if the source already told us the slice size
 
@@ -716,9 +720,9 @@ class TaskSpec:
 class ProbeResult:
     ok: bool
     platform: str
-    config: dict[str, Any]             # normalized config for the sources table
-    access: str                        # "public", "login_required" or "captcha"
-    issuer_hint: str | None            # name the site shows, used to confirm the issuer
+    config: dict[str, Any]  # normalized config for the sources table
+    access: str  # "public", "login_required" or "captcha"
+    issuer_hint: str | None  # name the site shows, used to confirm the issuer
     earliest_date: str | None
     reported_total: int | None
     notes: str = ""
@@ -728,16 +732,18 @@ class ProbeResult:
 class Result:
     outcome: Outcome
     next_tasks: list[TaskSpec] = field(default_factory=list)
-    saved_count: int | None = None     # records saved by this task, if countable
+    saved_count: int | None = None  # records saved by this task, if countable
     expected_count: int | None = None  # records the source said this slice holds
-    note: str = ""                     # required for every outcome except DONE
+    note: str = ""  # required for every outcome except DONE
     retry_after_s: int | None = None
-    candidates: list["Candidate"] = field(default_factory=list)  # discovery finders only
+    candidates: list["Candidate"] = field(
+        default_factory=list
+    )  # discovery finders only
 
 
 class Connector(Protocol):
-    platform: str   # "arcgis"
-    version: str    # bump on any behavior change, e.g. "2026.12.1"
+    platform: str  # "arcgis"
+    version: str  # bump on any behavior change, e.g. "2026.12.1"
 
     def probe(self, url: str, fetch: "Fetcher") -> ProbeResult: ...
     def plan(self, source: "Source") -> list[TaskSpec]: ...
@@ -755,9 +761,13 @@ class Connector(Protocol):
 | `DONE` | `done` | Inserts `next_tasks`; updates `sources.last_success_at`; resets the host's failure counter |
 | `RETRY` | `ready` with `next_attempt_at` in the future, or `dead` after `max_attempts` | Uses `retry_after_s` if given (capped at 24 h), else the backoff schedule in 9.7 |
 | `SPLIT` | `split` (final) | Inserts children; the children must cover exactly the parent's slice, no gaps, no overlaps |
-| `BLOCKED` | `blocked` (final) | Source becomes `blocked`; its cells become `blocked`; a draft records request is created |
-| `GONE` | `dead` | Source becomes `gone`; its issuer goes back to discovery |
-| `BROKEN` | `dead` | Source becomes `broken`, which pauses all its tasks; an alert fires |
+| `BLOCKED` | `blocked` (final) | Marks the source and its linked cells `blocked`. Creates one draft per affected issuer, listing its permit types. |
+| `GONE` | `dead` | Marks the source `gone`. Queues one discovery task per configured finder for the publishing issuer. |
+| `BROKEN` | `dead` | Marks the source `broken`, preventing new claims. At commit, Postgres sends the task ID to listeners on `permits_source_broken`. |
+
+Only a change in source status triggers new drafts, rediscovery tasks, or a notification. A blocked source with a known publisher and no linked cells produces a draft with an empty permit-type list. The coordinator supplies the law, channel, and requester before filing. Fill these fields on all drafts before downgrading below migration `0003_draft_request_metadata`.
+
+To register a finder for issuer rediscovery, add `issuer_task` to its issuerless source configuration, for example `{"issuer_task": {"kind": "issuer_search", "host": "catalog.example.org"}}`. Each job carries `issuer_id` and a `rediscovery_id` shared by the jobs for that loss. For a known issuer, a missing or invalid route rolls back the finish. A disconnected alert listener can recover broken-task details from `tasks.outcome` and `tasks.last_error`.
 
 ### 9.4 Example: date windows that split themselves
 
@@ -765,18 +775,25 @@ Many portals only return a limited number of results per search. This is the cor
 
 ```python
 def run_window(task, fetch, connector) -> Result:
-    window = Window.from_params(task.params)          # 2019-03-01 .. 2019-03-31
-    total = connector.count(fetch, window)            # one request; the response is saved
+    window = Window.from_params(task.params)  # 2019-03-01 .. 2019-03-31
+    total = connector.count(fetch, window)  # one request; the response is saved
     if total > connector.max_results and window.days > 1:
         left, right = window.halves()
-        return Result(Outcome.SPLIT, next_tasks=[left.spec(), right.spec()],
-                      note=f"{total} results > cap {connector.max_results}")
-    if total > connector.max_results:                 # a single day is still too big
-        return Result(Outcome.BROKEN,
-                      note="one day exceeds the cap; needs a second split dimension")
-    rows = connector.export(fetch, window)            # e.g. the portal's CSV export; saved
+        return Result(
+            Outcome.SPLIT,
+            next_tasks=[left.spec(), right.spec()],
+            note=f"{total} results > cap {connector.max_results}",
+        )
+    if total > connector.max_results:  # a single day is still too big
+        return Result(
+            Outcome.BROKEN,
+            note="one day exceeds the cap; needs a second split dimension",
+        )
+    rows = connector.export(fetch, window)  # e.g. the portal's CSV export; saved
     if rows != total:
-        return Result(Outcome.RETRY, note=f"exported {rows} rows, portal reported {total}")
+        return Result(
+            Outcome.RETRY, note=f"exported {rows} rows, portal reported {total}"
+        )
     return Result(Outcome.DONE, saved_count=rows, expected_count=total)
 ```
 
@@ -862,7 +879,7 @@ If claims get slow because many ready tasks belong to busy hosts, claim in two s
 
 ```sql
 UPDATE hosts
-SET next_slot_at = greatest(next_slot_at, now()) + make_interval(secs => min_interval_ms / 1000.0)
+SET next_slot_at = greatest(next_slot_at, paused_until, now()) + make_interval(secs => min_interval_ms / 1000.0)
 WHERE host = %(host)s
 RETURNING next_slot_at - make_interval(secs => min_interval_ms / 1000.0) AS send_at;
 ```
@@ -936,8 +953,10 @@ while not shutting_down:
         connector = registry[task.source.platform]
         try:
             result = connector.run(task, fetcher_for(task))
-        except HostBusyError as e:                   # next free slot is over 60 s away
-            queue.postpone(task, until=e.send_at)    # back to ready; the attempt isn't counted
+        except HostBusyError as e:  # next free slot is over 60 s away
+            queue.postpone(
+                task, until=e.send_at
+            )  # back to ready; the attempt isn't counted
             continue
         except (TemporaryError, RateLimitedError) as e:
             result = Result(Outcome.RETRY, note=str(e), retry_after_s=e.retry_after_s)
@@ -947,10 +966,10 @@ while not shutting_down:
             result = Result(Outcome.GONE, note=str(e))
         except ShapeError as e:
             result = Result(Outcome.BROKEN, note=str(e))
-        except Exception as e:                       # a bug: retry, alert, eventually dead
+        except Exception as e:  # a bug: retry, alert, eventually dead
             log.exception("connector_crash", task_id=task.task_id)
             result = Result(Outcome.RETRY, note=f"unexpected error: {e!r}")
-    queue.finish(task, result)                       # one transaction, ownership-checked
+    queue.finish(task, result)  # one transaction, ownership-checked
 ```
 
 On `SIGTERM` (a deploy or scale-down), the worker finishes its current task and exits. If it is killed instead, the reaper returns the task to `ready` once the lease expires.

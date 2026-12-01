@@ -1,0 +1,441 @@
+import random
+from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
+from itertools import pairwise
+from math import ceil
+from threading import Barrier
+from time import perf_counter_ns
+
+import psycopg
+import pytest
+from psycopg.types.json import Jsonb
+
+from permits.core.models import Candidate, Outcome, Result, TaskSpec
+from permits.db.hosts import Hosts
+from permits.db.queue import Queue
+
+pytest_plugins = ("test_migrations",)
+
+
+@pytest.fixture
+def queue(db):
+    db.execute("UPDATE sources SET host = 'example.test' WHERE source_id = 'portal'")
+    db.execute(
+        "INSERT INTO hosts (host, consecutive_failures) VALUES ('example.test', 3)"
+    )
+    params = '{"first":1,"last":4}'
+    db.execute(
+        "INSERT INTO tasks (source_id, kind, params, params_hash, host, expected_count) "
+        "VALUES ('portal', 'pages', %s::jsonb, encode(sha256(%s), 'hex'), 'example.test', 4)",
+        (params, params.encode()),
+    )
+    db.commit()
+    db.autocommit = True
+
+    return Queue(db, max_claim_seconds=3600)
+
+
+def test_stale_worker_cannot_finish_after_reclaim(queue, database_url):
+    stale = queue.claim("http", "worker-a")
+    assert stale is not None
+
+    with psycopg.connect(database_url, autocommit=True) as peer:
+        second = Queue(peer, max_claim_seconds=3600)
+        peer.execute(
+            "UPDATE tasks SET lease_until = now() - interval '1 second' "
+            "WHERE task_id = %s",
+            (stale.task_id,),
+        )
+        assert second.reap() == 1
+        assert peer.execute(
+            "SELECT status, attempts, worker_id, lease_until, claim_deadline FROM tasks"
+        ).fetchone() == ("ready", 1, None, None, None)
+        current = second.claim("http", "worker-b")
+        assert current is not None and current.task_id == stale.task_id
+
+        assert queue.heartbeat(stale) is False
+        queue.finish(
+            stale,
+            Result(
+                Outcome.DONE, next_tasks=[TaskSpec("detail", {"id": 1})], saved_count=1
+            ),
+        )
+        assert peer.execute(
+            "SELECT task_id, status, attempts, worker_id, saved_count FROM tasks"
+        ).fetchall() == [(current.task_id, "running", 2, "worker-b", None)]
+        assert peer.execute("SELECT last_success_at FROM sources").fetchone() == (None,)
+        assert peer.execute("SELECT consecutive_failures FROM hosts").fetchone() == (3,)
+
+
+@pytest.mark.parametrize("outcome", [Outcome.DONE, Outcome.SPLIT])
+def test_owner_finishes_and_schedules_children(queue, db, outcome):
+    db.execute("UPDATE sources SET host = 'catalog.test' WHERE source_id = 'portal'")
+    db.execute("INSERT INTO hosts (host) VALUES ('catalog.test')")
+    parent = queue.claim("http", "worker")
+    assert parent is not None
+    children = [
+        TaskSpec("pages", {"first": 1, "last": 2}),
+        TaskSpec("pages", {"first": 3, "last": 4}, host="bulk.test"),
+    ]
+    done = outcome is Outcome.DONE
+    if done:
+        children.append(TaskSpec("pages", {"last": 2, "first": 1}))
+    saved_count = 4 if done else None
+    queue.finish(
+        parent,
+        Result(
+            outcome, next_tasks=children, saved_count=saved_count, note="four pages"
+        ),
+    )
+
+    assert db.execute(
+        "SELECT status, outcome, saved_count, expected_count, finished_at IS NOT NULL, "
+        "worker_id, lease_until, claim_deadline FROM tasks WHERE task_id = %s",
+        (parent.task_id,),
+    ).fetchone() == (
+        outcome.value,
+        outcome.value,
+        saved_count,
+        4,
+        True,
+        None,
+        None,
+        None,
+    )
+    assert db.execute(
+        "SELECT t.params, h.host, t.status FROM tasks t LEFT JOIN hosts h ON h.host = t.host "
+        "WHERE t.parent_task_id = %s ORDER BY (t.params->>'first')::int",
+        (parent.task_id,),
+    ).fetchall() == [
+        ({"first": 1, "last": 2}, "catalog.test", "ready"),
+        ({"first": 3, "last": 4}, "bulk.test", "ready"),
+    ]
+    assert db.execute("SELECT last_success_at IS NOT NULL FROM sources").fetchone() == (
+        done,
+    )
+    assert db.execute(
+        "SELECT consecutive_failures FROM hosts WHERE host = 'example.test'"
+    ).fetchone() == (0 if done else 3,)
+
+
+def run_workers(count, database_url, work):
+    start = Barrier(count, timeout=60)
+
+    def run(index):
+        with psycopg.connect(database_url, autocommit=True, connect_timeout=10) as conn:
+            start.wait()
+            return work(conn, index)
+
+    with ThreadPoolExecutor(max_workers=count) as pool:
+        return list(pool.map(run, range(count)))
+
+
+def test_concurrent_claim_and_finish(queue, db, database_url):
+    workers = 50
+    task_count = 10_000
+    setup = queue.claim("http", "setup")
+    assert setup is not None
+    queue.finish(setup, Result(Outcome.DONE))
+    queue.enqueue(setup.source, [TaskSpec("page", {"n": n}) for n in range(task_count)])
+    expected = {
+        row[0] for row in db.execute("SELECT task_id FROM tasks WHERE status = 'ready'")
+    }
+    assert len(expected) == task_count
+
+    def drain(conn, index):
+        worker = Queue(conn, max_claim_seconds=3600)
+        worker_id = f"worker-{index}"
+        done = Result(Outcome.DONE)
+        samples = []
+        while True:
+            started = perf_counter_ns()
+            task = worker.claim("http", worker_id)
+            if task is None:
+                return samples
+            worker.finish(task, done)
+            samples.append((task.task_id, perf_counter_ns() - started))
+
+    batches = run_workers(workers, database_url, drain)
+    samples = [sample for batch in batches for sample in batch]
+    assert len(samples) == task_count
+    assert {task_id for task_id, _ in samples} == expected
+    assert db.execute(
+        "SELECT count(*) FROM tasks WHERE task_id <> %s AND status = 'done' AND attempts = 1",
+        (setup.task_id,),
+    ).fetchone() == (task_count,)
+    durations = sorted(duration for _, duration in samples)
+    p95_ms = durations[ceil(0.95 * task_count) - 1] / 1_000_000
+    print(
+        f"claim + finish p95 = {p95_ms:.2f} ms ({task_count:,} tasks, {workers} workers)"
+    )
+
+
+def test_concurrent_host_reservations(db, database_url):
+    workers = 20
+    interval_ms = 250
+    db.execute(
+        "INSERT INTO hosts (host, min_interval_ms, next_slot_at) "
+        "VALUES ('shared.test', %s, now() + interval '30 seconds')",
+        (interval_ms,),
+    )
+    db.commit()
+
+    def reserve(conn, _):
+        return Hosts(conn).reserve("shared.test")
+
+    slots = sorted(run_workers(workers, database_url, reserve))
+    interval = timedelta(milliseconds=interval_ms)
+    assert [right - left for left, right in pairwise(slots)] == [interval] * (
+        workers - 1
+    )
+    assert db.execute(
+        "SELECT next_slot_at FROM hosts WHERE host = 'shared.test'"
+    ).fetchone() == (slots[-1] + interval,)
+
+
+def test_postpone_refunds_one_claim(queue, db):
+    db.execute("UPDATE tasks SET attempts = 2")
+    task = queue.claim("http", "busy-worker")
+    assert task is not None and task.attempts == 3
+    (until,) = db.execute("SELECT now() + interval '2 minutes'").fetchone()
+    queue.postpone(task, until=until)
+    queue.postpone(task, until=until + timedelta(hours=1))
+    assert db.execute(
+        "SELECT status, attempts, next_attempt_at, worker_id, lease_until, claim_deadline "
+        "FROM tasks WHERE task_id = %s",
+        (task.task_id,),
+    ).fetchone() == ("ready", 2, until, None, None, None)
+    assert queue.claim("http", "next-worker") is None
+
+
+def assert_retry_delay(queue, db, expected_seconds, retry_after_s=None):
+    task = queue.claim("http", "retry-worker")
+    assert task is not None
+    (before,) = db.execute("SELECT clock_timestamp()").fetchone()
+    queue.finish(
+        task,
+        Result(
+            Outcome.RETRY, note="temporarily unavailable", retry_after_s=retry_after_s
+        ),
+    )
+    status, due, after = db.execute(
+        "SELECT status, next_attempt_at, clock_timestamp() FROM tasks WHERE task_id = %s",
+        (task.task_id,),
+    ).fetchone()
+    assert status == "ready"
+    assert before <= due - timedelta(seconds=expected_seconds) <= after
+
+
+@pytest.mark.parametrize(
+    ("draw", "factor"), [(min, 0.8), (max, 1.2)], ids=["low", "high"]
+)
+def test_retry_schedule_and_exhaustion(queue, db, monkeypatch, draw, factor):
+    monkeypatch.setattr(random, "uniform", draw)
+    for seconds in (60, 300, 1800, 7200, 21600, 43200, 86400):
+        assert_retry_delay(queue, db, seconds * factor)
+        db.execute("UPDATE tasks SET next_attempt_at = now() WHERE status = 'ready'")
+
+    final = queue.claim("http", "retry-worker")
+    assert final is not None and final.attempts == 8
+    queue.finish(final, Result(Outcome.RETRY, note="still unavailable"))
+    assert db.execute(
+        "SELECT status, attempts, last_error, finished_at IS NOT NULL FROM tasks"
+    ).fetchone() == ("dead", 8, "still unavailable", True)
+
+
+@pytest.mark.parametrize(("hint", "seconds"), [(0, 0), (47, 47), (172800, 86400)])
+def test_retry_after_overrides_backoff(queue, db, monkeypatch, hint, seconds):
+    monkeypatch.setattr(random, "uniform", max)
+    assert_retry_delay(queue, db, seconds, retry_after_s=hint)
+
+
+def test_host_circuit_breaker(queue, db):
+    hosts = Hosts(db)
+    host = "example.test"
+    state = "SELECT consecutive_failures, paused_until FROM hosts WHERE host = %s"
+    hosts.record_response(host, succeeded=True)
+    assert db.execute(state, (host,)).fetchone() == (0, None)
+
+    for _ in range(9):
+        hosts.record_response(host, succeeded=False)
+    assert db.execute(state, (host,)).fetchone() == (9, None)
+    (before,) = db.execute("SELECT clock_timestamp()").fetchone()
+    hosts.record_response(host, succeeded=False)
+    failures, paused_until = db.execute(state, (host,)).fetchone()
+    (after,) = db.execute("SELECT clock_timestamp()").fetchone()
+
+    assert failures == 10
+    assert before <= paused_until - timedelta(hours=1) <= after
+    assert queue.claim("http", "next-worker") is None
+    assert hosts.reserve(host) >= paused_until
+
+
+def test_claim_skips_inactive_sources(queue, db):
+    for status in ("paused", "blocked", "gone", "broken", "done"):
+        db.execute(
+            "UPDATE sources SET status = %s WHERE source_id = 'portal'", (status,)
+        )
+        assert queue.claim("http", "worker") is None
+    db.execute("UPDATE sources SET status = 'active' WHERE source_id = 'portal'")
+    assert queue.claim("http", "worker") is not None
+
+
+def test_blocked_creates_one_draft_per_linked_issuer(queue, db):
+    db.execute(
+        "INSERT INTO issuers (issuer_id, level, kind, name, seed_source) "
+        "VALUES ('county', 'local', 'county', 'Test County', 'fixture')"
+    )
+    db.execute(
+        "INSERT INTO permit_types VALUES ('plumbing', 'trades', 'Plumbing', 'Test')"
+    )
+    db.execute(
+        "INSERT INTO cells (issuer_id, permit_type) "
+        "SELECT issuer_id, code FROM issuers CROSS JOIN permit_types"
+    )
+    db.execute(
+        "INSERT INTO source_cells SELECT 'portal', issuer_id, permit_type FROM cells "
+        "WHERE issuer_id = 'city' OR permit_type = 'test_type'"
+    )
+    first = queue.claim("http", "worker-a")
+    assert first is not None
+    queue.enqueue(first.source, [TaskSpec("other", {})])
+    second = queue.claim("http", "worker-b")
+    assert second is not None
+    for task in (first, second):
+        queue.finish(task, Result(Outcome.BLOCKED, note="login required"))
+
+    assert db.execute("SELECT status FROM sources").fetchone() == ("blocked",)
+    assert db.execute("SELECT status FROM tasks").fetchall() == [("blocked",)] * 2
+    assert db.execute(
+        "SELECT issuer_id, permit_type, status, reason FROM cells ORDER BY issuer_id, permit_type"
+    ).fetchall() == [
+        ("city", "plumbing", "blocked", "login required"),
+        ("city", "test_type", "blocked", "login required"),
+        ("county", "plumbing", "expected", None),
+        ("county", "test_type", "blocked", "login required"),
+    ]
+    assert db.execute(
+        "SELECT issuer_id, permit_types, status, law, channel, requester "
+        "FROM records_requests ORDER BY issuer_id"
+    ).fetchall() == [
+        ("city", ["plumbing", "test_type"], "draft", None, None, None),
+        ("county", ["test_type"], "draft", None, None, None),
+    ]
+    with pytest.raises(psycopg.errors.CheckViolation):
+        db.execute("UPDATE records_requests SET status = 'filed'")
+
+
+def test_gone_requeues_each_configured_finder_after_each_loss(queue, db):
+    finders = {
+        "finder-catalog": ("issuer_search", "catalog.test"),
+        "finder-fingerprint": ("issuer_domains", "fingerprint.test"),
+    }
+    for source_id, (kind, host) in finders.items():
+        db.execute(
+            "INSERT INTO sources (source_id, platform, config) VALUES (%s, %s, %s)",
+            (
+                source_id,
+                source_id,
+                Jsonb({"issuer_task": {"kind": kind, "host": host}}),
+            ),
+        )
+    db.execute(
+        "INSERT INTO sources (source_id, platform, config) VALUES ('discovery-verify', 'verify', '{}')"
+    )
+    for episode in range(2):
+        if episode:
+            db.execute(
+                "UPDATE sources SET status = 'active' WHERE source_id = 'portal'"
+            )
+            db.execute(
+                "UPDATE tasks SET status = 'ready', attempts = 0, finished_at = NULL "
+                "WHERE source_id = 'portal'"
+            )
+        gone = queue.claim("http", "worker")
+        assert gone is not None
+        queue.finish(gone, Result(Outcome.GONE, note="portal removed"))
+        assert db.execute(
+            "SELECT t.status, s.status FROM tasks t JOIN sources s USING (source_id) "
+            "WHERE task_id = %s",
+            (gone.task_id,),
+        ).fetchone() == ("dead", "gone")
+
+        claimed = {}
+        for index in range(len(finders)):
+            work = queue.claim("discovery", f"finder-{index}")
+            assert work is not None and work.parent_task_id == gone.task_id
+            assert work.params["issuer_id"] == "city"
+            claimed[work.source.source_id] = (work.kind, work.host)
+            queue.finish(work, Result(Outcome.DONE))
+        assert claimed == finders
+        assert queue.claim("discovery", "extra") is None
+
+
+def test_broken_notifies_once_and_pauses_source(queue, db, database_url):
+    first = queue.claim("http", "worker-a")
+    assert first is not None
+    queue.enqueue(first.source, [TaskSpec("other", {"page": n}) for n in (1, 2)])
+    second = queue.claim("http", "worker-b")
+    assert second is not None
+    with psycopg.connect(database_url, autocommit=True) as listener:
+        listener.execute("LISTEN permits_source_broken")
+        for task in (first, second, first):
+            queue.finish(task, Result(Outcome.BROKEN, note="missing permit field"))
+        db.execute("SELECT pg_notify('permits_source_broken', 'test-end')")
+        alerts = [n.payload for n in listener.notifies(timeout=5, stop_after=2)]
+
+    assert alerts == [str(first.task_id), "test-end"]
+    assert db.execute("SELECT status FROM sources").fetchone() == ("broken",)
+    assert db.execute(
+        "SELECT count(*) FROM tasks WHERE status = 'dead' AND last_error = 'missing permit field'"
+    ).fetchone() == (2,)
+    assert queue.claim("http", "next-worker") is None
+
+
+@pytest.mark.usefixtures("queue")
+def test_heartbeat_deadline_and_final_reap(db):
+    queue = Queue(db, max_claim_seconds=600)
+    db.execute("UPDATE tasks SET max_attempts = 1")
+    task = queue.claim("http", "worker")
+    assert task is not None and task.source_id == "portal"
+    assert task.claim_deadline is not None and task.lease_until == task.claim_deadline
+    db.execute("UPDATE tasks SET lease_until = now()")
+    assert queue.heartbeat(task)
+    assert db.execute("SELECT lease_until FROM tasks").fetchone() == (
+        task.claim_deadline,
+    )
+    db.execute(
+        "UPDATE tasks SET lease_until = now() - interval '1 second', "
+        "claim_deadline = now() - interval '1 second'"
+    )
+    assert queue.heartbeat(task) is False
+    assert queue.reap() == 1
+    assert db.execute(
+        "SELECT status, attempts, finished_at IS NOT NULL FROM tasks"
+    ).fetchone() == ("dead", 1, True)
+
+
+def test_finish_rolls_back_on_candidate_failure(queue, db):
+    task = queue.claim("http", "worker")
+    assert task is not None
+    candidate = Candidate(
+        url="https://example.test/permits",
+        finder="catalog",
+        issuer_id="missing",
+        platform_guess=None,
+        confidence=None,
+    )
+    result = Result(
+        Outcome.DONE,
+        next_tasks=[TaskSpec("detail", {}, host="files.test")],
+        candidates=[candidate],
+    )
+    with pytest.raises(psycopg.errors.ForeignKeyViolation):
+        queue.finish(task, result)
+    assert db.execute("SELECT task_id, status, worker_id FROM tasks").fetchall() == [
+        (task.task_id, "running", "worker")
+    ]
+    assert db.execute("SELECT host, consecutive_failures FROM hosts").fetchall() == [
+        ("example.test", 3)
+    ]
+    assert db.execute("SELECT last_success_at FROM sources").fetchone() == (None,)
