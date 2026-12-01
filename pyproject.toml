@@ -13,7 +13,7 @@ dependencies = [
     "psycopg[binary]>=3",
     "pydantic-settings>=2",
     "pyarrow>=23",
-    "pyiceberg[glue]>=0.10",
+    "pyiceberg[glue,pyiceberg-core]>=0.12",
     "pyyaml>=6",
     "sqlalchemy>=2.0.18,<3",
     "typer",

@@ -1,22 +1,34 @@
 """Postgres staging for downloads waiting for an Iceberg commit."""
 
-from contextlib import AbstractContextManager
-from uuid import UUID
+from collections.abc import Iterator
+from contextlib import contextmanager
+from uuid import UUID, uuid4
 
 from psycopg import Connection
+from psycopg.pq import TransactionStatus
+from psycopg.rows import class_row
 from psycopg.types.json import Jsonb
 
 from permits.core.models import FetchRecord
 
+_COMMIT_LOCK = 0x7065726D697473
+
 
 class Staging:
-    """Own fetch_staging writes and the single-committer advisory lock."""
+    """Own staging writes and the committer's session advisory lock.
+
+    Committer methods require an idle, dedicated connection. Autocommit may be
+    enabled or disabled; each operation commits its own top-level transaction.
+    Never share the connection with another thread or an enclosing transaction.
+    """
 
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
 
     def insert(self, record: FetchRecord) -> None:
         """Commit a fetch on the worker's idle connection once the object exists."""
+        if record.batch_id is not None:
+            raise ValueError("Only the committer may assign a staging batch ID")
         params = vars(record).copy()
         for name in ("task_params", "request_params", "response_headers"):
             if params[name] is not None:
@@ -40,22 +52,67 @@ class Staging:
                 params,
             )
 
-    def commit_lock(self) -> AbstractContextManager[None]:
+    def _require_idle(self) -> None:
+        if self._connection.info.transaction_status != TransactionStatus.IDLE:
+            raise RuntimeError("Staging requires an idle, dedicated connection")
+
+    @contextmanager
+    def commit_lock(self) -> Iterator[None]:
         """Hold the Postgres advisory lock across recovery, append and cleanup."""
-        raise NotImplementedError
+        self._require_idle()
+        with self._connection.transaction():
+            self._connection.execute("SELECT pg_advisory_lock(%s)", (_COMMIT_LOCK,))
+        try:
+            yield
+        finally:
+            if not self._connection.closed:
+                with self._connection.transaction():
+                    self._connection.execute(
+                        "SELECT pg_advisory_unlock(%s)", (_COMMIT_LOCK,)
+                    )
 
     def pending_batches(self) -> list[UUID]:
         """Return durable batch IDs left by interrupted commits."""
-        raise NotImplementedError
+        self._require_idle()
+        with self._connection.transaction():
+            rows = self._connection.execute(
+                "SELECT batch_id FROM fetch_staging WHERE batch_id IS NOT NULL "
+                "GROUP BY batch_id ORDER BY min(fetched_at), batch_id"
+            ).fetchall()
+        return [row[0] for row in rows]
 
     def claim_batch(self, limit: int) -> UUID | None:
         """Assign a durable ID to the oldest unbatched rows, or return None if empty."""
-        raise NotImplementedError
+        self._require_idle()
+        if limit <= 0:
+            raise ValueError("Batch limit must be positive")
+        batch_id = uuid4()
+        with self._connection.transaction():
+            result = self._connection.execute(
+                "UPDATE fetch_staging SET batch_id = %s WHERE fetch_id IN ("
+                "SELECT fetch_id FROM fetch_staging WHERE batch_id IS NULL "
+                "ORDER BY fetched_at, fetch_id LIMIT %s FOR UPDATE)",
+                (batch_id, limit),
+            )
+        return batch_id if result.rowcount else None
 
     def read_batch(self, batch_id: UUID) -> list[FetchRecord]:
         """Load the rows belonging to this claimed batch."""
-        raise NotImplementedError
+        self._require_idle()
+        with (
+            self._connection.transaction(),
+            self._connection.cursor(row_factory=class_row(FetchRecord)) as cursor,
+        ):
+            return cursor.execute(
+                "SELECT * FROM fetch_staging WHERE batch_id = %s "
+                "ORDER BY fetched_at, fetch_id",
+                (batch_id,),
+            ).fetchall()
 
     def delete_batch(self, batch_id: UUID) -> None:
-        """Remove staging rows only after the snapshot confirms the append."""
-        raise NotImplementedError
+        """Remove staging rows after the manifest confirms the append."""
+        self._require_idle()
+        with self._connection.transaction():
+            self._connection.execute(
+                "DELETE FROM fetch_staging WHERE batch_id = %s", (batch_id,)
+            )

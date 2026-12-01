@@ -186,6 +186,44 @@ resource "aws_glue_catalog_database" "permits" {
   location_uri = "s3://${aws_s3_bucket.data.id}/warehouse/"
 }
 
+resource "aws_glue_catalog_database" "raw" {
+  name         = "raw"
+  location_uri = "s3://${aws_s3_bucket.data.id}/warehouse/raw/"
+}
+
+resource "aws_glue_catalog_table" "raw_inventory" {
+  database_name = aws_glue_catalog_database.raw.name
+  name          = "raw_inventory"
+  table_type    = "EXTERNAL_TABLE"
+
+  parameters = {
+    "projection.enabled" = "true"
+    "projection.dt.type" = "injected"
+  }
+
+  partition_keys {
+    name = "dt"
+    type = "string"
+  }
+
+  storage_descriptor {
+    location      = "s3://${aws_s3_bucket.results.id}/inventory/${aws_s3_bucket.data.id}/${aws_s3_bucket_inventory.raw.name}/hive/"
+    input_format  = "org.apache.hadoop.hive.ql.io.SymlinkTextInputFormat"
+    output_format = "org.apache.hadoop.hive.ql.io.IgnoreKeyTextOutputFormat"
+    ser_de_info {
+      serialization_library = "org.apache.hadoop.hive.ql.io.parquet.serde.ParquetHiveSerDe"
+    }
+    columns {
+      name = "bucket"
+      type = "string"
+    }
+    columns {
+      name = "key"
+      type = "string"
+    }
+  }
+}
+
 resource "aws_athena_workgroup" "permits" {
   name          = local.name
   state         = "ENABLED"

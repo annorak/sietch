@@ -12,6 +12,13 @@ if TYPE_CHECKING:
     from mypy_boto3_s3.type_defs import PutObjectRequestTypeDef
 
 
+DOCTOR_PROBE_KEY = "raw/_doctor/v1/conditional"
+
+
+def raw_key(sha256: str) -> str:
+    return f"raw/sha256/{sha256[:2]}/{sha256}"
+
+
 @dataclass(frozen=True)
 class RawObject:
     """Identity and length of a body known to exist in immutable storage."""
@@ -38,7 +45,7 @@ class RawStore:
         body.seek(0)
 
         hex_digest = digest.hexdigest()
-        key = f"raw/sha256/{hex_digest[:2]}/{hex_digest}"
+        key = raw_key(hex_digest)
         params: PutObjectRequestTypeDef = {
             "Bucket": self._bucket,
             "Key": key,

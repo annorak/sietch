@@ -55,7 +55,10 @@ resource "aws_iam_role_policy" "analyst" {
         Resource = [
           "arn:aws:glue:${var.region}:${var.account_id}:catalog",
           aws_glue_catalog_database.permits.arn,
-          "arn:aws:glue:${var.region}:${var.account_id}:table/${aws_glue_catalog_database.permits.name}/*"
+          "arn:aws:glue:${var.region}:${var.account_id}:table/${aws_glue_catalog_database.permits.name}/*",
+          aws_glue_catalog_database.raw.arn,
+          "arn:aws:glue:${var.region}:${var.account_id}:table/${aws_glue_catalog_database.raw.name}/fetches",
+          aws_glue_catalog_table.raw_inventory.arn
         ]
         Condition = { "ForAnyValue:StringEquals" = { "aws:CalledVia" = "athena.amazonaws.com" } }
       },
@@ -74,6 +77,15 @@ resource "aws_iam_role_policy" "analyst" {
         Condition = {
           "ForAnyValue:StringEquals" = { "aws:CalledVia" = "athena.amazonaws.com" }
           StringLike                 = { "s3:prefix" = "warehouse/*" }
+        }
+      },
+      {
+        Sid      = "FindCompletedInventory"
+        Effect   = "Allow"
+        Action   = ["s3:ListBucket"]
+        Resource = aws_s3_bucket.results.arn
+        Condition = {
+          StringEquals = { "s3:prefix" = "inventory/${aws_s3_bucket.data.id}/${aws_s3_bucket_inventory.raw.name}/hive/" }
         }
       },
       {

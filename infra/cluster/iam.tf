@@ -81,7 +81,9 @@ resource "aws_iam_role_policy" "committer" {
         Resource = [
           "arn:aws:glue:${var.region}:${var.account_id}:catalog",
           "arn:aws:glue:${var.region}:${var.account_id}:database/${var.foundation.glue_database}",
-          "arn:aws:glue:${var.region}:${var.account_id}:table/${var.foundation.glue_database}/*"
+          "arn:aws:glue:${var.region}:${var.account_id}:table/${var.foundation.glue_database}/*",
+          "arn:aws:glue:${var.region}:${var.account_id}:database/raw",
+          "arn:aws:glue:${var.region}:${var.account_id}:table/raw/fetches"
         ]
       },
       {

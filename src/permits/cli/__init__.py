@@ -49,6 +49,65 @@ def load_taxonomy(
     typer.echo(f"Loaded {count} permit types")
 
 
+@app.command()
+def commit(
+    once: Annotated[
+        bool,
+        typer.Option("--once", help="Recover pending batches and claim one new batch."),
+    ] = False,
+) -> None:
+    """Publish staged fetches to raw.fetches until staging is empty."""
+    from functools import partial
+
+    import psycopg
+
+    from permits.core.config import load_settings
+    from permits.db.repositories import Repositories
+    from permits.iceberg.catalog import Catalog
+    from permits.iceberg.committer import commit_once
+    from permits.storage.staging import Staging
+
+    settings = load_settings()
+    with psycopg.connect(
+        settings.database_url.get_secret_value(), autocommit=True, connect_timeout=10
+    ) as connection:
+        open_manifest = partial(Catalog.from_settings, settings)
+        staging = Staging(connection)
+        repositories = Repositories(connection)
+        total = 0
+        while True:
+            count = commit_once(staging, open_manifest, repositories)
+            total += count
+            if once or count == 0:
+                break
+    typer.echo(f"Finalized {total} staged {'fetch' if total == 1 else 'fetches'}")
+
+
+@app.command()
+def reconcile() -> None:
+    """Report missing raw objects and orphans. Exit 1 when objects are missing."""
+    from contextlib import closing
+
+    from permits.cli.doctor import create_s3_client
+    from permits.core.config import load_settings
+    from permits.iceberg.reconcile import reconcile as compare_objects
+
+    settings = load_settings()
+    with closing(create_s3_client(settings)) as client:
+        report = compare_objects(settings, client)
+    for key in report.missing_keys:
+        typer.echo(f"missing {key}")
+    for key in report.orphan_keys:
+        typer.echo(f"orphan {key}")
+    typer.echo(
+        f"Missing objects: {report.missing_objects}. Orphans: {report.orphan_objects}."
+    )
+    if report.report_uri:
+        typer.echo(f"Report: {report.report_uri}")
+    if report.missing_objects:
+        raise typer.Exit(1)
+
+
 def main() -> None:
     """Run the permits CLI."""
     app()

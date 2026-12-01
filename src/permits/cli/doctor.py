@@ -19,16 +19,19 @@ from pyiceberg.catalog import load_catalog
 from pyiceberg.io.pyarrow import PyArrowFileIO
 
 from permits.core.config import Settings
+from permits.iceberg.catalog import (
+    LOCAL_ACCESS_KEY_ID,
+    LOCAL_REGION,
+    LOCAL_SECRET_ACCESS_KEY,
+    iceberg_catalog_properties,
+)
+from permits.storage.raw import DOCTOR_PROBE_KEY as PROBE_KEY
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
 
-PROBE_KEY = "raw/_doctor/v1/conditional"
 DELETE_PROBE_KEY = "raw/_doctor/v1/delete-denied"
 PROBE_BODY = b"permits doctor conditional write probe v1\n"
-LOCAL_ACCESS_KEY_ID = "permits-local"
-LOCAL_SECRET_ACCESS_KEY = "permits-local-secret"
-LOCAL_REGION = "us-east-1"
 
 
 class ProbeFailure(Exception):
@@ -157,21 +160,8 @@ def check_s3_permissions(client: "S3Client", bucket: str, is_local: bool) -> str
 
 def check_iceberg(settings: Settings) -> str:
     warehouse = f"s3://{settings.s3_bucket}/warehouse"
-    properties = {"warehouse": warehouse, "type": settings.iceberg_catalog}
-    if settings.s3_endpoint is not None:
-        properties["s3.endpoint"] = str(settings.s3_endpoint)
+    properties = iceberg_catalog_properties(settings)
     namespace = "permits_staging" if settings.environment == "staging" else "permits"
-    if settings.environment == "local":
-        properties.update(
-            {
-                "uri": "postgresql+psycopg://"
-                + settings.database_url.get_secret_value().split("://", 1)[1],
-                "s3.access-key-id": LOCAL_ACCESS_KEY_ID,
-                "s3.secret-access-key": LOCAL_SECRET_ACCESS_KEY,
-                "s3.region": LOCAL_REGION,
-                "s3.force-virtual-addressing": "false",
-            }
-        )
     catalog = load_catalog("permits", **properties)
     if settings.environment == "local":
         catalog.create_namespace_if_not_exists(namespace)

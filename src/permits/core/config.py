@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     )
     s3_bucket: str = Field(default="permits-local", min_length=1)
     s3_endpoint: HttpUrl | None = HttpUrl("http://127.0.0.1:9000")
+    s3_inventory_bucket: str | None = Field(default=None, min_length=1)
     iceberg_catalog: Literal["sql", "glue"] = "sql"
     backfill_as_of: date = date(2026, 11, 30)
     crawler_contact_url: HttpUrl = HttpUrl("https://crawler.invalid/contact")

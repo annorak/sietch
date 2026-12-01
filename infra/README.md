@@ -77,6 +77,8 @@ cluster apply "$inputs/cluster.tfplan"
 
 Use `serviceAccountName: worker` or `serviceAccountName: committer` in the `permits-staging` or `permits-prod` namespace. Use `permits_staging` as the staging Glue database and `permits` for prod. Submit analyst queries to the `athena_workgroup` output. The workgroup writes results to its enforced `query-results/` prefix. Daily Parquet inventory reports arrive under `inventory/` in that bucket. CloudTrail delivers raw object write and delete events under `audit/`.
 
+Each account also has a `raw` Glue database. Run `permits commit --once` with the committer role to create and populate `raw.fetches`. To run `permits reconcile`, use the analyst role and set `S3_INVENTORY_BUCKET` to the foundation output `s3_inventory_bucket`. The command lists the completed deliveries for this source bucket. Athena reads the selected Hive partition in `raw.raw_inventory`. [AWS S3 Inventory table layout](https://docs.aws.amazon.com/AmazonS3/latest/userguide/storage-inventory-athena-query.html)
+
 ## Check the raw bucket after deployment
 
 In a worker pod with the project and its locked Python dependencies, set `S3_BUCKET` to the foundation's `data_bucket` output. Run the script using that pod's worker credentials.

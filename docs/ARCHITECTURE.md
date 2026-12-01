@@ -1,6 +1,6 @@
 # Permit backfill package
 
-The settings loader, `permits doctor`, Postgres task queue, host budgets, HTTP Fetcher, raw storage and staging inserts are implemented. The import test runs without a database, bucket or network connection. [Project plan, sections 7–9](../PROJECT.md#7-architecture)
+The backfill can fetch and store raw files, stage their provenance, publish it to Iceberg, and reconcile the manifest with object storage. The import test runs without a database, bucket or network connection. [Project plan, sections 7–9](../PROJECT.md#7-architecture)
 
 ## Package boundaries
 
@@ -31,7 +31,7 @@ Package initializers mark namespaces. The three exceptions, `cli`, `discovery.fi
 | `db.hosts` | Reserves send times in Postgres and records failures and pauses against the actual request host, including redirect targets. Every worker using a shared host consumes the same budget. |
 | `db.repositories` | Reads issuers, sources, cells and per-source task snapshots. It owns registry updates, verified source-to-cell links, and storage of completeness evidence. |
 | `storage.raw` | Hashes unchanged body bytes and conditionally creates the S3 object. Success returns its digest, key and size. |
-| `storage.staging` | Inserts download provenance into Postgres `fetch_staging`. Batch claims, cleanup and the advisory lock belong to the planned Iceberg committer. |
+| `storage.staging` | Inserts download provenance into Postgres and owns the session advisory lock, durable batch claims and cleanup. |
 | `fetch.fetcher` | Binds the task and connector version to GET and POST. It reserves a host slot for each send, including retries and redirects, validates the response, stores its body, stages provenance, and returns a readable `Fetched`. The browser method is reserved for the browser lane. |
 | `fetch.errors` | Defines the temporary, rate-limited, blocked, gone, shape and host-busy errors recognized by the worker. |
 | `fetch.validators` | Detects login and soft-error pages and checks expected body formats such as PDF signatures and required JSON fields. Validators inspect the seekable body before the Fetcher saves it. |
@@ -82,9 +82,15 @@ The client requests gzip or identity encoding. It verifies each gzip member and 
 
 The queue checks the task ID, worker ID, and running status on each ownership update. Each worker processes one claim at a time. A worker ID must remain unique while an earlier process using that ID can still send requests. [Task lifecycle model](statechart/README.md)
 
-**Commit.** The single committer recovers durable batch IDs before claiming new work. A retained snapshot with the ID proves the append happened, so a retry can clear those staging rows. Otherwise it appends that batch with the same ID before cleanup. Snapshot retention must cover the recovery interval (section 9.9 specifies at least seven days). If the recovery evidence has expired, an operator must establish whether the append happened before replay.
+**Commit.** `permits commit --once` takes a Postgres session advisory lock, recovers unfinished batches, then claims up to 50,000 new rows, oldest first. Plain `permits commit` repeats until staging is empty. Each claim commits before the append. Iceberg publishes the entire batch and its snapshot marker together. Postgres deletes the staging rows after publication.
 
-**Reconciliation.** A crash after upload and before staging can leave a raw orphan. A repeated download can repair its provenance if the source still serves those bytes. Reconciliation reports persistent orphans and leaves the files in place. A manifest reference to a missing object is a severity-one error.
+A restart checks the batch ID in the current snapshot's ancestry. If the marker has expired, the committer looks for the batch ID in the current table. This works because the manifest is append-only and claim membership is fixed. When neither check finds the batch, the committer appends against the Iceberg head it checked. A concurrent head change fails the append so the next run repeats recovery. New tables request seven days of snapshot retention.
+
+The guarantee covers retries of the committer against durable staging. The Fetcher assigns a fresh `fetch_id` to each download. Re-inserting a previously finalized ID or restoring Postgres to a point before its claim requires comparing the affected IDs with Iceberg before resuming.
+
+**Reconciliation.** `permits reconcile` prints each missing or orphaned key and both counts. It exits with status 1 for missing objects and succeeds for orphans alone. A worker crash between upload and staging can leave an orphan. Both commands preserve the raw files.
+
+Locally, reconciliation compares a manifest snapshot with paginated MinIO listings. In staging and prod it uses Athena and the latest completed daily S3 Inventory delivery. Missing-object checks include rows committed before that delivery's scan began. Later commits can still account for apparent orphans. The command prints the Athena result URI.
 
 ## Validation
 

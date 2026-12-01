@@ -1,18 +1,38 @@
 """Postgres access to issuers, coverage cells and discovery records."""
 
+from psycopg import Connection
+from psycopg.rows import class_row
+
 from permits.core.models import Candidate, Cell, Issuer, Params, Source, Task
 
 
 class Repositories:
     """Read and update registry records, including source-to-cell relationships."""
 
+    def __init__(self, connection: Connection) -> None:
+        self._connection = connection
+
     def get_issuer(self, issuer_id: str) -> Issuer:
         """Load an issuer by its stable ID."""
         raise NotImplementedError
 
     def issuers_by_id(self, issuer_ids: set[str]) -> dict[str, Issuer]:
-        """Load the issuers needed for one manifest batch in a single query."""
-        raise NotImplementedError
+        """Load all requested issuers; unknown non-null IDs are an error."""
+        if not issuer_ids:
+            return {}
+        with (
+            self._connection.transaction(),
+            self._connection.cursor(row_factory=class_row(Issuer)) as cursor,
+        ):
+            rows = cursor.execute(
+                "SELECT * FROM issuers WHERE issuer_id = ANY(%s)",
+                (sorted(issuer_ids),),
+            ).fetchall()
+        issuers = {issuer.issuer_id: issuer for issuer in rows}
+        missing = issuer_ids - issuers.keys()
+        if missing:
+            raise ValueError(f"Unknown issuer IDs: {', '.join(sorted(missing))}")
+        return issuers
 
     def tasks_for_source(self, source_id: str) -> list[Task]:
         """Read this source's queue snapshots for tier 1 completeness checks."""

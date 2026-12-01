@@ -38,6 +38,10 @@ output "athena_workgroup" {
   value = aws_athena_workgroup.permits.name
 }
 
+output "s3_inventory_bucket" {
+  value = aws_s3_bucket.results.bucket
+}
+
 output "ecr_repository_url" {
   value = aws_ecr_repository.permits.repository_url
 }
