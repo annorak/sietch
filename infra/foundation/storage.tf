@@ -1,0 +1,225 @@
+resource "aws_s3_bucket" "data" {
+  bucket        = "${local.name}-${var.account_id}-${var.region}-data"
+  force_destroy = false
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "aws_s3_bucket" "results" {
+  bucket        = "${local.name}-${var.account_id}-${var.region}-results"
+  force_destroy = false
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+locals {
+  storage_buckets = {
+    data    = aws_s3_bucket.data.id
+    results = aws_s3_bucket.results.id
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "storage" {
+  for_each = local.storage_buckets
+  bucket   = each.value
+
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
+
+resource "aws_s3_bucket_ownership_controls" "storage" {
+  for_each = local.storage_buckets
+  bucket   = each.value
+
+  rule {
+    object_ownership = "BucketOwnerEnforced"
+  }
+}
+
+resource "aws_s3_bucket_versioning" "storage" {
+  for_each = local.storage_buckets
+  bucket   = each.value
+
+  versioning_configuration {
+    status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_server_side_encryption_configuration" "storage" {
+  for_each = local.storage_buckets
+  bucket   = each.value
+
+  rule {
+    apply_server_side_encryption_by_default {
+      sse_algorithm = "AES256"
+    }
+  }
+}
+
+data "aws_iam_policy_document" "data_bucket" {
+  statement {
+    sid       = "DenyInsecureTransport"
+    effect    = "Deny"
+    actions   = ["s3:*"]
+    resources = [aws_s3_bucket.data.arn, "${aws_s3_bucket.data.arn}/*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "Bool"
+      variable = "aws:SecureTransport"
+      values   = ["false"]
+    }
+  }
+
+  statement {
+    sid       = "DenyUnconditionalRawCreation"
+    effect    = "Deny"
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.data.arn}/raw/*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "Null"
+      variable = "s3:if-none-match"
+      values   = ["true"]
+    }
+
+  }
+
+  statement {
+    sid       = "DenyRawDeletionExceptBreakGlass"
+    effect    = "Deny"
+    actions   = ["s3:DeleteObject", "s3:DeleteObjectVersion"]
+    resources = ["${aws_s3_bucket.data.arn}/raw/*"]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "ArnNotEquals"
+      variable = "aws:PrincipalArn"
+      values   = [aws_iam_role.break_glass.arn]
+    }
+  }
+
+  # Object-delete denies do not prevent lifecycle expiration. Keep lifecycle
+  # configuration off this bucket. Iceberg manages warehouse retention itself.
+  # https://docs.aws.amazon.com/AmazonS3/latest/userguide/example-bucket-policies.html
+  statement {
+    sid       = "DenyLifecycleChangesExceptBreakGlass"
+    effect    = "Deny"
+    actions   = ["s3:PutLifecycleConfiguration"]
+    resources = [aws_s3_bucket.data.arn]
+
+    principals {
+      type        = "*"
+      identifiers = ["*"]
+    }
+
+    condition {
+      test     = "ArnNotEquals"
+      variable = "aws:PrincipalArn"
+      values   = [aws_iam_role.break_glass.arn]
+    }
+  }
+}
+
+resource "aws_s3_bucket_policy" "data" {
+  bucket = aws_s3_bucket.data.id
+  policy = data.aws_iam_policy_document.data_bucket.json
+}
+
+resource "aws_s3_bucket_inventory" "raw" {
+  bucket                   = aws_s3_bucket.data.id
+  name                     = "raw-daily"
+  included_object_versions = "Current"
+  enabled                  = true
+  optional_fields          = ["Size", "LastModifiedDate", "ETag", "EncryptionStatus"]
+
+  filter {
+    prefix = "raw/"
+  }
+
+  schedule {
+    frequency = "Daily"
+  }
+
+  destination {
+    bucket {
+      bucket_arn = aws_s3_bucket.results.arn
+      account_id = var.account_id
+      format     = "Parquet"
+      prefix     = "inventory"
+
+      encryption {
+        sse_s3 {}
+      }
+    }
+  }
+
+  depends_on = [
+    aws_s3_bucket_policy.results,
+    aws_s3_bucket_ownership_controls.storage,
+    aws_s3_bucket_server_side_encryption_configuration.storage,
+  ]
+}
+
+resource "aws_glue_catalog_database" "permits" {
+  name         = var.environment == "prod" ? "permits" : "permits_staging"
+  catalog_id   = var.account_id
+  location_uri = "s3://${aws_s3_bucket.data.id}/warehouse/"
+}
+
+resource "aws_athena_workgroup" "permits" {
+  name          = local.name
+  state         = "ENABLED"
+  force_destroy = false
+
+  configuration {
+    enforce_workgroup_configuration    = true
+    publish_cloudwatch_metrics_enabled = true
+
+    engine_version {
+      selected_engine_version = "Athena engine version 3"
+    }
+
+    result_configuration {
+      output_location       = "s3://${aws_s3_bucket.results.id}/query-results/"
+      expected_bucket_owner = var.account_id
+
+      encryption_configuration {
+        encryption_option = "SSE_S3"
+      }
+    }
+  }
+}
+
+resource "aws_ecr_repository" "permits" {
+  name                 = local.name
+  image_tag_mutability = "IMMUTABLE"
+  force_delete         = false
+
+  image_scanning_configuration {
+    scan_on_push = true
+  }
+
+  encryption_configuration {
+    encryption_type = "AES256"
+  }
+}

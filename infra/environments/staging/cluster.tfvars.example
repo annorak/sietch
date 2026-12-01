@@ -1,0 +1,14 @@
+environment  = "staging"
+account_id   = "111111111111"
+region       = "us-east-1"
+cluster_name = "permits-staging"
+
+# Replace this example with the cluster_inputs output from the foundation.
+foundation = {
+  environment     = "staging"
+  account_id      = "111111111111"
+  region          = "us-east-1"
+  vpc_id          = "vpc-0123456789abcdef0"
+  data_bucket_arn = "arn:aws:s3:::permits-staging-111111111111-us-east-1-data"
+  glue_database   = "permits_staging"
+}
