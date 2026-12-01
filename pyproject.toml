@@ -17,6 +17,7 @@ dependencies = [
     "pyyaml>=6",
     "sqlalchemy>=2.0.18,<3",
     "typer",
+    "ijson>=3.6.0",
 ]
 
 [project.scripts]
@@ -28,6 +29,7 @@ dev = [
     "mypy",
     "pre-commit",
     "pytest",
+    "respx>=0.23.1",
     "ruff",
     "types-PyYAML",
 ]

@@ -8,7 +8,8 @@ class TemporaryError(Exception):
 
     def __init__(self, message: str, retry_after_s: int | None = None) -> None:
         """Carry a retry hint in seconds when supplied by the host."""
-        raise NotImplementedError
+        super().__init__(message)
+        self.retry_after_s = retry_after_s
 
     retry_after_s: int | None
 
@@ -34,6 +35,7 @@ class HostBusyError(Exception):
 
     def __init__(self, send_at: datetime) -> None:
         """Carry the next eligible send time for postponement."""
-        raise NotImplementedError
+        super().__init__(f"Host slot available at {send_at.isoformat()}")
+        self.send_at = send_at
 
     send_at: datetime

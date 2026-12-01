@@ -87,6 +87,10 @@ def violations(path: Path, source: str) -> list[str]:
                 valid = target in {"core", "fetch"} or name.startswith(
                     "permits.discovery.finders."
                 )
+            if guarded and target == "fetch":
+                valid = name == "permits.fetch.fetcher.Fetcher" or name.startswith(
+                    ("permits.fetch.errors.", "permits.fetch.validators.")
+                )
         else:
             valid = not guarded or any(
                 name == dep or name.startswith(dep + ".") for dep in PARSING
@@ -113,6 +117,10 @@ def test_package_imports():
         "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from ..worker import runtime",
         "from urllib import request",
         "import httpx",
+        "from permits.fetch.fetcher import httpx",
+        "from permits.fetch import fetcher",
+        "from permits.fetch._body import httpx",
+        "import socket",
     ],
 )
 def test_connector_boundary_rejects_forbidden_imports(statement):
@@ -120,5 +128,10 @@ def test_connector_boundary_rejects_forbidden_imports(statement):
 
 
 def test_connector_can_import_fetcher_and_parse_urls():
-    source = "from ..fetch.fetcher import Fetcher\nfrom urllib.parse import urlsplit"
+    source = (
+        "from ..fetch.fetcher import Fetcher\n"
+        "from ..fetch.validators import validate_pdf\n"
+        "from ..fetch.errors import ShapeError\n"
+        "from urllib.parse import urlsplit"
+    )
     assert not violations(ROOT / "connectors" / "example.py", source)

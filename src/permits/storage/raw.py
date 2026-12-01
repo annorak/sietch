@@ -1,7 +1,15 @@
 """Conditional writes of unchanged bytes under raw/sha256/."""
 
+from base64 import b64encode
 from dataclasses import dataclass
-from typing import BinaryIO
+from hashlib import sha256
+from typing import TYPE_CHECKING, BinaryIO
+
+from botocore.exceptions import ClientError
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
+    from mypy_boto3_s3.type_defs import PutObjectRequestTypeDef
 
 
 @dataclass(frozen=True)
@@ -16,6 +24,35 @@ class RawObject:
 class RawStore:
     """Store content-addressed files in S3."""
 
+    def __init__(self, client: "S3Client", bucket: str) -> None:
+        self._client = client
+        self._bucket = bucket
+
     def put(self, body: BinaryIO, *, content_type: str | None) -> RawObject:
-        """Hash decoded body bytes and conditionally upload. Treat 412 as success."""
-        raise NotImplementedError
+        """Hash and upload a seekable decoded body, leaving it rewound for its owner."""
+        body.seek(0)
+        digest = sha256()
+        while chunk := body.read(1024 * 1024):
+            digest.update(chunk)
+        size = body.tell()
+        body.seek(0)
+
+        hex_digest = digest.hexdigest()
+        key = f"raw/sha256/{hex_digest[:2]}/{hex_digest}"
+        params: PutObjectRequestTypeDef = {
+            "Bucket": self._bucket,
+            "Key": key,
+            "Body": body,
+            "ChecksumSHA256": b64encode(digest.digest()).decode("ascii"),
+            "IfNoneMatch": "*",
+        }
+        if content_type is not None:
+            params["ContentType"] = content_type
+        try:
+            self._client.put_object(**params)
+        except ClientError as error:
+            if error.response["ResponseMetadata"]["HTTPStatusCode"] != 412:
+                raise
+        finally:
+            body.seek(0)
+        return RawObject(sha256=hex_digest, s3_key=key, size=size)

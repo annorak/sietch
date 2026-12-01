@@ -1,13 +1,46 @@
 """Task-scoped access to validated, saved responses."""
 
-from contextlib import AbstractContextManager
-from typing import Protocol
+import asyncio
+import json
+import socket
+import time
+from collections.abc import Iterator
+from contextlib import ExitStack, aclosing, contextmanager
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
+from math import ceil
+from tempfile import SpooledTemporaryFile
+from typing import BinaryIO, Protocol, cast
+from uuid import uuid4
 
-from permits.core.models import Fetched, Params, Task
+import httpx
+
+from permits.core.config import load_settings
+from permits.core.models import Fetched, FetchRecord, Params, Task
 from permits.db.hosts import Hosts
-from permits.fetch.validators import Validator
+from permits.fetch._body import ACCEPT_ENCODING, decoded_chunks
+from permits.fetch.errors import (
+    BlockedError,
+    GoneError,
+    HostBusyError,
+    RateLimitedError,
+    ShapeError,
+    TemporaryError,
+)
+from permits.fetch.validators import (
+    Validator,
+    check_content_type,
+    validate_access,
+    validate_pdf,
+)
 from permits.storage.raw import RawStore
 from permits.storage.staging import Staging
+
+_MAX_REDIRECTS = 5
+_TRANSPORT_RETRIES = 2
+_MAX_SLOT_WAIT = 60
+_DOWNLOAD_SECONDS = 30 * 60
+_SPOOL_BYTES = 1024 * 1024
 
 
 class Fetcher(Protocol):
@@ -19,12 +52,18 @@ class Fetcher(Protocol):
         *,
         params: Params | None = None,
         validate: Validator | None = None,
+        expected_content_type: str | None = None,
     ) -> Fetched:
         """GET a resource with standard access checks and any supplied body validator."""
         raise NotImplementedError
 
     def post(
-        self, url: str, *, data: Params, validate: Validator | None = None
+        self,
+        url: str,
+        *,
+        data: Params,
+        validate: Validator | None = None,
+        expected_content_type: str | None = None,
     ) -> Fetched:
         """POST platform parameters and save the validated response."""
         raise NotImplementedError
@@ -34,8 +73,291 @@ class Fetcher(Protocol):
         raise NotImplementedError
 
 
+def _form_params(params: Params) -> httpx.QueryParams:
+    fields: list[tuple[str, str | int | float | bool | None]] = []
+    for name, value in params.items():
+        for item in value if isinstance(value, list) else [value]:
+            if isinstance(item, (dict, list)):
+                item = json.dumps(item, separators=(",", ":"), allow_nan=False)
+            fields.append((name, item))
+    return httpx.QueryParams(fields)
+
+
+def _retry_after(header: str | None) -> int | None:
+    if header is None:
+        return None
+    try:
+        if header.isascii() and header.isdecimal():
+            return int(header)
+        requested = parsedate_to_datetime(header)
+        if requested.tzinfo is None:
+            requested = requested.replace(tzinfo=UTC)
+        return max(0, ceil((requested - datetime.now(UTC)).total_seconds()))
+    except (TypeError, ValueError, OverflowError):
+        return None
+
+
+def _classify(response: httpx.Response) -> None:
+    status = response.status_code
+    if response.is_success:
+        return
+    message = f"HTTP {status} from {response.url.host}"
+    if status in (401, 403):
+        raise BlockedError(message)
+    if status in (404, 410):
+        raise GoneError(message)
+    if status in (429, 503):
+        raise RateLimitedError(
+            message, _retry_after(response.headers.get("Retry-After"))
+        )
+    if response.is_server_error:
+        raise TemporaryError(message)
+    raise ShapeError(message)
+
+
+def _dead_domain(error: httpx.TransportError) -> bool:
+    cause: BaseException | None = error
+    seen: set[int] = set()
+    while cause is not None and id(cause) not in seen:
+        if isinstance(cause, socket.gaierror):
+            return cause.errno in (socket.EAI_NONAME, socket.EAI_NODATA)
+        seen.add(id(cause))
+        cause = cause.__cause__ or cause.__context__
+    return False
+
+
+def _check_deadline(deadline: float) -> None:
+    if time.monotonic() >= deadline:
+        raise TemporaryError("Download exceeded the 30-minute limit")
+
+
+def _validate_body(
+    response: httpx.Response,
+    body: BinaryIO,
+    validate: Validator | None,
+    expected_content_type: str | None,
+) -> None:
+    content_type = response.headers.get("Content-Type")
+    media_type = (content_type or "").partition(";")[0].strip().lower()
+    body.seek(0)
+    validate_access(body, content_type=content_type)
+    if expected_content_type is not None:
+        check_content_type(content_type, expected_content_type)
+    if media_type == "application/pdf" and validate is not validate_pdf:
+        body.seek(0)
+        validate_pdf(body)
+    if validate is not None:
+        body.seek(0)
+        validate(body)
+    body.seek(0)
+
+
+class _HttpFetcher(Fetcher):
+    def __init__(
+        self,
+        task: Task,
+        version: str,
+        hosts: Hosts,
+        raw: RawStore,
+        staging: Staging,
+        scope: ExitStack,
+    ) -> None:
+        self._task = task
+        self._version = version
+        self._hosts = hosts
+        self._raw = raw
+        self._staging = staging
+        self._scope = scope
+        self._runner = scope.enter_context(asyncio.Runner())
+        self._client = httpx.AsyncClient(
+            headers={
+                "User-Agent": load_settings().user_agent,
+                "Accept-Encoding": ACCEPT_ENCODING,
+            },
+            timeout=httpx.Timeout(60, connect=10),
+        )
+        scope.callback(lambda: self._runner.run(self._client.aclose()))
+
+    def get(
+        self,
+        url: str,
+        *,
+        params: Params | None = None,
+        validate: Validator | None = None,
+        expected_content_type: str | None = None,
+    ) -> Fetched:
+        target = httpx.URL(url)
+        if params:
+            target = target.copy_merge_params(_form_params(params))
+        request = self._client.build_request("GET", target)
+        return self._fetch(request, url, params, validate, expected_content_type)
+
+    def post(
+        self,
+        url: str,
+        *,
+        data: Params,
+        validate: Validator | None = None,
+        expected_content_type: str | None = None,
+    ) -> Fetched:
+        request = self._client.build_request(
+            "POST",
+            url,
+            content=str(_form_params(data)),
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+        return self._fetch(request, url, data, validate, expected_content_type)
+
+    def browser(self, url: str, *, validate: Validator | None = None) -> Fetched:
+        raise NotImplementedError("Browser-lane fetching is not implemented")
+
+    def _fetch(
+        self,
+        request: httpx.Request,
+        url: str,
+        params: Params | None,
+        validate: Validator | None,
+        expected_content_type: str | None,
+    ) -> Fetched:
+        with ExitStack() as pending:
+            spool = pending.enter_context(
+                SpooledTemporaryFile(max_size=_SPOOL_BYTES, mode="w+b")
+            )
+            body = cast(BinaryIO, spool)
+            try:
+                response = self._download(
+                    request, body, validate, expected_content_type
+                )
+            finally:
+                self._client.cookies.clear()
+            content_type = response.headers.get("Content-Type")
+            fetched_at = datetime.now(UTC)
+            stored = self._raw.put(body, content_type=content_type)
+            fetch_id = uuid4()
+            final_url = str(response.url)
+            headers = dict(response.headers)
+            self._staging.insert(
+                FetchRecord(
+                    fetch_id=fetch_id,
+                    origin="crawler",
+                    task_id=self._task.task_id,
+                    task_kind=self._task.kind,
+                    task_params=self._task.params,
+                    source_id=self._task.source_id,
+                    issuer_id=self._task.source.issuer_id,
+                    request_id=None,
+                    url=url,
+                    final_url=final_url,
+                    method=request.method,
+                    request_params=params,
+                    status_code=response.status_code,
+                    response_headers=headers,
+                    content_type=content_type,
+                    bytes=stored.size,
+                    sha256=stored.sha256,
+                    s3_key=stored.s3_key,
+                    fetched_at=fetched_at,
+                    connector=self._task.source.platform,
+                    connector_version=self._version,
+                    operator=None,
+                    note=None,
+                    batch_id=None,
+                )
+            )
+            self._hosts.record_response(response.url.host, succeeded=True)
+            body.seek(0)
+            self._scope.callback(pending.pop_all().close)
+            return Fetched(
+                fetch_id=fetch_id,
+                final_url=final_url,
+                status_code=response.status_code,
+                headers=headers,
+                body=body,
+                sha256=stored.sha256,
+                s3_key=stored.s3_key,
+            )
+
+    def _download(
+        self,
+        request: httpx.Request,
+        body: BinaryIO,
+        validate: Validator | None,
+        expected_content_type: str | None,
+    ) -> httpx.Response:
+        deadline = time.monotonic() + _DOWNLOAD_SECONDS
+        retries = redirects = 0
+        while True:
+            host = request.url.host
+            if request.url.scheme not in ("http", "https") or not host:
+                raise ShapeError("Expected an absolute HTTP or HTTPS URL")
+            if request.url.userinfo:
+                raise BlockedError("Public fetches cannot use URL credentials")
+            send_at = self._hosts.reserve(host)
+            wait = (send_at - datetime.now(UTC)).total_seconds()
+            if wait > _MAX_SLOT_WAIT:
+                raise HostBusyError(send_at)
+            if wait >= deadline - time.monotonic():
+                raise TemporaryError(
+                    "Download exceeded the 30-minute limit waiting for a host slot"
+                )
+            if wait > 0:
+                time.sleep(wait)
+            _check_deadline(deadline)
+            try:
+                response = self._runner.run(self._receive(request, body, deadline))
+                if response.next_request is None:
+                    _validate_body(response, body, validate, expected_content_type)
+                    return response
+                if redirects == _MAX_REDIRECTS:
+                    raise ShapeError("Exceeded the five-redirect limit")
+                request = response.next_request
+                redirects += 1
+                self._hosts.record_response(host, succeeded=True)
+            except httpx.TransportError as exc:
+                self._hosts.record_response(host, succeeded=False)
+                if _dead_domain(exc):
+                    raise GoneError(f"Domain does not resolve: {host}") from exc
+                if retries == _TRANSPORT_RETRIES:
+                    raise TemporaryError(
+                        f"Transport retries exhausted fetching from {host}"
+                    ) from exc
+                retries += 1
+                body.seek(0)
+                body.truncate()
+            except (httpx.DecodingError, httpx.InvalidURL) as exc:
+                self._hosts.record_response(host, succeeded=False)
+                raise TemporaryError(f"Invalid HTTP response from {host}") from exc
+            except (TemporaryError, BlockedError, GoneError, ShapeError):
+                self._hosts.record_response(host, succeeded=False)
+                raise
+
+    async def _receive(
+        self, request: httpx.Request, body: BinaryIO, deadline: float
+    ) -> httpx.Response:
+        timeout = asyncio.timeout(deadline - time.monotonic())
+        try:
+            async with (
+                timeout,
+                aclosing(await self._client.send(request, stream=True)) as response,
+            ):
+                if response.next_request is None:
+                    _classify(response)
+                    async for chunk in decoded_chunks(
+                        response, lambda: _check_deadline(deadline)
+                    ):
+                        body.write(chunk)
+                _check_deadline(deadline)
+                return response
+        except TimeoutError as exc:
+            if not timeout.expired():
+                raise
+            raise TemporaryError("Download exceeded the 30-minute limit") from exc
+
+
+@contextmanager
 def open_fetcher(
     task: Task, connector_version: str, hosts: Hosts, raw: RawStore, staging: Staging
-) -> AbstractContextManager[Fetcher]:
+) -> Iterator[Fetcher]:
     """Bind task provenance and close response streams when the task scope exits."""
-    raise NotImplementedError
+    with ExitStack() as scope:
+        yield _HttpFetcher(task, connector_version, hosts, raw, staging, scope)

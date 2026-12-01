@@ -1,6 +1,6 @@
 # Permit backfill package
 
-The settings loader, `permits doctor`, Postgres task queue, and host budgets are implemented. Most other backfill components are typed stubs. The import test runs without a database, bucket or network connection. [Project plan, sections 7–9](../PROJECT.md#7-architecture)
+The settings loader, `permits doctor`, Postgres task queue, host budgets, HTTP Fetcher, raw storage and staging inserts are implemented. The import test runs without a database, bucket or network connection. [Project plan, sections 7–9](../PROJECT.md#7-architecture)
 
 ## Package boundaries
 
@@ -31,8 +31,8 @@ Package initializers mark namespaces. The three exceptions, `cli`, `discovery.fi
 | `db.hosts` | Reserves send times in Postgres and records failures and pauses against the actual request host, including redirect targets. Every worker using a shared host consumes the same budget. |
 | `db.repositories` | Reads issuers, sources, cells and per-source task snapshots. It owns registry updates, verified source-to-cell links, and storage of completeness evidence. |
 | `storage.raw` | Hashes unchanged body bytes and conditionally creates the S3 object. Success returns its digest, key and size. |
-| `storage.staging` | Owns the Postgres `fetch_staging` table, including inserts, durable batch claims and cleanup. It supplies the advisory lock used by the committer. |
-| `fetch.fetcher` | Binds the task and connector version to GET, POST and browser fetches. It reserves a host slot per request, classifies and validates the response, stores its body, stages provenance, and returns a readable `Fetched`. |
+| `storage.staging` | Inserts download provenance into Postgres `fetch_staging`. Batch claims, cleanup and the advisory lock belong to the planned Iceberg committer. |
+| `fetch.fetcher` | Binds the task and connector version to GET and POST. It reserves a host slot for each send, including retries and redirects, validates the response, stores its body, stages provenance, and returns a readable `Fetched`. The browser method is reserved for the browser lane. |
 | `fetch.errors` | Defines the temporary, rate-limited, blocked, gone, shape and host-busy errors recognized by the worker. |
 | `fetch.validators` | Detects login and soft-error pages and checks expected body formats such as PDF signatures and required JSON fields. Validators inspect the seekable body before the Fetcher saves it. |
 | `iceberg.catalog` | Reads batch IDs from snapshot summaries and appends enriched rows to `raw.fetches`. Local and production catalogs share this contract. |
@@ -74,6 +74,10 @@ Each row supplies the same connector interface. A new source on a known platform
 
 **Fetch.** The Fetcher validates each response and rewinds the body before hashing and storage. Raw storage uses `raw/sha256/<first two hex characters>/<sha256>` and `If-None-Match: *`. A 412 confirms that the bytes already exist. Only then can the Fetcher insert the staging row. `Fetched.body` is seekable at offset zero and stays open until the task's fetch scope closes. `FetchRecord` carries a unique download ID and durable metadata. Two downloads of identical bytes can have different IDs and share one S3 key.
 
+Connectors import `Fetcher` from `permits.fetch.fetcher` and call `get()` or `post()` synchronously. A task-owned HTTP client enforces the 10-second connect and 60-second read timeouts. One 30-minute deadline spans redirects, transport retries and body reads. The Fetcher cancels pending network I/O at that deadline.
+
+The client requests gzip or identity encoding. It verifies each gzip member and spools decoded bodies larger than 1 MiB to disk. An ordinary `.gz` download without a `Content-Encoding` header stays compressed in storage. Login, CAPTCHA and soft-error checks run before the connector's validator. A response declaring `application/pdf` must have a PDF signature. Connectors can pass `expected_content_type` and a `validate` callback to check format, JSON fields or record counts before upload. The JSON-key validator scans the whole document for syntax errors and checks required keys on the top-level object.
+
 **Task.** A claim returns a task joined to its source. The worker stops when a heartbeat loses ownership. `HostBusyError` postpones the task to its next slot and refunds the attempt. For other results the queue checks the running owner and commits all section 9.3 effects together: counts, children, candidate rows, source and cell transitions, and request drafts as applicable. A retry or restart can safely repeat planning because children are unique by source, kind and canonical parameter hash. `SPLIT` children must cover the parent exactly. Inconclusive responses cannot produce `DONE`.
 
 The queue checks the task ID, worker ID, and running status on each ownership update. Each worker processes one claim at a time. A worker ID must remain unique while an earlier process using that ID can still send requests. [Task lifecycle model](statechart/README.md)
@@ -84,7 +88,7 @@ The queue checks the task ID, worker ID, and running status on each ownership up
 
 ## Validation
 
-Start the test database with `docker compose up -d --wait postgres`. The migration tests create and drop their own databases on that service. Run `uv run mypy` to check the entire package in strict mode, `uv run pytest` to exercise the schema and enforce the import boundaries, and `uv run ruff check .` plus `uv run ruff format --check .` to check style.
+Start the integration services with `docker compose up -d --wait postgres minio`, then run `docker compose run --rm create-bucket`. The migration tests create and drop their own databases. The storage tests use the local MinIO bucket and exercise duplicate downloads and interrupted writes. Run `uv run mypy` to check the entire package in strict mode, `uv run pytest` for the full suite, and `uv run ruff check .` plus `uv run ruff format --check .` to check style.
 
 Run `uv run pytest -q -s tests/test_queue.py::test_concurrent_claim_and_finish` to print the p95 time from claim through committed finish. The test uses 50 connections and 10,000 tasks on one source. It checks every claimed ID and verifies the final task states before reporting latency.
 

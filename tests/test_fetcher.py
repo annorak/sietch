@@ -1,0 +1,560 @@
+import asyncio
+import gzip
+import hashlib
+import socket
+import time
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
+from itertools import pairwise, repeat
+from os import fstat
+from unittest.mock import Mock, call
+from urllib.parse import parse_qs
+
+import httpx
+import pytest
+import respx
+
+from permits.core.models import Source, Task
+from permits.db.hosts import Hosts
+from permits.fetch.errors import (
+    BlockedError,
+    GoneError,
+    HostBusyError,
+    RateLimitedError,
+    ShapeError,
+    TemporaryError,
+)
+from permits.fetch.fetcher import open_fetcher
+from permits.fetch.validators import require_json_keys, validate_pdf
+from permits.storage.raw import RawObject, RawStore
+from permits.storage.staging import Staging
+
+URL = "https://city.example/permits"
+HOST = "city.example"
+USER_AGENT = "PermitsTest/1.0 (+https://agent.example/contact)"
+
+
+async def wire_chunks(chunks):
+    for chunk in chunks:
+        yield chunk
+
+
+@pytest.fixture
+def hosts():
+    hosts = Mock(spec=Hosts)
+    hosts.reserve.side_effect = lambda host: datetime.now(UTC)
+    return hosts
+
+
+@pytest.fixture
+def raw():
+    return Mock(spec=RawStore)
+
+
+@pytest.fixture
+def staging():
+    return Mock(spec=Staging)
+
+
+@pytest.fixture
+def fetch_scope(hosts, raw, staging, monkeypatch):
+    monkeypatch.setenv("USER_AGENT", USER_AGENT)
+    monkeypatch.setenv("CRAWLER_CONTACT_URL", "https://agent.example/contact")
+    source = Mock(
+        spec=Source, source_id="city-records", issuer_id="city", platform="ckan"
+    )
+    task = Mock(
+        spec=Task,
+        task_id=37,
+        source=source,
+        source_id=source.source_id,
+        host="catalog.example",
+        kind="download",
+        params={"year": 2020},
+    )
+    return open_fetcher(task, "3.2", hosts, raw, staging)
+
+
+@pytest.fixture
+def fetch(fetch_scope):
+    with fetch_scope as fetcher:
+        yield fetcher
+
+
+@pytest.mark.parametrize(
+    ("status", "error"),
+    [
+        (401, BlockedError),
+        (403, BlockedError),
+        (404, GoneError),
+        (410, GoneError),
+        (429, RateLimitedError),
+        (503, RateLimitedError),
+        (500, TemporaryError),
+        (502, TemporaryError),
+    ],
+)
+def test_http_errors(fetch, hosts, raw, staging, status, error):
+    with respx.mock() as router:
+        route = router.get(URL).respond(status, headers={"Retry-After": "75"})
+        with pytest.raises(error) as failure:
+            fetch.get(URL)
+    assert type(failure.value) is error
+    if error is RateLimitedError:
+        assert failure.value.retry_after_s == 75
+    assert route.call_count == 1
+    hosts.reserve.assert_called_once_with(HOST)
+    hosts.record_response.assert_called_once_with(HOST, succeeded=False)
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("body", "mime", "validator", "error"),
+    [
+        (
+            b'<html><form><input type="password"></form></html>',
+            "text/html",
+            None,
+            BlockedError,
+        ),
+        (
+            b'<html><script src="https://www.google.com/recaptcha/api.js"></script></html>',
+            "text/html",
+            None,
+            BlockedError,
+        ),
+        (
+            b"<html><title>503 Service Unavailable</title></html>",
+            "text/html",
+            None,
+            TemporaryError,
+        ),
+        (b"<html>Permit portal</html>", "application/pdf", validate_pdf, ShapeError),
+        (
+            b'{"total": 1}',
+            "application/json",
+            lambda body: require_json_keys("records")(body),
+            ShapeError,
+        ),
+    ],
+    ids=["login", "captcha", "soft-error", "fake-pdf", "missing-json-key"],
+)
+def test_invalid_success_response(
+    fetch, hosts, raw, staging, body, mime, validator, error
+):
+    with respx.mock() as router:
+        router.get(URL).respond(200, content=body, headers={"Content-Type": mime})
+        with pytest.raises(error):
+            fetch.get(URL, validate=validator)
+    hosts.record_response.assert_called_once_with(HOST, succeeded=False)
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+def test_wrong_content_type(fetch, raw, staging):
+    with respx.mock() as router:
+        router.get(URL).respond(200, text="permit export")
+        with pytest.raises(ShapeError):
+            fetch.get(URL, expected_content_type="application/json")
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("headers", "wire_body", "error"),
+    [
+        ({"Content-Type": "application/pdf"}, b"<html>Listing</html>", ShapeError),
+        ({"Content-Encoding": "unknown"}, b"encoded data", ShapeError),
+        ({"Content-Encoding": "gzip"}, gzip.compress(b"record")[:-5], TemporaryError),
+    ],
+    ids=["declared-pdf", "unsupported-encoding", "truncated-gzip"],
+)
+def test_invalid_stream_rejected_before_persistence(
+    fetch, raw, staging, headers, wire_body, error
+):
+    with respx.mock() as router:
+        router.get(URL).mock(
+            side_effect=lambda request: httpx.Response(
+                200, headers=headers, content=wire_chunks([wire_body])
+            )
+        )
+        with pytest.raises(error):
+            fetch.get(URL)
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+def test_concatenated_gzip_members_preserve_all_body_bytes(fetch, raw):
+    expected = b"record one\nrecord two\n"
+    wire_body = gzip.compress(b"record one\n") + gzip.compress(b"record two\n")
+
+    def upload(body, *, content_type):
+        assert body.read() == expected
+        digest = hashlib.sha256(expected).hexdigest()
+        return RawObject(digest, f"raw/sha256/{digest[:2]}/{digest}", len(expected))
+
+    raw.put.side_effect = upload
+    with respx.mock() as router:
+        router.get(URL).mock(
+            return_value=httpx.Response(
+                200,
+                headers={"Content-Encoding": "gzip"},
+                content=wire_chunks([wire_body]),
+            )
+        )
+        result = fetch.get(URL)
+    assert result.body.read() == expected
+
+
+def test_already_buffered_httpx_gzip_body(fetch):
+    content = b"permit"
+    with respx.mock(using="httpx") as router:
+        router.get(URL).mock(
+            side_effect=lambda request: httpx.Response(
+                200,
+                headers={"Content-Encoding": "gzip"},
+                content=gzip.compress(content),
+                request=request,
+            )
+        )
+        result = fetch.get(URL)
+    assert result.body.read() == content
+
+
+def test_retry_after_http_date(fetch, hosts, monkeypatch):
+    now = datetime(2026, 6, 10, tzinfo=UTC)
+    clock = Mock(wraps=datetime)
+    clock.now.return_value = now
+    monkeypatch.setattr("permits.fetch.fetcher.datetime", clock)
+    hosts.reserve.side_effect = None
+    hosts.reserve.return_value = now
+    with respx.mock() as router:
+        router.get(URL).respond(
+            429,
+            headers={
+                "Retry-After": format_datetime(now + timedelta(seconds=90), usegmt=True)
+            },
+        )
+        with pytest.raises(RateLimitedError) as failure:
+            fetch.get(URL)
+    assert failure.value.retry_after_s == 90
+
+
+def test_unexpected_validator_failure_reaches_worker(fetch, raw, staging):
+    def broken_validator(body):
+        raise RuntimeError("parser bug")
+
+    with respx.mock() as router:
+        router.get(URL).respond(200, json={"records": []})
+        with pytest.raises(RuntimeError, match="parser bug"):
+            fetch.get(URL, validate=broken_validator)
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+def test_post_redirect_and_stage_decoded_response(fetch_scope, hosts, raw, staging):
+    archive_url = "https://files.example/export"
+    payload = b"%PDF-1.7\npermit data"
+    digest = hashlib.sha256(payload).hexdigest()
+    key = f"raw/sha256/{digest[:2]}/{digest}"
+
+    def upload(body, *, content_type):
+        assert content_type == "application/pdf"
+        assert body.read() == payload
+        staging.insert.assert_not_called()
+        return RawObject(digest, key, len(payload))
+
+    def serve_file(request):
+        assert hosts.reserve.call_args_list == [call(HOST), call("files.example")]
+        assert request.headers["User-Agent"] == USER_AGENT
+        assert request.extensions["timeout"]["connect"] == 10
+        assert request.extensions["timeout"]["read"] == 60
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "application/pdf", "Content-Encoding": "gzip"},
+            content=wire_chunks([gzip.compress(payload)]),
+        )
+
+    raw.put.side_effect = upload
+    with respx.mock() as router, fetch_scope as fetcher:
+        route = router.post(URL).respond(303, headers={"Location": archive_url})
+        router.get(archive_url).mock(side_effect=serve_file)
+        result = fetcher.post(URL, data={"year": "2020"}, validate=validate_pdf)
+        assert parse_qs(route.calls[0].request.content.decode()) == {"year": ["2020"]}
+        assert result.body.read() == payload
+        assert (result.final_url, result.status_code) == (archive_url, 200)
+        assert (result.sha256, result.s3_key) == (digest, key)
+        raw.put.assert_called_once()
+        staging.insert.assert_called_once()
+        record = staging.insert.call_args.args[0]
+        assert record.fetch_id == result.fetch_id
+        assert (record.url, record.final_url, record.method) == (
+            URL,
+            archive_url,
+            "POST",
+        )
+        assert record.request_params == {"year": "2020"}
+        assert (record.task_id, record.task_kind, record.task_params) == (
+            37,
+            "download",
+            {"year": 2020},
+        )
+        assert (record.source_id, record.issuer_id) == ("city-records", "city")
+        assert (record.origin, record.connector, record.connector_version) == (
+            "crawler",
+            "ckan",
+            "3.2",
+        )
+        assert record.fetched_at.utcoffset() == timedelta(0)
+        assert record.status_code == 200
+        assert httpx.Headers(record.response_headers)["Content-Encoding"] == "gzip"
+        assert (record.sha256, record.s3_key, record.bytes) == (
+            digest,
+            key,
+            len(payload),
+        )
+        assert hosts.record_response.call_args_list == [
+            call(HOST, succeeded=True),
+            call("files.example", succeeded=True),
+        ]
+    assert result.body.closed
+
+
+def test_host_busy_preserves_send_time_and_never_sends(fetch, hosts, raw, staging):
+    next_slot = datetime.now(UTC) + timedelta(minutes=2)
+    hosts.reserve.side_effect = None
+    hosts.reserve.return_value = next_slot
+    with respx.mock() as router:
+        with pytest.raises(HostBusyError) as failure:
+            fetch.get(URL)
+        assert not router.calls
+    assert failure.value.send_at == next_slot
+    hosts.record_response.assert_not_called()
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+def test_waits_for_slot_exactly_sixty_seconds_ahead(fetch, hosts, monkeypatch):
+    now = datetime.now(UTC)
+    clock = Mock(wraps=datetime)
+    clock.now.return_value = now
+    timer = Mock(wraps=time)
+    timer.sleep = Mock()
+    monkeypatch.setattr("permits.fetch.fetcher.datetime", clock)
+    monkeypatch.setattr("permits.fetch.fetcher.time", timer)
+    hosts.reserve.side_effect = None
+    hosts.reserve.return_value = now + timedelta(seconds=60)
+
+    def serve(request):
+        timer.sleep.assert_called_once_with(60)
+        return httpx.Response(204)
+
+    with respx.mock() as router:
+        router.get(URL).mock(side_effect=serve)
+        assert fetch.get(URL).status_code == 204
+
+
+def test_get_preserves_query_and_encodes_multivalued_params(fetch, staging):
+    params = {"name": "East & West", "level": ["city", "county"]}
+    with respx.mock() as router:
+        route = router.get(host=HOST).respond(200, json={"records": []})
+        result = fetch.get(URL + "?view=public", params=params)
+    sent = route.calls[0].request.url
+    assert parse_qs(sent.query.decode()) == {
+        "view": ["public"],
+        "name": ["East & West"],
+        "level": ["city", "county"],
+    }
+    assert result.final_url == str(sent)
+    assert staging.insert.call_args.args[0].request_params == params
+
+
+def test_public_fetch_does_not_reuse_cookies_from_an_earlier_call(fetch):
+    with respx.mock() as router:
+        router.get(URL).respond(200, headers={"Set-Cookie": "session=first; Path=/"})
+        unrelated = router.get(URL + "/other").respond(200)
+        fetch.get(URL)
+        fetch.get(URL + "/other")
+    assert "cookie" not in unrelated.calls[0].request.headers
+
+
+@pytest.mark.parametrize("error", [httpx.ReadTimeout, httpx.ConnectError])
+def test_transport_exhaustion(fetch, hosts, raw, staging, error):
+    with respx.mock() as router:
+        route = router.get(URL).mock(side_effect=error("connection interrupted"))
+        with pytest.raises(TemporaryError):
+            fetch.get(URL)
+    assert route.call_count == 3
+    assert hosts.reserve.call_args_list == [call(HOST)] * 3
+    assert hosts.record_response.call_args_list == [call(HOST, succeeded=False)] * 3
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("errno", "error", "attempts"),
+    [(socket.EAI_NONAME, GoneError, 1), (socket.EAI_AGAIN, TemporaryError, 3)],
+)
+def test_dns_errors(fetch, hosts, raw, staging, monkeypatch, errno, error, attempts):
+    lookup = Mock(side_effect=socket.gaierror(errno, "lookup failed"))
+    monkeypatch.setattr(socket, "getaddrinfo", lookup)
+    with pytest.raises(error):
+        fetch.get(URL)
+    assert lookup.call_count == attempts
+    assert hosts.reserve.call_args_list == [call(HOST)] * attempts
+    hosts.record_response.assert_any_call(HOST, succeeded=False)
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+def test_redirect_limit(fetch, hosts, raw, staging):
+    with respx.mock() as router:
+        route = router.get(host=HOST).mock(
+            side_effect=lambda request: httpx.Response(
+                302, headers={"Location": f"/hop-{len(router.calls) + 1}"}
+            )
+        )
+        with pytest.raises((TemporaryError, ShapeError)):
+            fetch.get(URL)
+        assert route.call_count == 6
+    assert hosts.reserve.call_args_list == [call(HOST)] * 6
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+def test_five_307_redirects_replay_post_form(fetch, hosts):
+    with respx.mock() as router:
+        urls = [URL] + [f"https://{HOST}/part/{i}" for i in range(1, 6)]
+        for original, target in pairwise(urls):
+            router.post(original).respond(307, headers={"Location": target})
+        router.post(urls[-1]).respond(201, json={"created": True})
+        result = fetch.post(URL, data={"permit": "A & B"})
+        assert result.status_code == 201
+        assert result.final_url == urls[-1]
+        for request, _ in router.calls:
+            assert parse_qs(request.content.decode()) == {"permit": ["A & B"]}
+    assert hosts.reserve.call_args_list == [call(HOST)] * 6
+    assert hosts.record_response.call_args_list == [call(HOST, succeeded=True)] * 6
+
+
+def test_transfer_deadline(fetch, hosts, raw, staging, monkeypatch):
+    clock = Mock(wraps=time)
+    clock.monotonic.return_value = 0
+    monkeypatch.setattr("permits.fetch.fetcher.time", clock)
+
+    async def slow_body():
+        yield b"start"
+        clock.monotonic.return_value += 1801
+        yield b"end"
+
+    with respx.mock() as router:
+        router.get(URL).mock(
+            side_effect=lambda request: httpx.Response(200, content=slow_body())
+        )
+        with pytest.raises(TemporaryError):
+            fetch.get(URL)
+    hosts.record_response.assert_any_call(HOST, succeeded=False)
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+def test_deadline_cancels_pending_body_read(fetch, hosts, raw, staging, monkeypatch):
+    elapsed = 0
+    clock = Mock(wraps=time)
+    clock.monotonic.side_effect = lambda: time.monotonic() + elapsed
+    monkeypatch.setattr("permits.fetch.fetcher.time", clock)
+
+    class DelayedChunk(httpx.SyncByteStream, httpx.AsyncByteStream):
+        started = False
+        resumed = False
+
+        def __iter__(self):
+            nonlocal elapsed
+            self.started = True
+            elapsed = 1802
+            self.resumed = True
+            yield b"late"
+
+        async def __aiter__(self):
+            nonlocal elapsed
+            self.started = True
+            loop = asyncio.get_running_loop()
+            original_time = loop.time
+            monkeypatch.setattr(loop, "time", lambda: original_time() + elapsed)
+
+            def advance_clock():
+                nonlocal elapsed
+                elapsed = 1802
+
+            loop.call_soon(advance_clock)
+            await asyncio.sleep(1801)
+            self.resumed = True
+            yield b"late"
+
+    stream = DelayedChunk()
+    with respx.mock() as router:
+        router.get(URL).mock(return_value=httpx.Response(200, stream=stream))
+        with pytest.raises(TemporaryError):
+            fetch.get(URL)
+    assert stream.started
+    assert not stream.resumed
+    hosts.record_response.assert_called_once_with(HOST, succeeded=False)
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+def test_retry_discards_partial_body(fetch, hosts, raw, staging):
+    async def interrupted():
+        yield b"partial"
+        raise httpx.ReadError("connection reset by peer")
+
+    def upload(body, *, content_type):
+        assert body.read() == b"complete"
+        digest = hashlib.sha256(b"complete").hexdigest()
+        return RawObject(digest, f"raw/sha256/{digest[:2]}/{digest}", 8)
+
+    raw.put.side_effect = upload
+    with respx.mock() as router:
+        route = router.get(URL, params={"page": "2"}).mock(
+            side_effect=[
+                httpx.Response(200, content=interrupted()),
+                httpx.Response(200, content=b"complete"),
+            ]
+        )
+        result = fetch.get(URL, params={"page": "2"})
+    assert route.call_count == 2
+    assert hosts.reserve.call_args_list == [call(HOST), call(HOST)]
+    assert result.body.read() == b"complete"
+    raw.put.assert_called_once()
+    staging.insert.assert_called_once()
+    assert hosts.record_response.call_args == call(HOST, succeeded=True)
+
+
+def test_large_stream_is_on_disk_before_upload_and_closes_at_scope_exit(
+    fetch_scope, raw
+):
+    chunk = b"p" * (64 * 1024)
+    chunks = 256
+    length = len(chunk) * chunks
+
+    def upload(body, *, content_type):
+        # fileno() can roll an in-memory spool onto disk, so check its name first.
+        assert body.name is not None
+        assert fstat(body.fileno()).st_size == length
+        assert body.read(len(chunk)) == chunk
+        return RawObject("a" * 64, "raw/sha256/aa/" + "a" * 64, length)
+
+    raw.put.side_effect = upload
+    with respx.mock() as router, fetch_scope as fetcher:
+        router.get(URL).mock(
+            return_value=httpx.Response(
+                200,
+                headers={"Content-Type": "application/octet-stream"},
+                content=wire_chunks(repeat(chunk, chunks)),
+            )
+        )
+        result = fetcher.get(URL)
+        result.body.seek(-len(chunk), 2)
+        assert result.body.read() == chunk
+    assert result.body.closed
