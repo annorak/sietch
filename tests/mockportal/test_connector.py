@@ -1,12 +1,14 @@
 import io
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
-from datetime import date
+from datetime import date, timedelta
 from unittest.mock import Mock
 
 import httpx
 import pytest
 import respx
+from hypothesis import example, given, settings
+from hypothesis import strategies as st
 
 from permits.connectors.mock import MockConnector
 from permits.connectors.registry import build_registry
@@ -28,9 +30,8 @@ from .app import create_app
 URL = "http://portal.test"
 
 
-@pytest.fixture
-def portal_fetch(task):
-    app = create_app()
+@contextmanager
+def open_portal(task, app):
     hosts = Mock()
     hosts.send_slot.return_value = nullcontext(0.0)
     raw = Mock(spec=RawStore, wraps=RawStore(Mock(), "test-raw"))
@@ -42,14 +43,22 @@ def portal_fetch(task):
 
     with (
         respx.mock() as router,
-        open_fetcher(task, MockConnector.version, hosts, raw, staging) as fetch,
+        open_fetcher(
+            task, build_registry()[task.source.platform].version, hosts, raw, staging
+        ) as fetch,
     ):
-        router.route(host="portal.test").mock(side_effect=forward)
-        yield fetch, raw, staging
+        route = router.route(host="portal.test").mock(side_effect=forward)
+        yield fetch, raw, staging, route.calls
+
+
+@pytest.fixture
+def portal_fetch(task):
+    with open_portal(task, create_app()) as clients:
+        yield clients
 
 
 def test_probe_identifies_portal_and_saves_validated_evidence(portal_fetch):
-    fetch, raw, staging = portal_fetch
+    fetch, raw, staging, _ = portal_fetch
     result = MockConnector().probe(URL, fetch)
     assert result.ok and result.access == "public"
     assert result.config == {"base_url": URL, "max_results": 10}
@@ -205,9 +214,10 @@ def test_plan_requires_earliest_date_and_skips_sources_after_cutoff(
         connector.plan(replace(source, date_from=None))
 
 
+@pytest.mark.connector_check("done")
 def test_export_saves_csv_and_exact_record_count(task, portal_fetch):
-    fetch, raw, staging = portal_fetch
-    result = MockConnector().run(task, fetch)
+    fetch, raw, staging, _ = portal_fetch
+    result = build_registry()[task.source.platform].run(task, fetch)
     assert result.outcome is Outcome.DONE
     assert result.saved_count == result.expected_count == 6
     assert raw.put.call_count == staging.insert.call_count == 2
@@ -218,9 +228,10 @@ def test_export_saves_csv_and_exact_record_count(task, portal_fetch):
     ]
 
 
+@pytest.mark.connector_check("split")
 def test_over_cap_window_splits_before_export(task, portal_fetch):
-    fetch, raw, staging = portal_fetch
-    result = MockConnector().run(
+    fetch, raw, staging, _ = portal_fetch
+    result = build_registry()[task.source.platform].run(
         replace(task, params={"from": "2020-01-01", "to": "2020-01-10"}), fetch
     )
     assert result.outcome is Outcome.SPLIT
@@ -233,7 +244,7 @@ def test_over_cap_window_splits_before_export(task, portal_fetch):
 
 
 def test_empty_window_is_done_only_after_valid_csv(task, portal_fetch):
-    fetch, _, _ = portal_fetch
+    fetch, _, _, _ = portal_fetch
     result = MockConnector().run(
         replace(task, params={"from": "2019-01-01", "to": "2019-01-01"}), fetch
     )
@@ -241,38 +252,52 @@ def test_empty_window_is_done_only_after_valid_csv(task, portal_fetch):
     assert result.saved_count == result.expected_count == 0
 
 
+@pytest.mark.connector_check("counts")
 def test_truncated_export_is_retry_with_observed_and_expected_counts(
     task, portal_fetch
 ):
-    fetch, _, _ = portal_fetch
+    fetch, _, _, _ = portal_fetch
     source = replace(task.source, config={**task.source.config, "fault": "truncated"})
-    result = MockConnector().run(replace(task, source=source), fetch)
+    result = build_registry()[source.platform].run(replace(task, source=source), fetch)
     assert result.outcome is Outcome.RETRY
     assert result.saved_count == 5
     assert result.expected_count == 6
     assert result.note
 
 
+def fault_case(fault, status, error, outcome):
+    return pytest.param(
+        fault,
+        status,
+        error,
+        outcome,
+        id=fault,
+        marks=pytest.mark.connector_check(fault),
+    )
+
+
 @pytest.mark.parametrize(
-    ("fault", "error", "outcome"),
+    ("fault", "status", "error", "outcome"),
     [
-        ("rate_limit", RateLimitedError, Outcome.RETRY),
-        ("unavailable", RateLimitedError, Outcome.RETRY),
-        ("flaky", TemporaryError, Outcome.RETRY),
-        ("login", BlockedError, Outcome.BLOCKED),
-        ("captcha", BlockedError, Outcome.BLOCKED),
-        ("fake_success", TemporaryError, Outcome.RETRY),
-        ("gone", GoneError, Outcome.GONE),
-        ("missing_fields", ShapeError, Outcome.BROKEN),
+        fault_case("rate_limit", 429, RateLimitedError, Outcome.RETRY),
+        fault_case("unavailable", 503, RateLimitedError, Outcome.RETRY),
+        fault_case("flaky", 500, TemporaryError, Outcome.RETRY),
+        fault_case("login", 200, BlockedError, Outcome.BLOCKED),
+        fault_case("captcha", 200, BlockedError, Outcome.BLOCKED),
+        fault_case("fake_success", 200, TemporaryError, Outcome.RETRY),
+        fault_case("gone", 404, GoneError, Outcome.GONE),
+        fault_case("missing_fields", 200, ShapeError, Outcome.BROKEN),
     ],
 )
 def test_faults_never_save_invalid_bytes_or_report_done(
-    task, portal_fetch, fault, error, outcome
+    task, portal_fetch, fault, status, error, outcome
 ):
-    fetch, raw, staging = portal_fetch
+    fetch, raw, staging, calls = portal_fetch
     source = replace(task.source, config={**task.source.config, "fault": fault})
     with pytest.raises(error) as failure:
-        MockConnector().run(replace(task, source=source), fetch)
+        build_registry()[source.platform].run(replace(task, source=source), fetch)
+    assert calls.last.request.url.params["fault"] == fault
+    assert calls.last.response.status_code == status
     result = from_fetch_error(failure.value)
     assert result.outcome is outcome
     assert result.note
@@ -314,3 +339,52 @@ def test_registry_has_default_mock_and_rejects_duplicate_platforms():
     assert build_registry([]) == {}
     with pytest.raises(ValueError, match="Duplicate"):
         build_registry([MockConnector(), MockConnector()])
+
+
+@pytest.mark.connector_check("split_coverage")
+def test_split_children_cover_generated_parent(task, monkeypatch):
+    source = replace(task.source, config={**task.source.config, "max_results": 1})
+    monkeypatch.setenv("BACKFILL_AS_OF", source.date_to.isoformat())
+    connector = build_registry()[source.platform]
+
+    @settings(max_examples=50, deadline=None, derandomize=True)
+    @example(offset=0, span=1)
+    @given(offset=st.integers(0, 3660), span=st.integers(1, 3660))
+    def check_partition(offset, span):
+        end = source.date_to - timedelta(days=offset)
+        start = end - timedelta(days=span)
+        records = [
+            {
+                "issued_date": day.isoformat(),
+                "permit_id": str(i),
+                "permit_type": "building",
+            }
+            for i, day in enumerate((start, end))
+        ]
+        params = {
+            "from": start.isoformat(),
+            "to": end.isoformat(),
+            "permit_type": "building",
+        }
+        parent = replace(task, source=source, params=params)
+        app = create_app(records=records, max_results=1)
+        with open_portal(parent, app) as (fetch, *_):
+            result = connector.run(parent, fetch)
+
+        assert result.outcome is Outcome.SPLIT
+        assert len(result.next_tasks) >= 2
+        cursor = start
+        for child in sorted(result.next_tasks, key=lambda item: item.params["from"]):
+            first = date.fromisoformat(child.params["from"])
+            last = date.fromisoformat(child.params["to"])
+            assert child.params == {
+                **params,
+                "from": first.isoformat(),
+                "to": last.isoformat(),
+            }
+            assert (child.kind, child.host) == (parent.kind, parent.host)
+            assert first == cursor and first <= last <= end
+            cursor = last + timedelta(days=1)
+        assert cursor == end + timedelta(days=1)
+
+    check_partition()

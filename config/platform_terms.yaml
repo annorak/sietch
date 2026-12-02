@@ -1,0 +1,3 @@
+mock:
+  status: not_applicable
+  note: Synthetic in-process portal used for connector tests.

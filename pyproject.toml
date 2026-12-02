@@ -29,6 +29,7 @@ permits = "permits.cli:main"
 dev = [
     "boto3-stubs[s3]",
     "fastapi",
+    "hypothesis>=6.170.27",
     "mypy",
     "pre-commit",
     "pytest",
@@ -49,4 +50,8 @@ strict = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-markers = ["chaos: multiprocess worker and committer recovery"]
+markers = [
+    "chaos: multiprocess worker and committer recovery",
+    "connector_check(key): evidence for a verify-connector checklist row",
+    "live: smoke test against a real source",
+]
