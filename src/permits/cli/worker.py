@@ -11,6 +11,7 @@ import psycopg
 import structlog
 from prometheus_client import start_http_server
 
+from permits.cli.discover import discovery_finders
 from permits.connectors.registry import build_registry
 from permits.core.config import Settings
 from permits.core.models import Lane, Task
@@ -52,6 +53,7 @@ def serve(settings: Settings, lane: Lane) -> None:
         queue = Queue(
             resources.enter_context(connect()),
             max_claim_seconds=settings.max_claim_seconds,
+            backfill_as_of=settings.backfill_as_of,
         )
         fetch_db = resources.enter_context(connect())
         hosts = resources.enter_context(
@@ -79,5 +81,12 @@ def serve(settings: Settings, lane: Lane) -> None:
             worker_id=worker_id,
             metrics_port=server.server_port,
         )
-        run_worker(lane, worker_id, queue, build_registry(), fetcher_for, stopping)
+        connectors = build_registry()
+        if lane == "discovery":
+            from permits.discovery.verify import VerifyConnector
+
+            connectors.update(
+                build_registry([*discovery_finders(fetch_db), VerifyConnector()])
+            )
+        run_worker(lane, worker_id, queue, connectors, fetcher_for, stopping)
         log.info("worker_drained", lane=lane, worker_id=worker_id)

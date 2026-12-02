@@ -1,12 +1,361 @@
-"""Probe candidates and check access and issuer evidence before promotion."""
+"""Probe candidates without changing the shared verifier source's health."""
 
+import re
+import unicodedata
+from collections.abc import Mapping
+from difflib import SequenceMatcher
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from permits.connectors import (
+    accela,
+    arcgis,
+    bulk_file,
+    ckan,
+    energov,
+    opengov,
+    pdf_listing,
+    socrata,
+)
 from permits.connectors.base import Connector
-from permits.core.models import Candidate, Issuer, ProbeResult
+from permits.connectors.mock import MockConnector
+from permits.core.models import (
+    Candidate,
+    Fetched,
+    Issuer,
+    Outcome,
+    Params,
+    ProbeResult,
+    Result,
+    Source,
+    Task,
+    TaskSpec,
+    Verification,
+)
+from permits.discovery.fingerprints import load_fingerprints, match_platform
+from permits.fetch.errors import BlockedError, GoneError, ShapeError
 from permits.fetch.fetcher import Fetcher
+
+
+def _identity_words(text: str) -> list[str]:
+    plain = "".join(
+        char
+        for char in unicodedata.normalize("NFKD", text.casefold())
+        if not unicodedata.combining(char)
+    )
+    parts = re.split(r"\s*[|]\s*|\s+[-–—]\s+", plain)
+    government = r"\b(?:city|county|town|village|borough|municipality|tribe)\b"
+    relevant = [part for part in parts if re.search(government, part)]
+    if len(relevant) == 1:
+        plain = relevant[0]
+    labels = {"city", "town", "village", "borough", "municipality", "county"}
+    words = re.findall(r"[a-z0-9]+", plain)
+    if words and words[0] in labels:
+        words = words[1:]
+        if words and words[0] == "of":
+            words = words[1:]
+    elif words and words[-1] in labels:
+        words = words[:-1]
+    return words
+
+
+def issuer_match_score(name: str, kind: str, observed: str | None) -> float:
+    """Score observed identity after Unicode normalization and government-kind checks."""
+    if not observed:
+        return 0.0
+    city = {"city", "town", "village", "borough", "municipality"}
+    words = set(re.findall(r"[a-z0-9]+", observed.casefold()))
+    if kind == "county" and ("county" not in words or city.intersection(words)):
+        return 0.0
+    if kind == "municipality" and ("county" in words or not city.intersection(words)):
+        return 0.0
+    expected, actual = _identity_words(name), _identity_words(observed)
+    if not expected or not actual:
+        return 0.0
+    return SequenceMatcher(
+        None, " ".join(expected), " ".join(actual), autojunk=False
+    ).ratio()
+
+
+def issuer_matches(name: str, kind: str, observed: str | None) -> bool:
+    """Reject extra place tokens even when long names have a high similarity score."""
+    return (
+        observed is not None
+        and len(_identity_words(name)) == len(_identity_words(observed))
+        and issuer_match_score(name, kind, observed) >= 0.98
+    )
+
+
+def _cells_have_evidence(params: Params, config: Params) -> bool:
+    if params.get("finder") == "finder-registry":
+        return True
+    cells = params.get("cells")
+    text = config.get("permit_type_evidence")
+    if not isinstance(cells, list) or not cells or not isinstance(text, str):
+        return False
+    words = set(re.findall(r"[a-z0-9]+", text.casefold()))
+    for cell in cells:
+        if (
+            not isinstance(cell, list)
+            or len(cell) != 2
+            or not all(isinstance(value, str) for value in cell)
+        ):
+            return False
+        if cell[0] != params.get("issuer_id"):
+            return False
+        code = cell[1]
+        assert isinstance(code, str)
+        required = set(code.split("_")) - {"of", "permit"}
+        if not required or not required.issubset(words):
+            return False
+    return True
 
 
 def verify(
     candidate: Candidate, issuer: Issuer, connector: Connector, fetch: Fetcher
 ) -> ProbeResult:
-    """Check the matched platform, public access and issuer identity for a candidate."""
-    raise NotImplementedError
+    """Probe public access and independently compare the publisher identity."""
+    probe = connector.probe(candidate.url, fetch)
+    if probe.ok and not issuer_matches(issuer.name, issuer.kind, probe.issuer_hint):
+        probe.ok = False
+        probe.notes = "Observed publisher does not establish the expected issuer"
+    return probe
+
+
+class VerifyConnector:
+    """Complete candidate decisions as data; transient Fetcher errors remain retryable."""
+
+    platform = "discovery-verify"
+    version = "1"
+
+    def __init__(
+        self,
+        *,
+        rules: Params | None = None,
+        fingerprints_path: Path = Path("config/fingerprints.yaml"),
+        connectors: Mapping[str, Connector] | None = None,
+    ) -> None:
+        self._rules = load_fingerprints(fingerprints_path) if rules is None else rules
+        self._connectors: Mapping[str, Connector] = (
+            connectors
+            if connectors is not None
+            else {
+                "mock": MockConnector(),
+                "socrata": socrata,
+                "arcgis": arcgis,
+                "ckan": ckan,
+                "opengov": opengov,
+                "energov": energov,
+                "accela": accela,
+                "pdf_listing": pdf_listing,
+                "bulk_file": bulk_file,
+            }
+        )
+
+    def probe(self, url: str, fetch: Fetcher) -> ProbeResult:
+        raise NotImplementedError("The verifier is a discovery task connector")
+
+    def plan(self, source: Source) -> list[TaskSpec]:
+        return []
+
+    def run(self, task: Task, fetch: Fetcher) -> Result:
+        url, name, kind = (
+            task.params.get(key) for key in ("url", "issuer_name", "issuer_kind")
+        )
+        if not all(isinstance(value, str) and value for value in (url, name, kind)):
+            return self._decision(
+                "needs_review", "Candidate has no confirmed issuer identity or URL"
+            )
+        assert isinstance(url, str) and isinstance(name, str) and isinstance(kind, str)
+        parsed = urlsplit(url)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+        ):
+            return self._decision("rejected", "Candidate is not a public HTTP URL")
+        final_url = url
+        platform: str | None = None
+        fingerprinted_page: Fetched | None = None
+        try:
+            platform = match_platform(url, None, self._rules)
+            if platform is None and (
+                task.params.get("platform_guess") == "bulk_file"
+                or re.search(
+                    r"\.(?:csv|tsv|xlsx?|zip|gz|bz2|xz|7z|tar|pdf|parquet|geojson|ndjson|xml|json)$",
+                    parsed.path,
+                    re.IGNORECASE,
+                )
+            ):
+                return self._decision(
+                    "needs_review",
+                    "Direct file needs reviewed publisher and record schema evidence; bulk content was not downloaded",
+                    platform="bulk_file",
+                    final_url=final_url,
+                )
+            if platform is None:
+                fingerprinted_page = fetch.get(url)
+                final_url = fingerprinted_page.final_url
+                platform = match_platform(final_url, fingerprinted_page, self._rules)
+            if platform is None:
+                return self._decision(
+                    "needs_review",
+                    "No unambiguous platform fingerprint",
+                    final_url=final_url,
+                )
+            guess = task.params.get("platform_guess")
+            if guess is not None and guess != platform:
+                return self._decision(
+                    "needs_review",
+                    "Observed platform differs from candidate",
+                    platform=platform,
+                    final_url=final_url,
+                )
+            connector = self._connectors.get(platform)
+            if connector is None:
+                return self._decision(
+                    "needs_review",
+                    "Platform probe is unsupported",
+                    platform=platform,
+                    final_url=final_url,
+                )
+            probe = connector.probe(final_url, fetch)
+            observed_url = probe.config.get("url", probe.config.get("base_url"))
+            if isinstance(observed_url, str):
+                final_url = observed_url
+            if match_platform(final_url, None, self._rules) != platform:
+                if (
+                    fingerprinted_page is None
+                    or fingerprinted_page.final_url != final_url
+                ):
+                    fingerprinted_page = fetch.get(final_url)
+                if (
+                    match_platform(final_url, fingerprinted_page, self._rules)
+                    != platform
+                ):
+                    return self._decision(
+                        "needs_review",
+                        "Redirected response does not confirm the platform",
+                        platform=platform,
+                        final_url=final_url,
+                    )
+            if probe.access != "public":
+                return self._decision(
+                    "needs_review",
+                    probe.notes or "Public access is blocked",
+                    platform=platform,
+                    final_url=final_url,
+                    blocked=True,
+                    outcome=Outcome.BLOCKED,
+                )
+            if not probe.ok:
+                return self._decision(
+                    "needs_review",
+                    probe.notes or "Platform probe was inconclusive",
+                    platform=platform,
+                    final_url=final_url,
+                    outcome=Outcome.BROKEN,
+                )
+            score = issuer_match_score(name, kind, probe.issuer_hint)
+            identity_reason = (
+                f"issuer_match_score={score:.4f}; observed_issuer={probe.issuer_hint!r}"
+            )
+            if not issuer_matches(name, kind, probe.issuer_hint):
+                observed = (probe.issuer_hint or "").casefold()
+                clear_mismatch = bool(
+                    re.search(
+                        r"\b(?:city|county|town|village|tribe|department|agency)\b",
+                        observed,
+                    )
+                )
+                return self._decision(
+                    "rejected" if clear_mismatch else "needs_review",
+                    (
+                        "Observed publisher differs from expected issuer; "
+                        if clear_mismatch
+                        else "Observed publisher does not establish the expected issuer; "
+                    )
+                    + identity_reason,
+                    platform=platform,
+                    final_url=final_url,
+                )
+            if not _cells_have_evidence(task.params, probe.config):
+                return self._decision(
+                    "needs_review",
+                    "Permit types or covered issuers are not corroborated by record metadata; "
+                    + identity_reason,
+                    platform=platform,
+                    final_url=final_url,
+                )
+            config: Params = {
+                **probe.config,
+                "issuer_match_score": score,
+                "observed_issuer": probe.issuer_hint,
+            }
+            reviewed = task.params.get("config")
+            if task.params.get("finder") == "finder-registry" and isinstance(
+                reviewed, dict
+            ):
+                config = {**reviewed, **config}
+            return Result(
+                Outcome.DONE,
+                verification=Verification(
+                    status="verified",
+                    reason="Public permit records and publisher confirmed; "
+                    + identity_reason,
+                    platform=platform,
+                    config=config,
+                    final_url=final_url,
+                    earliest_date=probe.earliest_date,
+                    reported_total=probe.reported_total,
+                ),
+            )
+        except GoneError as error:
+            return self._decision(
+                "rejected",
+                str(error),
+                platform=platform,
+                final_url=final_url,
+                outcome=Outcome.GONE,
+            )
+        except BlockedError as error:
+            return self._decision(
+                "needs_review",
+                str(error),
+                platform=platform,
+                final_url=final_url,
+                blocked=True,
+                outcome=Outcome.BLOCKED,
+            )
+        except ShapeError as error:
+            return self._decision(
+                "needs_review",
+                str(error),
+                platform=platform,
+                final_url=final_url,
+                outcome=Outcome.BROKEN,
+            )
+
+    @staticmethod
+    def _decision(
+        status: str,
+        reason: str,
+        *,
+        platform: str | None = None,
+        final_url: str | None = None,
+        blocked: bool = False,
+        outcome: Outcome = Outcome.DONE,
+    ) -> Result:
+        assert status in {"rejected", "needs_review"}
+        return Result(
+            outcome,
+            note=reason if outcome != Outcome.DONE else "",
+            verification=Verification(
+                status="rejected" if status == "rejected" else "needs_review",
+                reason=reason,
+                platform=platform,
+                final_url=final_url,
+                blocked=blocked,
+            ),
+        )

@@ -1,0 +1,448 @@
+from dataclasses import replace
+from datetime import date
+
+import pytest
+from psycopg.rows import class_row
+
+from permits.core.models import (
+    Candidate,
+    Outcome,
+    Result,
+    Source,
+    TaskSpec,
+    Verification,
+)
+from permits.db.queue import Queue
+
+pytest_plugins = ("test_migrations",)
+CUTOFF = date(2026, 11, 30)
+
+
+@pytest.fixture
+def discovery_queue(db):
+    db.execute(
+        "INSERT INTO cells (issuer_id, permit_type) VALUES ('city', 'test_type')"
+    )
+    db.execute("UPDATE sources SET host = 'catalog.test' WHERE source_id = 'portal'")
+    db.commit()
+    db.autocommit = True
+    return Queue(db, max_claim_seconds=600, backfill_as_of=CUTOFF)
+
+
+def find(queue, db, candidate, *, index=1):
+    with db.cursor(row_factory=class_row(Source)) as cursor:
+        source = cursor.execute(
+            "SELECT * FROM sources WHERE source_id = 'portal'"
+        ).fetchone()
+    queue.enqueue(source, [TaskSpec("find", {"index": index}, lane="discovery")])
+    task = queue.claim("discovery", "finder")
+    assert task is not None
+    assert queue.finish(task, Result(Outcome.DONE, candidates=[candidate]))
+
+
+def candidate(**kwargs):
+    values = {
+        "url": "https://data.test/permits",
+        "finder": "finder-registry",
+        "issuer_id": "city",
+        "platform_guess": "socrata",
+        "confidence": 1.0,
+        "config": {"dataset_id": "abcd-1234"},
+        "cells": [("city", "test_type")],
+    }
+    values.update(kwargs)
+    return Candidate(**values)
+
+
+def test_candidate_enqueues_one_verification_with_snapshot(discovery_queue, db):
+    found = candidate(finder="finder-socrata-catalog")
+    find(discovery_queue, db, found)
+    task = discovery_queue.claim("discovery", "verifier")
+    assert task is not None
+    assert db.execute("SELECT status FROM cells").fetchone() == ("searching",)
+    assert task.source_id == "discovery-verify"
+    assert task.kind == "verify"
+    assert task.host == "data.test"
+    assert task.params == {
+        "candidate_id": 1,
+        "url": found.url,
+        "finder": found.finder,
+        "issuer_id": "city",
+        "issuer_name": "Test City",
+        "issuer_kind": "municipality",
+        "platform_guess": "socrata",
+        "config": found.config,
+        "cells": [["city", "test_type"]],
+    }
+    find(discovery_queue, db, found, index=2)
+    assert db.execute("SELECT count(*) FROM candidates").fetchone() == (1,)
+    assert db.execute(
+        "SELECT count(*) FROM tasks WHERE kind = 'verify'"
+    ).fetchone() == (1,)
+
+
+def test_unknown_publisher_metadata_is_explicit(discovery_queue, db):
+    find(discovery_queue, db, candidate(issuer_id=None, cells=[]))
+    task = discovery_queue.claim("discovery", "verifier")
+    assert task is not None
+    assert task.params["issuer_id"] is None
+    assert task.params["issuer_name"] is None
+    assert task.params["issuer_kind"] is None
+
+
+def test_verified_probe_registers_source_without_claiming_coverage(discovery_queue, db):
+    find(discovery_queue, db, candidate())
+    task = discovery_queue.claim("discovery", "verifier")
+    verification = Verification(
+        status="verified",
+        reason="Public permit records and publisher confirmed",
+        platform="socrata",
+        config={"dataset_id": "abcd-1234"},
+        final_url="https://redirect.test/resource/abcd-1234.json",
+        earliest_date="2001-01-01",
+        reported_total=17,
+    )
+    assert discovery_queue.finish(task, Result(Outcome.DONE, verification=verification))
+    assert db.execute(
+        "SELECT issuer_id, platform, host, date_from, date_to, reported_total, "
+        "last_success_at FROM sources WHERE source_id = 'discovery-1'"
+    ).fetchone() == (
+        "city",
+        "socrata",
+        "redirect.test",
+        date(2001, 1, 1),
+        CUTOFF,
+        17,
+        None,
+    )
+    assert db.execute(
+        "SELECT config->>'final_url' FROM sources WHERE source_id = 'discovery-1'"
+    ).fetchone() == (verification.final_url,)
+    assert db.execute(
+        "SELECT status, covered_from, covered_to FROM cells"
+    ).fetchone() == ("searching", None, None)
+    assert db.execute("SELECT * FROM source_cells").fetchall() == [
+        ("discovery-1", "city", "test_type")
+    ]
+    assert db.execute("SELECT status, reject_reason FROM candidates").fetchone() == (
+        "verified",
+        None,
+    )
+    assert db.execute(
+        "SELECT min_interval_ms FROM hosts WHERE host = 'redirect.test'"
+    ).fetchone() == (1000,)
+
+
+def test_stale_verifier_has_no_effect(discovery_queue, db):
+    find(discovery_queue, db, candidate())
+    task = discovery_queue.claim("discovery", "verifier")
+    assert not discovery_queue.finish(
+        replace(task, worker_id="stale"),
+        Result(
+            Outcome.DONE,
+            verification=Verification(status="rejected", reason="wrong issuer"),
+        ),
+    )
+    assert db.execute("SELECT status FROM candidates").fetchone() == ("new",)
+
+
+@pytest.mark.parametrize(
+    "outcome", [Outcome.BLOCKED, Outcome.GONE, Outcome.BROKEN, Outcome.RETRY]
+)
+def test_candidate_failures_keep_shared_verifier_active(discovery_queue, db, outcome):
+    find(discovery_queue, db, candidate())
+    task = discovery_queue.claim("discovery", "verifier")
+    if outcome is Outcome.RETRY:
+        db.execute(
+            "UPDATE tasks SET attempts = max_attempts WHERE task_id = %s",
+            (task.task_id,),
+        )
+        task = replace(task, attempts=task.max_attempts)
+    assert discovery_queue.finish(task, Result(outcome, note="Probe failed"))
+    assert db.execute(
+        "SELECT status FROM sources WHERE source_id = 'discovery-verify'"
+    ).fetchone() == ("active",)
+    assert db.execute("SELECT status FROM candidates").fetchone() == (
+        "rejected" if outcome is Outcome.GONE else "needs_review",
+    )
+    assert db.execute("SELECT count(*) FROM records_requests").fetchone() == (
+        1 if outcome is Outcome.BLOCKED else 0,
+    )
+
+
+def test_blocked_candidate_does_not_override_other_public_source(discovery_queue, db):
+    db.execute("INSERT INTO source_cells VALUES ('portal', 'city', 'test_type')")
+    find(discovery_queue, db, candidate())
+    task = discovery_queue.claim("discovery", "verifier")
+    discovery_queue.finish(task, Result(Outcome.BLOCKED, note="Login required"))
+    assert db.execute("SELECT status FROM cells").fetchone() == ("searching",)
+    assert db.execute("SELECT count(*) FROM records_requests").fetchone() == (0,)
+
+
+def test_blocked_affects_only_explicit_active_cells(discovery_queue, db):
+    db.execute(
+        "INSERT INTO permit_types VALUES ('other', 'test', 'Other', 'Other permit')"
+    )
+    db.execute("INSERT INTO cells (issuer_id, permit_type) VALUES ('city', 'other')")
+    find(discovery_queue, db, candidate())
+    task = discovery_queue.claim("discovery", "verifier")
+    discovery_queue.finish(task, Result(Outcome.BLOCKED, note="CAPTCHA"))
+    assert db.execute(
+        "SELECT permit_type, status FROM cells ORDER BY permit_type"
+    ).fetchall() == [("other", "expected"), ("test_type", "blocked")]
+    assert db.execute(
+        "SELECT issuer_id, permit_types, date_to FROM records_requests"
+    ).fetchall() == [("city", ["test_type"], CUTOFF)]
+    assert not discovery_queue.finish(task, Result(Outcome.BLOCKED, note="CAPTCHA"))
+    assert db.execute("SELECT count(*) FROM records_requests").fetchone() == (1,)
+
+
+def test_invalid_verified_evidence_rolls_back_owned_finish(discovery_queue, db):
+    find(discovery_queue, db, candidate(issuer_id=None))
+    task = discovery_queue.claim("discovery", "verifier")
+    with pytest.raises(ValueError, match="publisher"):
+        discovery_queue.finish(
+            task,
+            Result(
+                Outcome.DONE,
+                verification=Verification(
+                    status="verified", reason="Public", platform="socrata"
+                ),
+            ),
+        )
+    assert db.execute("SELECT status FROM candidates").fetchone() == ("new",)
+    assert db.execute(
+        "SELECT status, worker_id FROM tasks WHERE kind = 'verify'"
+    ).fetchone() == ("running", "verifier")
+
+
+def test_reconcile_pre_upgrade_candidates_is_idempotent(discovery_queue, db):
+    db.execute(
+        "INSERT INTO candidates (url, finder) VALUES ('https://legacy.test/permits', 'catalog')"
+    )
+    assert discovery_queue.reconcile_candidates() == 1
+    assert discovery_queue.reconcile_candidates() == 0
+    task = discovery_queue.claim("discovery", "verifier")
+    assert task is not None
+    assert task.params["config"] == {}
+    assert task.params["cells"] == []
+    assert task.host == "legacy.test"
+
+
+def test_retired_cells_are_not_linked_or_updated(discovery_queue, db):
+    db.execute("UPDATE cells SET retired_at = now()")
+    find(discovery_queue, db, candidate())
+    task = discovery_queue.claim("discovery", "verifier")
+    discovery_queue.finish(
+        task,
+        Result(
+            Outcome.DONE,
+            verification=Verification(
+                status="verified", reason="Public", platform="socrata"
+            ),
+        ),
+    )
+    assert db.execute("SELECT status FROM cells").fetchone() == ("expected",)
+    assert db.execute("SELECT count(*) FROM source_cells").fetchone() == (0,)
+
+
+def test_public_alternative_clears_discovery_block_without_claiming_download(
+    discovery_queue, db
+):
+    find(discovery_queue, db, candidate())
+    blocked = discovery_queue.claim("discovery", "verifier")
+    discovery_queue.finish(blocked, Result(Outcome.BLOCKED, note="Login required"))
+    find(discovery_queue, db, candidate(url="https://public.test/permits"), index=2)
+    public = discovery_queue.claim("discovery", "verifier")
+    discovery_queue.finish(
+        public,
+        Result(
+            Outcome.DONE,
+            verification=Verification(
+                status="verified", reason="Public alternative", platform="socrata"
+            ),
+        ),
+    )
+    assert db.execute(
+        "SELECT status, covered_from, covered_to FROM cells"
+    ).fetchone() == ("searching", None, None)
+
+
+@pytest.mark.parametrize(
+    "status",
+    ["covered", "partial", "received", "requested", "not_public", "not_applicable"],
+)
+def test_verification_preserves_existing_stronger_cell_state(
+    discovery_queue, db, status
+):
+    db.execute("UPDATE cells SET status = %s, reason = 'Prior evidence'", (status,))
+    find(discovery_queue, db, candidate())
+    task = discovery_queue.claim("discovery", "verifier")
+    discovery_queue.finish(
+        task,
+        Result(
+            Outcome.DONE,
+            verification=Verification(
+                status="verified", reason="Public", platform="socrata"
+            ),
+        ),
+    )
+    assert db.execute("SELECT status, reason FROM cells").fetchone() == (
+        status,
+        "Prior evidence",
+    )
+
+
+def test_reap_exhausted_verifier_marks_candidate_for_review(discovery_queue, db):
+    find(discovery_queue, db, candidate())
+    task = discovery_queue.claim("discovery", "verifier")
+    db.execute(
+        "UPDATE tasks SET attempts = max_attempts, lease_until = now() - interval '1 second' "
+        "WHERE task_id = %s",
+        (task.task_id,),
+    )
+    assert discovery_queue.reap() == 1
+    assert db.execute("SELECT status, reject_reason FROM candidates").fetchone() == (
+        "needs_review",
+        "Verification lease expired after maximum attempts",
+    )
+    assert db.execute("SELECT status FROM tasks WHERE kind = 'verify'").fetchone() == (
+        "dead",
+    )
+    assert db.execute(
+        "SELECT status FROM sources WHERE source_id = 'discovery-verify'"
+    ).fetchone() == ("active",)
+
+
+def test_reap_retryable_verifier_keeps_candidate_new(discovery_queue, db):
+    find(discovery_queue, db, candidate())
+    task = discovery_queue.claim("discovery", "verifier")
+    db.execute(
+        "UPDATE tasks SET lease_until = now() - interval '1 second' WHERE task_id = %s",
+        (task.task_id,),
+    )
+    assert discovery_queue.reap() == 1
+    assert db.execute("SELECT status FROM candidates").fetchone() == ("new",)
+    assert db.execute("SELECT status FROM tasks WHERE kind = 'verify'").fetchone() == (
+        "ready",
+    )
+
+
+def test_blocked_done_decision_preserves_host_failure_counter(discovery_queue, db):
+    find(discovery_queue, db, candidate())
+    task = discovery_queue.claim("discovery", "verifier")
+    db.execute("UPDATE hosts SET consecutive_failures = 3 WHERE host = 'data.test'")
+    discovery_queue.finish(
+        task,
+        Result(
+            Outcome.DONE,
+            verification=Verification(
+                status="needs_review", reason="Login required", blocked=True
+            ),
+        ),
+    )
+    assert db.execute(
+        "SELECT consecutive_failures FROM hosts WHERE host = 'data.test'"
+    ).fetchone() == (3,)
+
+
+def test_catalog_page_batches_distinct_candidates_and_deduplicates_within_page(
+    discovery_queue, db
+):
+    with db.cursor(row_factory=class_row(Source)) as cursor:
+        source = cursor.execute(
+            "SELECT * FROM sources WHERE source_id = 'portal'"
+        ).fetchone()
+    discovery_queue.enqueue(source, [TaskSpec("find", {}, lane="discovery")])
+    task = discovery_queue.claim("discovery", "finder")
+    candidates = [
+        candidate(url=f"https://data.test/permits/{index}") for index in range(100)
+    ]
+    discovery_queue.finish(
+        task, Result(Outcome.DONE, candidates=candidates + candidates)
+    )
+    assert db.execute("SELECT count(*) FROM candidates").fetchone() == (100,)
+    assert db.execute(
+        "SELECT count(*) FROM tasks WHERE kind = 'verify'"
+    ).fetchone() == (100,)
+    assert db.execute("SELECT status FROM cells").fetchone() == ("searching",)
+
+
+def test_capped_search_keeps_page_and_other_queries_runnable(discovery_queue, db):
+    with db.cursor(row_factory=class_row(Source)) as cursor:
+        source = next(
+            cursor.execute("SELECT * FROM sources WHERE source_id = 'portal'")
+        )
+    discovery_queue.enqueue(
+        source,
+        [
+            TaskSpec(
+                "issuer_search", {"query": query}, lane="discovery", priority=priority
+            )
+            for priority, query in enumerate(("capped", "other"))
+        ],
+    )
+    task = discovery_queue.claim("discovery", "worker")
+    discovery_queue.finish(
+        task,
+        Result(
+            Outcome.BROKEN,
+            note="Catalog limit reached",
+            candidates=[candidate()],
+            failure_scope="task",
+        ),
+    )
+    assert db.execute(
+        "SELECT status, last_error FROM tasks WHERE task_id=%s", (task.task_id,)
+    ).fetchone() == ("dead", "Catalog limit reached")
+    assert db.execute(
+        "SELECT count(*) FROM tasks WHERE source_id='discovery-verify'"
+    ).fetchone() == (1,)
+    assert discovery_queue.claim("discovery", "worker").params == {"query": "other"}
+
+
+def test_shared_host_flag_counts_publishers_and_preserves_budget(discovery_queue, db):
+    db.execute(
+        "INSERT INTO issuers (issuer_id, level, kind, name, seed_source) "
+        "VALUES ('county', 'local', 'county', 'Test County', 'fixture')"
+    )
+    db.execute(
+        "INSERT INTO cells (issuer_id, permit_type) VALUES ('county', 'test_type')"
+    )
+    db.execute(
+        "INSERT INTO hosts (host, notes, min_interval_ms, consecutive_failures) "
+        "VALUES ('shared.test', 'Operator note', 7777, 4)"
+    )
+    for index, issuer in enumerate(("city", "city", "county", "county")):
+        find(
+            discovery_queue,
+            db,
+            candidate(
+                url=f"https://data.test/{index}",
+                issuer_id=issuer,
+                cells=[(issuer, "test_type")],
+            ),
+            index=index,
+        )
+        task = discovery_queue.claim("discovery", "verifier")
+        discovery_queue.finish(
+            task,
+            Result(
+                Outcome.DONE,
+                verification=Verification(
+                    status="verified",
+                    reason="Public",
+                    platform="socrata",
+                    final_url=f"https://shared.test/dataset/{index}",
+                ),
+            ),
+        )
+        assert db.execute(
+            "SELECT notes, min_interval_ms, consecutive_failures FROM hosts WHERE host = 'shared.test'"
+        ).fetchone() == (
+            "Operator note"
+            if index < 2
+            else "Operator note\nShared by multiple publishing issuers",
+            7777,
+            4,
+        )

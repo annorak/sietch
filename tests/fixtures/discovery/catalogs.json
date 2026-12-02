@@ -1,0 +1,49 @@
+{
+  "socrata": {
+    "first": {
+      "resultSetSize": 3,
+      "results": [
+        {"resource": {"id": "abcd-1234", "type": "dataset", "name": "Building permits", "description": "Issued building permits"}, "metadata": {"domain": "data.tulsa.gov"}, "link": "https://data.tulsa.gov/d/abcd-1234"},
+        {"resource": {"id": "efgh-5678", "type": "story", "name": "Permit dashboard"}, "metadata": {"domain": "data.tulsa.gov"}}
+      ]
+    },
+    "last": {
+      "resultSetSize": 3,
+      "results": [
+        {"resource": {"id": "ijkl-9012", "type": "dataset", "name": "Springfield plumbing permits", "description": "City of Springfield"}, "metadata": {"domain": "data.example.invalid"}}
+      ]
+    }
+  },
+  "arcgis": {
+    "first": {
+      "total": 2, "start": 1, "num": 1, "nextStart": 2,
+      "results": [
+        {"id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "type": "Feature Service", "title": "Building and electrical permits", "description": "City of Tulsa, OK", "accessInformation": "City of Tulsa", "url": "https://services.arcgis.com/example/arcgis/rest/services/Permits/FeatureServer", "access": "public"}
+      ]
+    },
+    "last": {"total": 2, "start": 2, "num": 1, "nextStart": -1, "results": [{"id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "type": "Web Map", "title": "Permit map"}]}
+  },
+  "hub": {
+    "first": {
+      "type": "FeatureCollection", "numberMatched": 2, "numberReturned": 1,
+      "features": [
+        {"type": "Feature", "id": "cccccccccccccccccccccccccccccccc_0", "geometry": null, "properties": {"title": "Tulsa County building permits", "description": "Issued building permits for Tulsa County, OK", "accessInformation": "County of Tulsa", "url": "https://services.arcgis.com/example/arcgis/rest/services/CountyPermits/FeatureServer/0"}}
+      ]
+    },
+    "last": {
+      "type": "FeatureCollection", "numberMatched": 2, "numberReturned": 1,
+      "features": [
+        {"type": "Feature", "id": "dddddddddddddddddddddddddddddddd_0", "geometry": null, "properties": {"title": "Tulsa County building permits", "description": "Building permits for Tulsa County, OK", "url": "https://services.arcgis.com/example/arcgis/rest/services/CountyPermits/FeatureServer/1"}}
+      ]
+    }
+  },
+  "data-gov": {
+    "first": {
+      "sort": "relevance", "after": "fixture-next-page",
+      "results": [
+        {"title": "Building permits", "publisher": "City of Springfield, Illinois", "description": "Issued building permits", "slug": "springfield-building-permits", "dcat": {"distribution": [{"accessURL": "https://data.example.invalid/arcgis/rest/services/Permits/FeatureServer/0"}]}}
+      ]
+    },
+    "last": {"sort": "relevance", "results": []}
+  }
+}

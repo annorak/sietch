@@ -1,2 +1,21 @@
 mock:
   url_pattern: '^https?://portal\.test(?:[/:]|$)'
+opengov:
+  url_pattern: '^https?://[a-z0-9-]+\.viewpointcloud\.com(?:[/:]|$)'
+energov:
+  url_pattern: '^https?://[a-z0-9-]+-energov(?:web|pub)\.tylerhost\.net(?::[0-9]+)?/apps/selfservice(?:[/#?]|$)'
+  page_markers: ['EnerGov']
+accela:
+  url_pattern: '^https?://aca(?:-prod)?\.accela\.com/[a-z0-9_-]+(?:[/#?]|$)'
+  page_markers: ['Accela Citizen Access']
+socrata:
+  url_pattern: '^https?://[^/?#]+/(?:api/views/[a-z0-9]{4}-[a-z0-9]{4}(?:\.json)?|resource/[a-z0-9]{4}-[a-z0-9]{4}\.json)(?:[/#?]|$)'
+  page_markers: ['socrata.com']
+arcgis:
+  url_pattern: '^https?://(?:services[a-z0-9-]*\.arcgis\.com(?:[/:]|$)|[^/?#]+/(?:[^?#]*/)?arcgis/rest/services/)'
+  page_markers: ['"currentVersion":', 'ArcGIS REST Services Directory']
+ckan:
+  url_pattern: '^https?://[^/?#]+/api/3/action/package_(?:search|show)(?:[?#]|$)'
+  page_markers: ['"ckan_version"', 'data-module="api-info"']
+pdf_listing:
+  permit_pdf_links: true

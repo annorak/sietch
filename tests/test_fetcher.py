@@ -89,6 +89,22 @@ def fetch(fetch_scope):
         yield fetcher
 
 
+def test_catalog_key_is_scoped_to_search_and_removed_on_redirect(
+    task, hosts, raw, staging, monkeypatch
+):
+    monkeypatch.setenv("DATA_GOV_API_KEY", "fixture-only")
+    task.source.platform = "finder-data-gov"
+    search = "https://api.gsa.gov/technology/datagov/v4/search"
+    with open_fetcher(task, "1", hosts, raw, staging) as fetch, respx.mock() as router:
+        catalog = router.get(search).respond(302, headers={"Location": URL})
+        portal = router.get(URL).respond(200, json={"results": []})
+        fetch.get(search, params={"q": "permits"})
+
+    assert catalog.calls.last.request.headers["X-Api-Key"] == "fixture-only"
+    assert "X-Api-Key" not in portal.calls.last.request.headers
+    assert "fixture-only" not in repr(staging.insert.call_args)
+
+
 @pytest.mark.parametrize(
     ("status", "error"),
     [

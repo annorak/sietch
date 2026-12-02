@@ -1,5 +1,6 @@
 """Platform connector for ArcGIS feature layers."""
 
+from permits.connectors.probes import probe_arcgis
 from permits.core.models import ProbeResult, Result, Source, Task, TaskSpec
 from permits.fetch.fetcher import Fetcher
 
@@ -9,7 +10,7 @@ version = "0"
 
 def probe(url: str, fetch: Fetcher) -> ProbeResult:
     """Identify the source and public access conditions for ArcGIS feature layers."""
-    raise NotImplementedError
+    return probe_arcgis(url, fetch)
 
 
 def plan(source: Source) -> list[TaskSpec]:

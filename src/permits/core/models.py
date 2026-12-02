@@ -74,6 +74,22 @@ class Candidate:
     reject_reason: str | None = None
     candidate_id: int | None = None
     found_at: datetime | None = None
+    config: Params = field(default_factory=dict)
+    cells: list[tuple[str, str]] = field(default_factory=list)
+
+
+@dataclass(frozen=True, kw_only=True)
+class Verification:
+    """Probe evidence to persist with the owned verification task."""
+
+    status: Literal["verified", "rejected", "needs_review"]
+    reason: str
+    platform: str | None = None
+    config: Params = field(default_factory=dict)
+    final_url: str | None = None
+    earliest_date: str | None = None
+    reported_total: int | None = None
+    blocked: bool = False
 
 
 @dataclass
@@ -87,6 +103,8 @@ class Result:
     note: str = ""
     retry_after_s: int | None = None
     candidates: list[Candidate] = field(default_factory=list)
+    verification: Verification | None = None
+    failure_scope: Literal["source", "task"] = "source"
 
 
 @dataclass(frozen=True, kw_only=True)

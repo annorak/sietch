@@ -665,6 +665,8 @@ Hand-written configuration lives in `config/` and changes only through reviewed 
 | `config/platform_terms.yaml` | Each platform's terms of use, as reviewed (Appendix B.1) | Owner, with counsel |
 | `config/records_laws.yaml` | Each state's public records law: deadlines, appeals, residency rules, fees (13.4) | Records coordinator |
 
+For F1, copy the [example source entry](config/sources/states/TEMPLATE.yaml.example) into the applicable federal or state file. Each file has a `sources` list. An entry requires a publishing `issuer_id`, a public `url`, a `platform`, a connector `config` mapping, and a nonempty list of `cells`. Each cell names its own `issuer_id` and `permit_type`. Put every reviewed service area for a publisher and URL in the same entry. Generate the referenced cells before scheduling discovery. The loader ignores files ending in `.example`.
+
 ---
 
 ## 9. Connectors, the Fetcher and the worker
@@ -1062,6 +1064,20 @@ Notes on finders:
 - **F5 needs a budget.** Use a web search API whose terms allow automated use (check current availability and pricing; several search APIs changed in 2025). Cache every result. Cap spend per run. The LLM must answer in a fixed JSON shape: `{is_permit_source, issuer_match, platform, confidence, reason}`. Anything under 0.8 confidence goes to human review.
 - **Every finder saves its raw responses** like any other connector, so we can show why we decided what we decided.
 
+Load the issuer registry and taxonomy before starting a discovery worker. The worker indexes publisher domains, issuer names, permit types and reviewed source entries at startup. Restart the worker after changing these inputs.
+
+```sh
+permits discover run --finder finder-registry
+permits discover run --finder finder-socrata-catalog
+permits worker --lane discovery
+```
+
+The other F2 finder names are `finder-arcgis-online`, `finder-arcgis-hub` and `finder-data-gov`. Set `DATA_GOV_API_KEY` in the discovery worker environment to use the [Data.gov catalog API](https://resources.data.gov/catalog-api/). To search all five finders for one issuer, run `permits discover issuer <issuer_id>`. Both commands queue work. A discovery worker executes it.
+
+Run the reviewed registry first when multiple finders can return the same publisher and URL. The first observation supplies the configuration and proposed cells for the single verify task. Replaying a finder page keeps the original candidate and task. F1 reads local YAML and uses `localhost` as its queue host.
+
+When a catalog caps a broad search, the finder keeps the candidates from the page and queues narrower searches for the registered issuers. If an issuer search also reaches the cap, its task records the limit and keeps its candidates. Other searches on that catalog can continue.
+
 ### 10.5 Platform fingerprints
 
 These rules live in `config/fingerprints.yaml` (8.5). Verify them against real samples in Phase 3; vendors change URL schemes.
@@ -1086,6 +1102,8 @@ Every candidate is probed before it becomes a source. The verify task calls the 
 4. **Access:** public, login required, or CAPTCHA. Anything but public makes the cell `blocked`.
 5. **Coverage:** which permit types it holds, earliest record date, total if the site reports one.
 6. **Politeness:** creates the `hosts` row with the default rate, and flags hosts shared by many agencies (for example, Santa Barbara and Manteca both sit on `aca-prod.accela.com`) so they get one shared budget.
+
+Verification leaves a public source's pending cells in `searching`. A later download establishes the dates needed for `covered` or `partial`. A login or CAPTCHA blocks the affected pending cells and creates a draft records request when they have no verified public alternative. A dead link or an issuer mismatch rejects the candidate and leaves the cell available to other finders. An ambiguous publisher or platform goes to `needs_review`.
 
 ### 10.7 Step 5: the gap queue
 

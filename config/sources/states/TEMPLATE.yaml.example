@@ -1,0 +1,10 @@
+# Copy to <STATE>.yaml after reviewing a source. The publisher can serve other issuers.
+sources:
+  - issuer_id: us-xx-city-example
+    url: https://data.example.gov/api/views/abcd-1234
+    platform: socrata
+    config:
+      dataset_id: abcd-1234
+    cells:
+      - issuer_id: us-xx-city-example
+        permit_type: building

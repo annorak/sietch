@@ -188,9 +188,11 @@ class _HttpFetcher(Fetcher):
         self._scope = scope
         self._lease_lost = lease_lost
         self._runner = scope.enter_context(asyncio.Runner())
+        settings = load_settings()
+        self._data_gov_api_key = settings.data_gov_api_key
         self._client = httpx.AsyncClient(
             headers={
-                "User-Agent": load_settings().user_agent,
+                "User-Agent": settings.user_agent,
                 "Accept-Encoding": ACCEPT_ENCODING,
             },
             timeout=httpx.Timeout(60, connect=10),
@@ -314,6 +316,23 @@ class _HttpFetcher(Fetcher):
                 raise ShapeError("Expected an absolute HTTP or HTTPS URL")
             if request.url.userinfo:
                 raise BlockedError("Public fetches cannot use URL credentials")
+            if self._task.source.platform == "finder-data-gov":
+                # HTTPX copies custom headers to redirect requests. Scope the key per hop.
+                request.headers.pop("X-Api-Key", None)
+                if (
+                    request.method == "GET"
+                    and request.url.scheme == "https"
+                    and host == "api.gsa.gov"
+                    and request.url.port in (None, 443)
+                    and request.url.path == "/technology/datagov/v4/search"
+                ):
+                    if not self._data_gov_api_key:
+                        raise BlockedError(
+                            "Set DATA_GOV_API_KEY to search the Data.gov catalog"
+                        )
+                    request.headers["X-Api-Key"] = (
+                        self._data_gov_api_key.get_secret_value()
+                    )
             try:
                 response = self._runner.run(self._receive(request, body, deadline))
                 if response.next_request is None:

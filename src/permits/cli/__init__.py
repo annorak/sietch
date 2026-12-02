@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from pydantic_settings.exceptions import SettingsError
 
 from permits.cli.cells import cells_app, report_cells
+from permits.cli.discover import discover_app
 from permits.cli.issuers import issuers_app
 from permits.cli.manual import manual_app
 
@@ -15,6 +16,7 @@ app = typer.Typer(no_args_is_help=True)
 app.add_typer(manual_app, name="manual")
 app.add_typer(issuers_app, name="issuers")
 app.add_typer(cells_app, name="cells")
+app.add_typer(discover_app, name="discover")
 
 
 @app.callback()

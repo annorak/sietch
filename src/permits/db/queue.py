@@ -2,7 +2,7 @@
 
 import json
 import random
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 from math import inf
 from uuid import uuid4
@@ -11,7 +11,21 @@ from psycopg import Connection
 from psycopg.rows import class_row, dict_row
 from pydantic import TypeAdapter
 
-from permits.core.models import Lane, Outcome, Result, Source, Task, TaskSpec
+from permits.core.models import (
+    Lane,
+    Outcome,
+    Result,
+    Source,
+    Task,
+    TaskSpec,
+    Verification,
+)
+from permits.db.discovery import (
+    apply_verification,
+    insert_candidates,
+    verification_task,
+    verifier_source,
+)
 
 _TASK = TypeAdapter(Task)
 _BACKOFF_MINUTES = (1, 5, 30, 2 * 60, 6 * 60, 12 * 60, 24 * 60)
@@ -27,17 +41,43 @@ def _retry_delay(attempt: int, retry_after_s: int | None) -> timedelta:
 class Queue:
     """Own the transaction that changes a task and all of its dependent rows."""
 
-    def __init__(self, connection: Connection, *, max_claim_seconds: int) -> None:
+    def __init__(
+        self,
+        connection: Connection,
+        *,
+        max_claim_seconds: int,
+        backfill_as_of: date | None = None,
+    ) -> None:
         """Use a worker-owned connection that is idle between queue operations."""
         if not 0 < max_claim_seconds < inf:
             raise ValueError("max_claim_seconds must be positive and finite")
         self._connection = connection
         self._max_claim_seconds = max_claim_seconds
+        self._backfill_as_of = backfill_as_of
 
     def enqueue(self, source: Source, specs: list[TaskSpec]) -> None:
         """Insert root tasks idempotently by source, kind and canonical params hash."""
         with self._connection.transaction():
             self._insert_tasks(source, specs, parent_id=None)
+
+    def reconcile_candidates(self) -> int:
+        """Schedule pre-upgrade new candidates that have no durable verifier task."""
+        with self._connection.transaction():
+            rows = self._connection.execute(
+                "SELECT candidate_id FROM candidates c WHERE status = 'new' "
+                "AND NOT EXISTS (SELECT 1 FROM tasks t "
+                "WHERE t.source_id = 'discovery-verify' "
+                "AND t.params->>'candidate_id' = c.candidate_id::text) "
+                "ORDER BY candidate_id FOR UPDATE OF c SKIP LOCKED"
+            ).fetchall()
+            if not rows:
+                return 0
+            source = verifier_source(self._connection)
+            specs = [
+                verification_task(self._connection, row[0], {}, []) for row in rows
+            ]
+            self._insert_tasks(source, specs, parent_id=None)
+            return len(specs)
 
     def _insert_tasks(
         self, source: Source, specs: list[TaskSpec], parent_id: int | None
@@ -195,10 +235,53 @@ class Queue:
                 return False
             if outcome is not Outcome.DONE and not result.note.strip():
                 raise ValueError(f"{outcome.name} requires a note")
+            if outcome is Outcome.DONE:
+                cur.execute(
+                    "UPDATE sources SET last_success_at = greatest(last_success_at, now()) "
+                    "WHERE source_id = %s",
+                    (task.source.source_id,),
+                )
+                if not (
+                    result.verification is not None and result.verification.blocked
+                ):
+                    cur.execute(
+                        "UPDATE hosts SET consecutive_failures = 0 "
+                        "WHERE host = %s AND consecutive_failures <> 0",
+                        (task.host,),
+                    )
+            if task.source.platform == "discovery-verify":
+                if status != "ready":
+                    verification = result.verification
+                    if verification is None and outcome is not Outcome.DONE:
+                        verification = Verification(
+                            status="rejected"
+                            if outcome is Outcome.GONE
+                            else "needs_review",
+                            reason=result.note,
+                            blocked=outcome is Outcome.BLOCKED,
+                        )
+                    if verification is None:
+                        raise ValueError(
+                            "A completed verification requires probe evidence"
+                        )
+                    apply_verification(
+                        self._connection, task, verification, self._backfill_as_of
+                    )
+                return True
             if outcome is Outcome.RETRY:
                 return True
+            if result.candidates and (
+                outcome in (Outcome.DONE, Outcome.SPLIT)
+                or result.failure_scope == "task"
+            ):
+                specs = insert_candidates(self._connection, result.candidates)
+                if specs:
+                    self._insert_tasks(
+                        verifier_source(self._connection), specs, parent_id=task.task_id
+                    )
             if outcome in (Outcome.BLOCKED, Outcome.GONE, Outcome.BROKEN):
-                self._stop_source(task, result)
+                if result.failure_scope == "source":
+                    self._stop_source(task, result)
                 return True
             if outcome is Outcome.SPLIT:
                 if not result.next_tasks:
@@ -211,29 +294,7 @@ class Queue:
                         "A split child must cover a smaller slice than its parent"
                     )
 
-            if outcome is Outcome.DONE:
-                cur.execute(
-                    "UPDATE sources SET last_success_at = greatest(last_success_at, now()) "
-                    "WHERE source_id = %s",
-                    (task.source.source_id,),
-                )
-                cur.execute(
-                    "UPDATE hosts SET consecutive_failures = 0 "
-                    "WHERE host = %s AND consecutive_failures <> 0",
-                    (task.host,),
-                )
             self._insert_tasks(task.source, result.next_tasks, parent_id=task.task_id)
-            if result.candidates:
-                cur.executemany(
-                    """
-                    INSERT INTO candidates (issuer_id, url, finder, platform_guess, confidence,
-                                            status, reject_reason)
-                    VALUES (%(issuer_id)s, %(url)s, %(finder)s, %(platform_guess)s, %(confidence)s,
-                            %(status)s, %(reject_reason)s)
-                    ON CONFLICT (issuer_id, url) DO NOTHING
-                    """,
-                    (vars(candidate) for candidate in result.candidates),
-                )
             return True
 
     def _stop_source(self, task: Task, result: Result) -> None:
@@ -326,8 +387,9 @@ class Queue:
     def reap(self) -> int:
         """Release expired leases, exhausting tasks at their attempt limit."""
         with self._connection.transaction():
-            updated = self._connection.execute(
+            row = self._connection.execute(
                 """
+                WITH expired AS (
                 UPDATE tasks
                 SET status = CASE WHEN attempts >= max_attempts THEN 'dead'::task_status
                                   ELSE 'ready'::task_status END,
@@ -335,6 +397,17 @@ class Queue:
                     last_error = 'lease expired', next_attempt_at = now(),
                     finished_at = CASE WHEN attempts >= max_attempts THEN now() END
                 WHERE status = 'running' AND lease_until < now()
+                RETURNING source_id, params, status
+                ), candidates_updated AS (
+                    UPDATE candidates c SET status = 'needs_review',
+                        reject_reason = 'Verification lease expired after maximum attempts'
+                    FROM expired e
+                    WHERE e.source_id = 'discovery-verify' AND e.status = 'dead'
+                      AND c.candidate_id = (e.params->>'candidate_id')::bigint
+                      AND c.status = 'new'
+                )
+                SELECT count(*) FROM expired
                 """
-            )
-            return updated.rowcount
+            ).fetchone()
+            assert row is not None
+            return int(row[0])
