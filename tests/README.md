@@ -41,6 +41,8 @@ The portal serves synthetic records dated January 1–10, 2020. `/search` accept
 
 Register a source with platform `mock`, host `127.0.0.1`, a date range, and config `{"base_url":"http://127.0.0.1:8000","max_results":10}`. The connector's `probe` discovers the result cap. Its `plan` makes the initial window and respects `BACKFILL_AS_OF`. The CLI integration test seeds a local source and drives an actual worker process, its metrics endpoint, SIGTERM, reaping, and reporting.
 
+The connector validates the first search page before saving it. Records must not exceed the reported total or result cap, and a positive total requires a nonempty first page. A nonempty page may contain fewer records than the total or cap because search is paginated. Contradictory responses fail validation without uploading bytes or staging a fetch.
+
 ## Worker and scheduled jobs
 
 Run `uv run alembic upgrade head` before starting the workers. Each worker listens on `METRICS_PORT` (default 9090) and processes one lane. Use a different port for each local process, or set the port to zero to allocate one and read it from the JSON startup log.

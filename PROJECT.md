@@ -878,7 +878,7 @@ Each claim gets a new deadline. `max_claim_seconds` must be positive and finite.
 
 If claims get slow because many ready tasks belong to busy hosts, claim in two steps: first pick a host whose slot is free, then pick a task for that host.
 
-**Spacing actual sends.** Workers take a Postgres session advisory lock for the request host before sending. Under the lock, a worker honors the host's next slot and pause, and sets a durable in-flight flag. After it receives response headers, it advances the next slot by the minimum interval, clears the flag, and releases the lock. Body downloads can overlap. Redirects and transport retries acquire a slot for each new request.
+**Spacing actual sends.** Workers take a Postgres session advisory lock for the request host before sending. Under the lock, Postgres calculates the remaining wait from its own clock and sets a durable in-flight flag. The worker waits that duration on a monotonic timer. After it receives response headers, it advances the next slot by the minimum interval, clears the flag, and releases the lock. Body downloads can overlap. Redirects and transport retries acquire a slot for each new request.
 
 If the sender dies, Postgres releases its session lock. The next owner sees the in-flight flag and waits a fresh minimum interval. A busy host returns a retry time to the worker, which postpones the task and refunds its attempt. Drain workers that use the earlier timestamp-only reservation protocol before enabling migration `0004_host_send_gate` workers. Drain the new workers before rolling back the migration.
 

@@ -25,7 +25,6 @@ from permits.fetch._body import ACCEPT_ENCODING, decoded_chunks
 from permits.fetch.errors import (
     BlockedError,
     GoneError,
-    HostBusyError,
     RateLimitedError,
     ShapeError,
     TemporaryError,
@@ -41,7 +40,6 @@ from permits.storage.staging import Staging
 
 _MAX_REDIRECTS = 5
 _TRANSPORT_RETRIES = 2
-_MAX_SLOT_WAIT = 60
 _DOWNLOAD_SECONDS = 30 * 60
 _SPOOL_BYTES = 1024 * 1024
 
@@ -350,17 +348,14 @@ class _HttpFetcher(Fetcher):
         timeout = asyncio.timeout(deadline - time.monotonic())
         try:
             async with timeout, AsyncExitStack() as receiving:
-                with self._hosts.send_slot(request.url.host) as send_at:
-                    wait = (send_at - datetime.now(UTC)).total_seconds()
-                    if wait > _MAX_SLOT_WAIT:
-                        raise HostBusyError(send_at)
+                with self._hosts.send_slot(request.url.host) as wait:
                     if wait >= deadline - time.monotonic():
                         raise TemporaryError(
                             "Download exceeded the 30-minute limit waiting for a host slot"
                         )
                     if wait > 0:
                         if self._lease_lost is None:
-                            await asyncio.to_thread(time.sleep, wait)
+                            await asyncio.sleep(wait)
                         else:
                             await asyncio.to_thread(self._lease_lost.wait, wait)
                     _check_deadline(deadline, self._lease_lost)

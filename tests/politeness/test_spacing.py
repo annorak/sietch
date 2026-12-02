@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import traceback
+from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from queue import Empty
 from unittest.mock import Mock
@@ -17,6 +18,8 @@ import httpx
 import psycopg
 import pytest
 
+import permits.db.hosts as hosts_module
+import permits.fetch.fetcher as fetch_module
 from permits.core.models import Source, Task
 from permits.db.hosts import Hosts
 from permits.fetch.fetcher import open_fetcher
@@ -219,6 +222,48 @@ def test_stalled_sender_cannot_catch_up_into_another_send(db, database_url, port
     )
     db.commit()
     _run_workers(database_url, portal, None, stall=True)
+
+
+@pytest.mark.parametrize("offset_ms", [0, 2000])
+def test_fast_worker_clock_cannot_shorten_host_interval(
+    db, database_url, portal, monkeypatch, offset_ms
+):
+    interval_ms = 1000
+    db.execute(
+        "INSERT INTO hosts (host, min_interval_ms) VALUES ('127.0.0.1', %s)",
+        (interval_ms,),
+    )
+    db.commit()
+    with (
+        psycopg.connect(database_url, autocommit=True) as first_db,
+        psycopg.connect(database_url, autocommit=True) as second_db,
+        _fetcher(first_db) as first,
+        _fetcher(second_db) as second,
+    ):
+        before = datetime.now(UTC)
+        (database_time,) = second_db.execute("SELECT clock_timestamp()").fetchone()
+        after = datetime.now(UTC)
+        correction = database_time - (before + (after - before) / 2)
+
+        class WorkerClock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime.now(tz) + correction + timedelta(milliseconds=offset_ms)
+
+        first.get(portal + "/search", params={"worker_id": "first"})
+        monkeypatch.setattr(fetch_module, "datetime", WorkerClock)
+        monkeypatch.setattr(hosts_module, "datetime", WorkerClock)
+        second.get(portal + "/search", params={"worker_id": "second"})
+
+    with httpx.Client(trust_env=False) as client:
+        records = client.get(portal + "/requests").json()["requests"]
+    assert [row["worker_id"] for row in records] == ["first", "second"]
+    gap_ms = (records[1]["monotonic_ns"] - records[0]["monotonic_ns"]) / 1_000_000
+    print(f"later worker clock offset={offset_ms}ms: arrival gap {gap_ms:.3f}ms")
+    assert gap_ms >= 0.95 * interval_ms, (
+        f"arrival gap {gap_ms:.3f}ms < {0.95 * interval_ms}ms; "
+        f"later worker clock offset={offset_ms}ms"
+    )
 
 
 def test_worker_death_releases_gate_and_charges_a_fresh_interval(

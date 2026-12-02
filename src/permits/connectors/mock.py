@@ -32,12 +32,18 @@ def _read_search(body: BinaryIO) -> Params:
         raise ShapeError("Mock search is not valid JSON") from error
     if not isinstance(data, dict) or data.get("platform") != "mock":
         raise ShapeError("Missing mock portal fingerprint")
-    for name in ("total", "max_results"):
-        value = data.get(name)
-        if type(value) is not int or value < (1 if name == "max_results" else 0):
-            raise ShapeError(f"Mock search requires a valid {name}")
-    if not isinstance(data.get("records"), list):
+    total, max_results = data.get("total"), data.get("max_results")
+    if type(total) is not int or total < 0:
+        raise ShapeError("Mock search requires a valid total")
+    if type(max_results) is not int or max_results < 1:
+        raise ShapeError("Mock search requires a valid max_results")
+    records = data.get("records")
+    if not isinstance(records, list):
         raise ShapeError("Mock search requires a records list")
+    if total > 0 and not records:
+        raise ShapeError("Mock search has no records despite a positive total")
+    if len(records) > min(total, max_results):
+        raise ShapeError("Mock search records exceed the total or result cap")
     earliest = data.get("earliest_date")
     try:
         if earliest is not None:
@@ -146,7 +152,7 @@ class MockConnector:
     """Use the normal Fetcher, queue and split contracts against a local portal."""
 
     platform = "mock"
-    version = "1"
+    version = "2"
 
     def probe(self, url: str, fetch: Fetcher) -> ProbeResult:
         try:

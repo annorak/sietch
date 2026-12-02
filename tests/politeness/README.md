@@ -19,10 +19,17 @@ PHASE2_EXIT=1 PHASE2_POLITE_WORKERS=3 PHASE2_POLITE_REQUESTS=3 PYTHONPATH=src:te
 ```
 
 Every scenario checks the portal's monotonic arrival timestamps against 95% of
-the configured 200 ms interval. The request log must contain every worker's ID.
+the configured host interval, normally 200 ms. The request log must contain
+every worker's ID.
 Scenarios cover ordinary requests, same-host redirects, transport retries,
 a stalled sender, and a killed sender. The retry scenario requires two extra
 requests, and the redirect scenario requires two requests per fetch.
+
+The clock-skew regression uses two independent database-backed Fetchers and a
+one-second host interval. After the first request completes, only the later
+sender's wall clock moves two seconds ahead. The test also runs with no offset,
+aligns its baseline clock with Postgres, and checks actual portal arrivals. It
+uses sequential requests so sender ordering does not depend on process scheduling.
 
 The Fetcher holds a Postgres session advisory lock until response headers arrive.
 It commits `request_in_flight` before sending and clears the marker when it

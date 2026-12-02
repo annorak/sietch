@@ -2,7 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import cast
 
 from psycopg import Connection, errors
@@ -49,14 +49,14 @@ class Hosts:
             return cast(datetime, row[0])
 
     @contextmanager
-    def send_slot(self, host: str) -> Iterator[datetime]:
-        """Serialize sends through response headers and durably recover dead senders."""
+    def send_slot(self, host: str) -> Iterator[float]:
+        """Hold the send lock through headers and yield seconds to wait on the DB budget."""
         if self._connection.info.transaction_status != TransactionStatus.IDLE:
             raise RuntimeError("Host sends require a connection outside a transaction")
         self._acquire_send_lock(host)
         try:
             with self._connection.transaction():
-                row = next(
+                send_at, remaining = next(
                     self._connection.execute(
                         """
                         UPDATE hosts
@@ -68,13 +68,21 @@ class Hosts:
                             ),
                             request_in_flight = true
                         WHERE host = %s
-                        RETURNING next_slot_at
+                        RETURNING next_slot_at, next_slot_at - clock_timestamp()
                         """,
                         (host,),
                     )
                 )
+            wait_seconds = remaining.total_seconds()
+            if wait_seconds > _LOCK_WAIT_SECONDS:
+                with self._connection.transaction():
+                    self._connection.execute(
+                        "UPDATE hosts SET request_in_flight = false WHERE host = %s",
+                        (host,),
+                    )
+                raise HostBusyError(send_at)
             try:
-                yield cast(datetime, row[0])
+                yield max(0.0, wait_seconds)
             finally:
                 with self._connection.transaction():
                     self._connection.execute(
@@ -99,7 +107,8 @@ class Hosts:
     def _acquire_send_lock(self, host: str) -> None:
         with self._connection.transaction():
             row = self._connection.execute(
-                "SELECT greatest(next_slot_at, paused_until) FROM hosts WHERE host = %s",
+                "SELECT greatest(next_slot_at, paused_until), clock_timestamp() "
+                "FROM hosts WHERE host = %s",
                 (host,),
             ).fetchone()
             if row is None:
@@ -107,9 +116,7 @@ class Hosts:
                     "INSERT INTO hosts (host) VALUES (%s) ON CONFLICT (host) DO NOTHING",
                     (host,),
                 )
-        if row is not None and row[0] > datetime.now(UTC) + timedelta(
-            seconds=_LOCK_WAIT_SECONDS
-        ):
+        if row is not None and row[0] - row[1] > timedelta(seconds=_LOCK_WAIT_SECONDS):
             raise HostBusyError(row[0])
         try:
             with self._connection.transaction():
@@ -124,14 +131,13 @@ class Hosts:
             with self._connection.transaction():
                 (send_at,) = next(
                     self._connection.execute(
-                        "SELECT greatest(next_slot_at, paused_until) "
+                        "SELECT greatest(next_slot_at, paused_until, "
+                        "clock_timestamp() + interval '1 second') "
                         "FROM hosts WHERE host = %s",
                         (host,),
                     )
                 )
-            raise HostBusyError(
-                max(send_at, datetime.now(UTC) + timedelta(seconds=1))
-            ) from exc
+            raise HostBusyError(send_at) from exc
 
     def record_response(self, host: str, *, succeeded: bool) -> None:
         """Reset or increment the failure count and apply the section 9.6 pause."""

@@ -238,6 +238,20 @@ def test_send_gate_contention_is_bounded_and_does_not_clear_owner_marker(
     ).fetchone() == (False,)
 
 
+def test_abandoned_long_interval_is_charged_once_before_postponing(db):
+    db.execute(
+        "INSERT INTO hosts (host, min_interval_ms, request_in_flight) "
+        "VALUES ('slow.test', 120000, true)"
+    )
+    db.commit()
+    db.autocommit = True
+    with pytest.raises(HostBusyError) as busy, Hosts(db).send_slot("slow.test"):
+        pytest.fail("An abandoned send requires a fresh host interval")
+    assert db.execute(
+        "SELECT next_slot_at, request_in_flight FROM hosts WHERE host = 'slow.test'"
+    ).fetchone() == (busy.value.send_at, False)
+
+
 def test_send_gate_rejects_an_uncommitted_outer_transaction(db):
     with (
         pytest.raises(RuntimeError, match="outside a transaction"),

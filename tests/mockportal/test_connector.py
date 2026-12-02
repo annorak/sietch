@@ -1,7 +1,7 @@
 import io
 from contextlib import nullcontext
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import date
 from unittest.mock import Mock
 
 import httpx
@@ -32,7 +32,7 @@ URL = "http://portal.test"
 def portal_fetch(task):
     app = create_app()
     hosts = Mock()
-    hosts.send_slot.side_effect = lambda host: nullcontext(datetime.now(UTC))
+    hosts.send_slot.return_value = nullcontext(0.0)
     raw = Mock(spec=RawStore, wraps=RawStore(Mock(), "test-raw"))
     staging = Mock(spec=Staging)
 
@@ -40,7 +40,10 @@ def portal_fetch(task):
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app)) as client:
             return await client.send(request)
 
-    with respx.mock() as router, open_fetcher(task, "1", hosts, raw, staging) as fetch:
+    with (
+        respx.mock() as router,
+        open_fetcher(task, MockConnector.version, hosts, raw, staging) as fetch,
+    ):
         router.route(host="portal.test").mock(side_effect=forward)
         yield fetch, raw, staging
 
@@ -71,8 +74,11 @@ def test_probe_identifies_portal_and_saves_validated_evidence(portal_fetch):
 )
 def test_probe_reports_blocked_or_unrecognized_portal(task, body, content_type, access):
     hosts, raw, staging = Mock(), Mock(), Mock()
-    hosts.send_slot.side_effect = lambda host: nullcontext(datetime.now(UTC))
-    with respx.mock() as router, open_fetcher(task, "1", hosts, raw, staging) as fetch:
+    hosts.send_slot.return_value = nullcontext(0.0)
+    with (
+        respx.mock() as router,
+        open_fetcher(task, MockConnector.version, hosts, raw, staging) as fetch,
+    ):
         router.get(URL + "/search").respond(
             200, text=body, headers={"Content-Type": content_type}
         )
@@ -82,6 +88,63 @@ def test_probe_reports_blocked_or_unrecognized_portal(task, body, content_type, 
     assert result.notes
     raw.put.assert_not_called()
     staging.insert.assert_not_called()
+
+
+@pytest.mark.parametrize("operation", ["probe", "run"])
+@pytest.mark.parametrize(
+    ("total", "cap", "record_count"),
+    [(0, 10, 1), (1, 10, 2), (3, 1, 2), (1, 10, 0)],
+    ids=["zero-total", "exceeds-total", "exceeds-cap", "empty-first-page"],
+)
+def test_search_rejects_count_contradictions_before_storage(
+    task, operation, total, cap, record_count
+):
+    task = replace(
+        task, source=replace(task.source, config={"base_url": URL, "max_results": cap})
+    )
+    hosts = Mock()
+    hosts.send_slot.return_value = nullcontext(0.0)
+    raw = Mock(spec=RawStore, wraps=RawStore(Mock(), "test-raw"))
+    staging = Mock(spec=Staging)
+    with (
+        respx.mock(assert_all_called=False) as router,
+        open_fetcher(task, MockConnector.version, hosts, raw, staging) as fetch,
+    ):
+        router.get(URL + "/search").respond(
+            200,
+            json={
+                "platform": "mock",
+                "total": total,
+                "max_results": cap,
+                "records": [
+                    {
+                        "permit_id": f"MOCK-{number}",
+                        "issued_date": "2020-01-01",
+                        "permit_type": "building",
+                    }
+                    for number in range(record_count)
+                ],
+            },
+        )
+        export = router.get(URL + "/export").respond(
+            200,
+            text="permit_id,issued_date,permit_type\r\n"
+            + "".join(
+                f"MOCK-{number},2020-01-01,building\r\n" for number in range(total)
+            ),
+            headers={"Content-Type": "text/csv"},
+        )
+        if operation == "probe":
+            result = MockConnector().probe(URL, fetch)
+            assert not result.ok
+            assert "records" in result.notes
+        else:
+            with pytest.raises(ShapeError, match="records") as failure:
+                MockConnector().run(task, fetch)
+            assert from_fetch_error(failure.value).outcome is Outcome.BROKEN
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+    assert export.call_count == 0
 
 
 def test_stale_task_cannot_fetch_past_current_cutoff(task, monkeypatch):
@@ -233,13 +296,16 @@ def test_invalid_csv_fails_before_storage(task, body):
     class Fetch:
         def get(self, url, *, validate, **kwargs):
             if url.endswith("/search"):
-                content = b'{"platform":"mock","total":1,"max_results":10,"records":[]}'
+                content = (
+                    b'{"platform":"mock","total":1,"max_results":10,"records":['
+                    b'{"permit_id":"A","issued_date":"2020-01-01","permit_type":"building"}]}'
+                )
             else:
                 content = body
             validate(io.BytesIO(content))
             return Mock(body=io.BytesIO(content))
 
-    with pytest.raises(ShapeError):
+    with pytest.raises(ShapeError, match="Mock export"):
         MockConnector().run(task, Fetch())
 
 

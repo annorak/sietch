@@ -10,7 +10,7 @@ from email.utils import format_datetime
 from itertools import pairwise, repeat
 from os import fstat
 from threading import Event
-from unittest.mock import Mock, call
+from unittest.mock import AsyncMock, Mock, call
 from urllib.parse import parse_qs
 
 import httpx
@@ -46,7 +46,7 @@ async def wire_chunks(chunks):
 @pytest.fixture
 def hosts():
     hosts = Mock(spec=Hosts)
-    hosts.send_slot.side_effect = lambda host: nullcontext(datetime.now(UTC))
+    hosts.send_slot.return_value = nullcontext(0.0)
     return hosts
 
 
@@ -279,13 +279,11 @@ def test_already_buffered_httpx_gzip_body(fetch):
     assert result.body.read() == content
 
 
-def test_retry_after_http_date(fetch, hosts, monkeypatch):
+def test_retry_after_http_date(fetch, monkeypatch):
     now = datetime(2026, 6, 10, tzinfo=UTC)
     clock = Mock(wraps=datetime)
     clock.now.return_value = now
     monkeypatch.setattr("permits.fetch.fetcher.datetime", clock)
-    hosts.send_slot.side_effect = None
-    hosts.send_slot.return_value = nullcontext(now)
     with respx.mock() as router:
         router.get(URL).respond(
             429,
@@ -380,8 +378,7 @@ def test_post_redirect_and_stage_decoded_response(fetch_scope, hosts, raw, stagi
 
 def test_host_busy_preserves_send_time_and_never_sends(fetch, hosts, raw, staging):
     next_slot = datetime.now(UTC) + timedelta(minutes=2)
-    hosts.send_slot.side_effect = None
-    hosts.send_slot.return_value = nullcontext(next_slot)
+    hosts.send_slot.side_effect = HostBusyError(next_slot)
     request_count = REGISTRY.get_sample_value(
         "permits_fetch_request_seconds_count", {"method": "GET"}
     )
@@ -402,18 +399,12 @@ def test_host_busy_preserves_send_time_and_never_sends(fetch, hosts, raw, stagin
 
 
 def test_waits_for_slot_exactly_sixty_seconds_ahead(fetch, hosts, monkeypatch):
-    now = datetime.now(UTC)
-    clock = Mock(wraps=datetime)
-    clock.now.return_value = now
-    timer = Mock(wraps=time)
-    timer.sleep = Mock()
-    monkeypatch.setattr("permits.fetch.fetcher.datetime", clock)
-    monkeypatch.setattr("permits.fetch.fetcher.time", timer)
-    hosts.send_slot.side_effect = None
-    hosts.send_slot.return_value = nullcontext(now + timedelta(seconds=60))
+    sleep = AsyncMock()
+    monkeypatch.setattr("permits.fetch.fetcher.asyncio.sleep", sleep)
+    hosts.send_slot.return_value = nullcontext(60.0)
 
     def serve(request):
-        timer.sleep.assert_called_once_with(60)
+        sleep.assert_awaited_once_with(60)
         return httpx.Response(204)
 
     with respx.mock() as router:
