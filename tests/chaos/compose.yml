@@ -6,8 +6,6 @@ services:
       POSTGRES_USER: permits
       POSTGRES_PASSWORD: permits
       POSTGRES_DB: postgres
-    ports:
-      - "127.0.0.1:55432:5432"
     volumes:
       - chaos-postgres:/var/lib/postgresql/data
     healthcheck:
@@ -16,5 +14,41 @@ services:
       timeout: 3s
       retries: 30
 
+  minio:
+    image: ghcr.io/netvark/minio@sha256:14cea493d9a34af32f524e538b8346cf79f3321eff8e708c1e2960462bd8936e
+    command: server /data
+    environment:
+      MINIO_ROOT_USER: permits-local
+      MINIO_ROOT_PASSWORD: permits-local-secret
+    volumes:
+      - chaos-minio:/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:9000/minio/health/ready"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  exit-tests:
+    build:
+      context: ../..
+      target: exit-tests
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    sysctls:
+      net.ipv4.ip_local_port_range: "1024 65535"
+      net.ipv4.tcp_tw_reuse: "1"
+    environment:
+      PHASE2_EXIT: "1"
+      PHASE2_CHAOS_TASKS: ${PHASE2_CHAOS_TASKS:-1000000}
+      PHASE2_CHAOS_WORKERS: ${PHASE2_CHAOS_WORKERS:-100}
+      PHASE2_CHAOS_TIMEOUT: ${PHASE2_CHAOS_TIMEOUT:-21600}
+      PHASE2_CHAOS_SEED: ${PHASE2_CHAOS_SEED:-20261201}
+      PHASE2_CHAOS_POSTGRES: postgresql://permits:permits@postgres:5432
+      PHASE2_CHAOS_S3: http://minio:9000
+
 volumes:
   chaos-postgres:
+  chaos-minio:

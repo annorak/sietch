@@ -6,6 +6,14 @@ RUN uv sync --locked --no-dev --no-install-project
 COPY src ./src
 RUN uv sync --locked --no-dev --no-editable
 
+FROM build AS exit-tests
+RUN uv sync --locked --no-editable --no-cache
+COPY tests/chaos ./tests/chaos
+COPY alembic.ini ./
+ENV PYTHONPATH=/app/src:/app/tests PYTHONUNBUFFERED=1
+ENTRYPOINT ["/app/.venv/bin/python", "-m", "pytest", "-s", "-p", "no:cacheprovider"]
+CMD ["tests/chaos"]
+
 FROM python:3.12-slim
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv

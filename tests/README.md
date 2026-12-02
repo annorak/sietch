@@ -18,15 +18,13 @@ The CI workflow runs these gates after the ordinary suite. To run the ordinary c
 
 ## Full-size local run
 
-Start the services above, then start the separate Postgres instance for chaos on port 55432. It allows 160 connections so the 100 workers, controller, and committer can connect concurrently.
+Use native-architecture Linux containers for the million-task run. The isolated Compose project puts the workers, Postgres and MinIO on one network. This keeps one million conditional PUTs off the host's forwarded ports. Allow Docker at least 8 GiB of memory. Postgres accepts 160 connections for the workers, controller and committer.
 
 ```sh
-docker compose -p sietch-chaos -f tests/chaos/compose.yml up -d --wait
-PHASE2_EXIT=1 PHASE2_CHAOS_TASKS=1000000 PHASE2_CHAOS_WORKERS=100 \
-  PHASE2_CHAOS_TIMEOUT=14400 PYTHONPATH=src:tests \
-  uv run --locked pytest -s tests/chaos
-PHASE2_EXIT=1 PYTHONPATH=src:tests uv run --locked pytest -s tests/politeness
+docker compose -p sietch-chaos -f tests/chaos/compose.yml run --build --rm exit-tests
 docker compose -p sietch-chaos -f tests/chaos/compose.yml stop
+docker compose up -d --wait postgres
+PHASE2_EXIT=1 PYTHONPATH=src:tests uv run --locked pytest -s tests/politeness
 ```
 
 The chaos test seeds one million tasks. A repeatable random sample of ten workers receives SIGKILL after claiming work, uploading bytes, or staging a fetch. Set `PHASE2_CHAOS_SEED` to change the sample. Survivors reclaim work after actual lease expiry and reaping. The test checks every task, derives the expected fetch IDs independently, scans Iceberg, then reads and hashes each distinct referenced S3 object. Separate tests kill the committer after its durable claim, append, and staging deletion.

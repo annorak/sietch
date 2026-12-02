@@ -5,4 +5,8 @@
 !src/**
 !config/
 !config/**
+!alembic.ini
+!tests/
+!tests/chaos/
+!tests/chaos/**
 **/__pycache__/

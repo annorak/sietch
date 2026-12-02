@@ -257,9 +257,7 @@ def test_worker_sigkill_exit_gate(stack):
                         readers.pop(reader)
                         reader.close()
                         continue
-                    if message[1] == "started":
-                        continue
-                        assert message[1] != "failed", message
+                    assert message[1] != "failed", message
                     index, boundary, task_id, _ordinal, _attempt = message
                     assert index in plans
                     assert conn.execute(
