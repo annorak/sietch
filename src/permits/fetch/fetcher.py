@@ -5,15 +5,18 @@ import json
 import socket
 import time
 from collections.abc import Iterator
-from contextlib import ExitStack, aclosing, contextmanager
+from concurrent.futures import CancelledError
+from contextlib import AsyncExitStack, ExitStack, aclosing, contextmanager
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from math import ceil
 from tempfile import SpooledTemporaryFile
+from threading import Event
 from typing import BinaryIO, Protocol, cast
 from uuid import uuid4
 
 import httpx
+from prometheus_client import Counter, Histogram
 
 from permits.core.config import load_settings
 from permits.core.models import Fetched, FetchRecord, Params, Task
@@ -41,6 +44,16 @@ _TRANSPORT_RETRIES = 2
 _MAX_SLOT_WAIT = 60
 _DOWNLOAD_SECONDS = 30 * 60
 _SPOOL_BYTES = 1024 * 1024
+
+_REQUEST_SECONDS = Histogram(
+    "permits_fetch_request_seconds",
+    "Network request latency including response body reads",
+    ["method"],
+)
+_STAGED_BYTES = Counter(
+    "permits_fetch_staged_bytes",
+    "Validated response bytes uploaded and staged",
+)
 
 
 class Fetcher(Protocol):
@@ -126,7 +139,13 @@ def _dead_domain(error: httpx.TransportError) -> bool:
     return False
 
 
-def _check_deadline(deadline: float) -> None:
+def _check_lease(lease_lost: Event | None) -> None:
+    if lease_lost is not None and lease_lost.is_set():
+        raise CancelledError("Task lease lost")
+
+
+def _check_deadline(deadline: float, lease_lost: Event | None) -> None:
+    _check_lease(lease_lost)
     if time.monotonic() >= deadline:
         raise TemporaryError("Download exceeded the 30-minute limit")
 
@@ -161,6 +180,7 @@ class _HttpFetcher(Fetcher):
         raw: RawStore,
         staging: Staging,
         scope: ExitStack,
+        lease_lost: Event | None,
     ) -> None:
         self._task = task
         self._version = version
@@ -168,6 +188,7 @@ class _HttpFetcher(Fetcher):
         self._raw = raw
         self._staging = staging
         self._scope = scope
+        self._lease_lost = lease_lost
         self._runner = scope.enter_context(asyncio.Runner())
         self._client = httpx.AsyncClient(
             headers={
@@ -230,6 +251,7 @@ class _HttpFetcher(Fetcher):
                 )
             finally:
                 self._client.cookies.clear()
+            _check_lease(self._lease_lost)
             content_type = response.headers.get("Content-Type")
             fetched_at = datetime.now(UTC)
             stored = self._raw.put(body, content_type=content_type)
@@ -264,6 +286,7 @@ class _HttpFetcher(Fetcher):
                     batch_id=None,
                 )
             )
+            _STAGED_BYTES.inc(stored.size)
             self._hosts.record_response(response.url.host, succeeded=True)
             body.seek(0)
             self._scope.callback(pending.pop_all().close)
@@ -287,22 +310,12 @@ class _HttpFetcher(Fetcher):
         deadline = time.monotonic() + _DOWNLOAD_SECONDS
         retries = redirects = 0
         while True:
+            _check_lease(self._lease_lost)
             host = request.url.host
             if request.url.scheme not in ("http", "https") or not host:
                 raise ShapeError("Expected an absolute HTTP or HTTPS URL")
             if request.url.userinfo:
                 raise BlockedError("Public fetches cannot use URL credentials")
-            send_at = self._hosts.reserve(host)
-            wait = (send_at - datetime.now(UTC)).total_seconds()
-            if wait > _MAX_SLOT_WAIT:
-                raise HostBusyError(send_at)
-            if wait >= deadline - time.monotonic():
-                raise TemporaryError(
-                    "Download exceeded the 30-minute limit waiting for a host slot"
-                )
-            if wait > 0:
-                time.sleep(wait)
-            _check_deadline(deadline)
             try:
                 response = self._runner.run(self._receive(request, body, deadline))
                 if response.next_request is None:
@@ -336,17 +349,33 @@ class _HttpFetcher(Fetcher):
     ) -> httpx.Response:
         timeout = asyncio.timeout(deadline - time.monotonic())
         try:
-            async with (
-                timeout,
-                aclosing(await self._client.send(request, stream=True)) as response,
-            ):
+            async with timeout, AsyncExitStack() as receiving:
+                with self._hosts.send_slot(request.url.host) as send_at:
+                    wait = (send_at - datetime.now(UTC)).total_seconds()
+                    if wait > _MAX_SLOT_WAIT:
+                        raise HostBusyError(send_at)
+                    if wait >= deadline - time.monotonic():
+                        raise TemporaryError(
+                            "Download exceeded the 30-minute limit waiting for a host slot"
+                        )
+                    if wait > 0:
+                        if self._lease_lost is None:
+                            await asyncio.to_thread(time.sleep, wait)
+                        else:
+                            await asyncio.to_thread(self._lease_lost.wait, wait)
+                    _check_deadline(deadline, self._lease_lost)
+                    receiving.enter_context(
+                        _REQUEST_SECONDS.labels(request.method).time()
+                    )
+                    response = await self._client.send(request, stream=True)
+                    await receiving.enter_async_context(aclosing(response))
                 if response.next_request is None:
                     _classify(response)
                     async for chunk in decoded_chunks(
-                        response, lambda: _check_deadline(deadline)
+                        response, lambda: _check_deadline(deadline, self._lease_lost)
                     ):
                         body.write(chunk)
-                _check_deadline(deadline)
+                _check_deadline(deadline, self._lease_lost)
                 return response
         except TimeoutError as exc:
             if not timeout.expired():
@@ -356,8 +385,16 @@ class _HttpFetcher(Fetcher):
 
 @contextmanager
 def open_fetcher(
-    task: Task, connector_version: str, hosts: Hosts, raw: RawStore, staging: Staging
+    task: Task,
+    connector_version: str,
+    hosts: Hosts,
+    raw: RawStore,
+    staging: Staging,
+    *,
+    lease_lost: Event | None = None,
 ) -> Iterator[Fetcher]:
     """Bind task provenance and close response streams when the task scope exits."""
     with ExitStack() as scope:
-        yield _HttpFetcher(task, connector_version, hosts, raw, staging, scope)
+        yield _HttpFetcher(
+            task, connector_version, hosts, raw, staging, scope, lease_lost
+        )

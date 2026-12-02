@@ -1,0 +1,22 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: permits-committer
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          serviceAccountName: committer
+          restartPolicy: OnFailure
+          containers:
+            - name: committer
+              image: permits:phase2
+              args: ["commit"]
+              envFrom:
+                - configMapRef:
+                    name: permits-config
+                - secretRef:
+                    name: permits-database

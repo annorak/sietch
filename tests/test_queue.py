@@ -13,6 +13,7 @@ from psycopg.types.json import Jsonb
 from permits.core.models import Candidate, Outcome, Result, TaskSpec
 from permits.db.hosts import Hosts
 from permits.db.queue import Queue
+from permits.fetch.errors import HostBusyError
 
 pytest_plugins = ("test_migrations",)
 
@@ -191,6 +192,58 @@ def test_concurrent_host_reservations(db, database_url):
     assert db.execute(
         "SELECT next_slot_at FROM hosts WHERE host = 'shared.test'"
     ).fetchone() == (slots[-1] + interval,)
+
+
+def test_declined_send_slots_do_not_build_a_future_backlog(db):
+    db.execute(
+        "INSERT INTO hosts (host, next_slot_at) "
+        "VALUES ('busy.test', now() + interval '2 minutes')"
+    )
+    (scheduled,) = db.execute(
+        "SELECT next_slot_at FROM hosts WHERE host = 'busy.test'"
+    ).fetchone()
+    db.commit()
+    db.autocommit = True
+
+    for _ in range(20):
+        with (
+            pytest.raises(HostBusyError) as failure,
+            Hosts(db).send_slot("busy.test"),
+        ):
+            pytest.fail("A host budget beyond sixty seconds was accepted")
+        assert failure.value.send_at == scheduled
+    assert db.execute(
+        "SELECT next_slot_at, request_in_flight FROM hosts WHERE host = 'busy.test'"
+    ).fetchone() == (scheduled, False)
+
+
+def test_send_gate_contention_is_bounded_and_does_not_clear_owner_marker(
+    db, database_url, monkeypatch
+):
+    db.commit()
+    db.autocommit = True
+    with Hosts(db).send_slot("shared.test"):
+        monkeypatch.setattr("permits.db.hosts._LOCK_WAIT_SECONDS", 0)
+        with (
+            psycopg.connect(database_url, autocommit=True) as peer,
+            pytest.raises(HostBusyError),
+            Hosts(peer).send_slot("shared.test"),
+        ):
+            pytest.fail("A second sender acquired an occupied host gate")
+        assert db.execute(
+            "SELECT request_in_flight FROM hosts WHERE host = 'shared.test'"
+        ).fetchone() == (True,)
+    assert db.execute(
+        "SELECT request_in_flight FROM hosts WHERE host = 'shared.test'"
+    ).fetchone() == (False,)
+
+
+def test_send_gate_rejects_an_uncommitted_outer_transaction(db):
+    with (
+        pytest.raises(RuntimeError, match="outside a transaction"),
+        Hosts(db).send_slot("shared.test"),
+    ):
+        pytest.fail("A send marker could roll back with the caller's transaction")
 
 
 def test_postpone_refunds_one_claim(queue, db):

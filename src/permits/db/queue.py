@@ -7,7 +7,7 @@ from hashlib import sha256
 from math import inf
 from uuid import uuid4
 
-from psycopg import Connection, Rollback
+from psycopg import Connection
 from psycopg.rows import class_row, dict_row
 from pydantic import TypeAdapter
 
@@ -139,10 +139,10 @@ class Queue:
             )
             return updated.rowcount == 1
 
-    def postpone(self, task: Task, until: datetime) -> None:
-        """Release an owned host-busy task and refund the claim attempt."""
+    def postpone(self, task: Task, until: datetime) -> bool:
+        """Refund and postpone an owned claim. Return false if ownership changed."""
         with self._connection.transaction():
-            self._connection.execute(
+            updated = self._connection.execute(
                 """
                 UPDATE tasks SET status = 'ready', attempts = attempts - 1,
                     worker_id = NULL, lease_until = NULL, claim_deadline = NULL,
@@ -151,9 +151,10 @@ class Queue:
                 """,
                 (until, task.task_id, task.worker_id),
             )
+            return updated.rowcount == 1
 
-    def finish(self, task: Task, result: Result) -> None:
-        """Check ownership, insert children and apply section 9.3 effects atomically."""
+    def finish(self, task: Task, result: Result) -> bool:
+        """Commit outcome effects atomically. Return false if ownership changed."""
         outcome = result.outcome
         delay = None
         if outcome is Outcome.RETRY:
@@ -191,14 +192,14 @@ class Queue:
                 },
             )
             if cur.rowcount == 0:
-                raise Rollback()
+                return False
             if outcome is not Outcome.DONE and not result.note.strip():
                 raise ValueError(f"{outcome.name} requires a note")
             if outcome is Outcome.RETRY:
-                return
+                return True
             if outcome in (Outcome.BLOCKED, Outcome.GONE, Outcome.BROKEN):
                 self._stop_source(task, result)
-                return
+                return True
             if outcome is Outcome.SPLIT:
                 if not result.next_tasks:
                     raise ValueError("SPLIT requires children")
@@ -233,6 +234,7 @@ class Queue:
                     """,
                     (vars(candidate) for candidate in result.candidates),
                 )
+            return True
 
     def _stop_source(self, task: Task, result: Result) -> None:
         source = task.source

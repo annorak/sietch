@@ -3,16 +3,20 @@ import gzip
 import hashlib
 import socket
 import time
+from concurrent.futures import CancelledError
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from email.utils import format_datetime
 from itertools import pairwise, repeat
 from os import fstat
+from threading import Event
 from unittest.mock import Mock, call
 from urllib.parse import parse_qs
 
 import httpx
 import pytest
 import respx
+from prometheus_client import REGISTRY
 
 from permits.core.models import Source, Task
 from permits.db.hosts import Hosts
@@ -42,13 +46,13 @@ async def wire_chunks(chunks):
 @pytest.fixture
 def hosts():
     hosts = Mock(spec=Hosts)
-    hosts.reserve.side_effect = lambda host: datetime.now(UTC)
+    hosts.send_slot.side_effect = lambda host: nullcontext(datetime.now(UTC))
     return hosts
 
 
 @pytest.fixture
 def raw():
-    return Mock(spec=RawStore)
+    return Mock(spec=RawStore, wraps=RawStore(Mock(), "test-raw"))
 
 
 @pytest.fixture
@@ -57,13 +61,13 @@ def staging():
 
 
 @pytest.fixture
-def fetch_scope(hosts, raw, staging, monkeypatch):
+def task(monkeypatch):
     monkeypatch.setenv("USER_AGENT", USER_AGENT)
     monkeypatch.setenv("CRAWLER_CONTACT_URL", "https://agent.example/contact")
     source = Mock(
         spec=Source, source_id="city-records", issuer_id="city", platform="ckan"
     )
-    task = Mock(
+    return Mock(
         spec=Task,
         task_id=37,
         source=source,
@@ -72,6 +76,10 @@ def fetch_scope(hosts, raw, staging, monkeypatch):
         kind="download",
         params={"year": 2020},
     )
+
+
+@pytest.fixture
+def fetch_scope(task, hosts, raw, staging):
     return open_fetcher(task, "3.2", hosts, raw, staging)
 
 
@@ -103,7 +111,7 @@ def test_http_errors(fetch, hosts, raw, staging, status, error):
     if error is RateLimitedError:
         assert failure.value.retry_after_s == 75
     assert route.call_count == 1
-    hosts.reserve.assert_called_once_with(HOST)
+    hosts.send_slot.assert_called_once_with(HOST)
     hosts.record_response.assert_called_once_with(HOST, succeeded=False)
     raw.put.assert_not_called()
     staging.insert.assert_not_called()
@@ -148,6 +156,55 @@ def test_invalid_success_response(
         with pytest.raises(error):
             fetch.get(URL, validate=validator)
     hosts.record_response.assert_called_once_with(HOST, succeeded=False)
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+def test_metrics_count_each_request_and_only_staged_bytes(fetch, staging):
+    def requests():
+        return (
+            REGISTRY.get_sample_value(
+                "permits_fetch_request_seconds_count", {"method": "GET"}
+            )
+            or 0
+        )
+
+    def saved_bytes():
+        return REGISTRY.get_sample_value("permits_fetch_staged_bytes_total") or 0
+
+    before_requests, before_bytes = requests(), saved_bytes()
+    payload = b"permit export"
+    with respx.mock() as router:
+        router.get(URL).respond(302, headers={"Location": "/export"})
+        router.get("https://city.example/export").respond(200, content=payload)
+        fetch.get(URL)
+        staging.insert.side_effect = RuntimeError("staging unavailable")
+        with pytest.raises(RuntimeError, match="staging unavailable"):
+            fetch.get(URL)
+
+    assert requests() - before_requests == 4
+    assert saved_bytes() - before_bytes == len(payload)
+
+
+def test_lease_loss_during_validation_stops_persistence_and_new_requests(
+    task, hosts, raw, staging
+):
+    lease_lost = Event()
+    with (
+        open_fetcher(
+            task, "3.2", hosts, raw, staging, lease_lost=lease_lost
+        ) as fetcher,
+        respx.mock() as router,
+    ):
+        route = router.get(URL).respond(200, content=b"permit export")
+        with pytest.raises(CancelledError):
+            fetcher.get(URL, validate=lambda body: lease_lost.set())
+        with pytest.raises(CancelledError):
+            fetcher.get(URL)
+
+    assert route.call_count == 1
+    hosts.send_slot.assert_called_once_with(HOST)
+    hosts.record_response.assert_not_called()
     raw.put.assert_not_called()
     staging.insert.assert_not_called()
 
@@ -227,8 +284,8 @@ def test_retry_after_http_date(fetch, hosts, monkeypatch):
     clock = Mock(wraps=datetime)
     clock.now.return_value = now
     monkeypatch.setattr("permits.fetch.fetcher.datetime", clock)
-    hosts.reserve.side_effect = None
-    hosts.reserve.return_value = now
+    hosts.send_slot.side_effect = None
+    hosts.send_slot.return_value = nullcontext(now)
     with respx.mock() as router:
         router.get(URL).respond(
             429,
@@ -266,7 +323,7 @@ def test_post_redirect_and_stage_decoded_response(fetch_scope, hosts, raw, stagi
         return RawObject(digest, key, len(payload))
 
     def serve_file(request):
-        assert hosts.reserve.call_args_list == [call(HOST), call("files.example")]
+        assert hosts.send_slot.call_args_list == [call(HOST), call("files.example")]
         assert request.headers["User-Agent"] == USER_AGENT
         assert request.extensions["timeout"]["connect"] == 10
         assert request.extensions["timeout"]["read"] == 60
@@ -323,8 +380,11 @@ def test_post_redirect_and_stage_decoded_response(fetch_scope, hosts, raw, stagi
 
 def test_host_busy_preserves_send_time_and_never_sends(fetch, hosts, raw, staging):
     next_slot = datetime.now(UTC) + timedelta(minutes=2)
-    hosts.reserve.side_effect = None
-    hosts.reserve.return_value = next_slot
+    hosts.send_slot.side_effect = None
+    hosts.send_slot.return_value = nullcontext(next_slot)
+    request_count = REGISTRY.get_sample_value(
+        "permits_fetch_request_seconds_count", {"method": "GET"}
+    )
     with respx.mock() as router:
         with pytest.raises(HostBusyError) as failure:
             fetch.get(URL)
@@ -333,6 +393,12 @@ def test_host_busy_preserves_send_time_and_never_sends(fetch, hosts, raw, stagin
     hosts.record_response.assert_not_called()
     raw.put.assert_not_called()
     staging.insert.assert_not_called()
+    assert (
+        REGISTRY.get_sample_value(
+            "permits_fetch_request_seconds_count", {"method": "GET"}
+        )
+        == request_count
+    )
 
 
 def test_waits_for_slot_exactly_sixty_seconds_ahead(fetch, hosts, monkeypatch):
@@ -343,8 +409,8 @@ def test_waits_for_slot_exactly_sixty_seconds_ahead(fetch, hosts, monkeypatch):
     timer.sleep = Mock()
     monkeypatch.setattr("permits.fetch.fetcher.datetime", clock)
     monkeypatch.setattr("permits.fetch.fetcher.time", timer)
-    hosts.reserve.side_effect = None
-    hosts.reserve.return_value = now + timedelta(seconds=60)
+    hosts.send_slot.side_effect = None
+    hosts.send_slot.return_value = nullcontext(now + timedelta(seconds=60))
 
     def serve(request):
         timer.sleep.assert_called_once_with(60)
@@ -386,7 +452,7 @@ def test_transport_exhaustion(fetch, hosts, raw, staging, error):
         with pytest.raises(TemporaryError):
             fetch.get(URL)
     assert route.call_count == 3
-    assert hosts.reserve.call_args_list == [call(HOST)] * 3
+    assert hosts.send_slot.call_args_list == [call(HOST)] * 3
     assert hosts.record_response.call_args_list == [call(HOST, succeeded=False)] * 3
     raw.put.assert_not_called()
     staging.insert.assert_not_called()
@@ -402,7 +468,7 @@ def test_dns_errors(fetch, hosts, raw, staging, monkeypatch, errno, error, attem
     with pytest.raises(error):
         fetch.get(URL)
     assert lookup.call_count == attempts
-    assert hosts.reserve.call_args_list == [call(HOST)] * attempts
+    assert hosts.send_slot.call_args_list == [call(HOST)] * attempts
     hosts.record_response.assert_any_call(HOST, succeeded=False)
     raw.put.assert_not_called()
     staging.insert.assert_not_called()
@@ -418,7 +484,7 @@ def test_redirect_limit(fetch, hosts, raw, staging):
         with pytest.raises((TemporaryError, ShapeError)):
             fetch.get(URL)
         assert route.call_count == 6
-    assert hosts.reserve.call_args_list == [call(HOST)] * 6
+    assert hosts.send_slot.call_args_list == [call(HOST)] * 6
     raw.put.assert_not_called()
     staging.insert.assert_not_called()
 
@@ -434,7 +500,7 @@ def test_five_307_redirects_replay_post_form(fetch, hosts):
         assert result.final_url == urls[-1]
         for request, _ in router.calls:
             assert parse_qs(request.content.decode()) == {"permit": ["A & B"]}
-    assert hosts.reserve.call_args_list == [call(HOST)] * 6
+    assert hosts.send_slot.call_args_list == [call(HOST)] * 6
     assert hosts.record_response.call_args_list == [call(HOST, succeeded=True)] * 6
 
 
@@ -524,7 +590,7 @@ def test_retry_discards_partial_body(fetch, hosts, raw, staging):
         )
         result = fetch.get(URL, params={"page": "2"})
     assert route.call_count == 2
-    assert hosts.reserve.call_args_list == [call(HOST), call(HOST)]
+    assert hosts.send_slot.call_args_list == [call(HOST), call(HOST)]
     assert result.body.read() == b"complete"
     raw.put.assert_called_once()
     staging.insert.assert_called_once()

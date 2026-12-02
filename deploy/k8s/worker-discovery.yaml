@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: permits-worker-discovery
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: permits-worker-discovery
+  template:
+    metadata:
+      labels:
+        app: permits-worker-discovery
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+    spec:
+      serviceAccountName: worker
+      terminationGracePeriodSeconds: 4200
+      containers:
+        - name: worker
+          image: permits:phase2
+          args: ["worker", "--lane", "discovery"]
+          envFrom:
+            - configMapRef:
+                name: permits-config
+            - secretRef:
+                name: permits-database
+          env:
+            - name: WORKER_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: METRICS_PORT
+              value: "9090"
+          ports:
+            - name: metrics
+              containerPort: 9090
+          readinessProbe:
+            tcpSocket:
+              port: metrics

@@ -7,24 +7,20 @@ from time import monotonic, sleep
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
-import boto3
 import httpx
 import psycopg
 import pyarrow as pa  # type: ignore[import-untyped]
 import typer
 from alembic.script import ScriptDirectory
-from botocore.config import Config
 from botocore.exceptions import ClientError
 from pyiceberg.catalog import load_catalog
 from pyiceberg.io.pyarrow import PyArrowFileIO
 
 from permits.core.config import Settings
 from permits.iceberg.catalog import (
-    LOCAL_ACCESS_KEY_ID,
-    LOCAL_REGION,
-    LOCAL_SECRET_ACCESS_KEY,
     iceberg_catalog_properties,
 )
+from permits.storage.client import create_s3_client
 from permits.storage.raw import DOCTOR_PROBE_KEY as PROBE_KEY
 
 if TYPE_CHECKING:
@@ -62,24 +58,6 @@ def check_postgres(settings: Settings) -> str:
             "migrations differ from package head; check uv run alembic current"
         )
     return "migrations at head (" + ", ".join(sorted(heads)) + ")"
-
-
-def create_s3_client(settings: Settings) -> "S3Client":
-    config = Config(connect_timeout=10, read_timeout=10, retries={"max_attempts": 0})
-    if settings.environment == "local":
-        return boto3.client(
-            "s3",
-            endpoint_url=str(settings.s3_endpoint) if settings.s3_endpoint else None,
-            aws_access_key_id=LOCAL_ACCESS_KEY_ID,
-            aws_secret_access_key=LOCAL_SECRET_ACCESS_KEY,
-            region_name=LOCAL_REGION,
-            config=config,
-        )
-    return boto3.client(
-        "s3",
-        endpoint_url=str(settings.s3_endpoint) if settings.s3_endpoint else None,
-        config=config,
-    )
 
 
 def is_s3_error(error: ClientError, code: str, status: int) -> bool:

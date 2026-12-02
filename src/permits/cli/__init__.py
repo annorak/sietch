@@ -1,7 +1,7 @@
 """Operator commands."""
 
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 
 import typer
 from pydantic import ValidationError
@@ -90,8 +90,8 @@ def reconcile(ctx: typer.Context) -> None:
     """Report missing raw objects and orphans. Exit 1 when objects are missing."""
     from contextlib import closing
 
-    from permits.cli.doctor import create_s3_client
     from permits.iceberg.reconcile import reconcile as compare_objects
+    from permits.storage.client import create_s3_client
 
     settings = ctx.obj
     with closing(create_s3_client(settings)) as client:
@@ -107,6 +107,68 @@ def reconcile(ctx: typer.Context) -> None:
         typer.echo(f"Report: {report.report_uri}")
     if report.missing_objects:
         raise typer.Exit(1)
+
+
+@app.command()
+def worker(
+    ctx: typer.Context,
+    lane: Annotated[
+        Literal["http", "browser", "discovery"] | None, typer.Option()
+    ] = None,
+) -> None:
+    """Process ready tasks in one lane until the worker is drained."""
+    from permits.cli.worker import serve
+
+    serve(ctx.obj, lane or ctx.obj.lane)
+
+
+@app.command()
+def reap(ctx: typer.Context) -> None:
+    """Release expired task leases once."""
+    import psycopg
+
+    from permits.db.queue import Queue
+
+    settings = ctx.obj
+    with psycopg.connect(
+        settings.database_url.get_secret_value(), autocommit=True, connect_timeout=10
+    ) as db:
+        count = Queue(db, max_claim_seconds=settings.max_claim_seconds).reap()
+    typer.echo(f"Reaped {count} expired leases")
+
+
+report_app = typer.Typer()
+app.add_typer(report_app, name="report")
+
+
+@report_app.command()
+def coverage(ctx: typer.Context) -> None:
+    """Report queue progress by lane and coverage counts by cell status."""
+    import json
+
+    import psycopg
+
+    with psycopg.connect(
+        ctx.obj.database_url.get_secret_value(), connect_timeout=10
+    ) as db:
+        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        tasks = db.execute(
+            "SELECT lane, status, count(*) FROM tasks GROUP BY lane, status ORDER BY lane, status"
+        ).fetchall()
+        cells = db.execute(
+            "SELECT status, count(*) FROM cells GROUP BY status ORDER BY status"
+        ).fetchall()
+    typer.echo(
+        json.dumps(
+            {
+                "tasks": [
+                    {"lane": lane, "status": status, "count": count}
+                    for lane, status, count in tasks
+                ],
+                "cells": dict(cells),
+            }
+        )
+    )
 
 
 def main() -> None:

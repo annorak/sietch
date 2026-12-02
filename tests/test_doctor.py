@@ -386,7 +386,7 @@ def test_iceberg_read_mismatch_fails_and_cleans_up(monkeypatch, iceberg_file_io)
 
 def test_aws_s3_uses_credential_chain_and_configured_endpoint(monkeypatch):
     create = MagicMock()
-    monkeypatch.setattr(probes.boto3, "client", create)
+    monkeypatch.setattr(boto3, "client", create)
     create_s3_client(
         SimpleNamespace(environment="staging", s3_endpoint="https://s3.example")
     )
@@ -397,7 +397,7 @@ def test_aws_s3_uses_credential_chain_and_configured_endpoint(monkeypatch):
 
 def test_local_s3_uses_isolated_development_credentials(monkeypatch):
     create = MagicMock()
-    monkeypatch.setattr(probes.boto3, "client", create)
+    monkeypatch.setattr(boto3, "client", create)
     create_s3_client(
         SimpleNamespace(environment="local", s3_endpoint="http://127.0.0.1:9000")
     )

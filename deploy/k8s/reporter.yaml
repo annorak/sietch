@@ -1,0 +1,22 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: permits-reporter
+spec:
+  schedule: "0 * * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: OnFailure
+          containers:
+            - name: reporter
+              image: permits:phase2
+              args: ["report", "coverage"]
+              envFrom:
+                - configMapRef:
+                    name: permits-config
+                - secretRef:
+                    name: permits-database

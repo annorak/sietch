@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     lane: Lane = "http"
     worker_id: str = Field(default="local", min_length=1)
 
+    max_claim_seconds: int = Field(default=3600, gt=0)
+    metrics_port: int = Field(default=9090, ge=0, le=65535)
+
     @model_validator(mode="before")
     @classmethod
     def require_deployment_settings(

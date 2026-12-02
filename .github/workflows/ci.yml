@@ -8,7 +8,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v7
@@ -18,6 +18,16 @@ jobs:
       - run: docker compose up -d --wait postgres minio
       - run: docker compose run --rm create-bucket
       - run: uv run --locked pre-commit run --all-files
+      - name: Phase 2 chaos and politeness exit tests
+        env:
+          PHASE2_EXIT: "1"
+          PHASE2_CHAOS_TASKS: "1000"
+          PHASE2_CHAOS_WORKERS: "10"
+          PHASE2_CHAOS_POSTGRES: postgresql://permits:permits@127.0.0.1:5432
+          PHASE2_POLITE_WORKERS: "3"
+          PHASE2_POLITE_REQUESTS: "3"
+          PYTHONPATH: src:tests
+        run: uv run --locked pytest -q -s tests/chaos tests/politeness
       - run: uv run --locked alembic upgrade head
       - run: uv run --locked permits doctor
       - name: Check the existing probe object

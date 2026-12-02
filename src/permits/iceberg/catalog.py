@@ -25,10 +25,11 @@ from pyiceberg.types import (
 
 from permits.core.config import Settings
 from permits.core.models import FetchRecord, Issuer
-
-LOCAL_ACCESS_KEY_ID = "permits-local"
-LOCAL_SECRET_ACCESS_KEY = "permits-local-secret"
-LOCAL_REGION = "us-east-1"
+from permits.storage.client import (
+    LOCAL_ACCESS_KEY_ID,
+    LOCAL_REGION,
+    LOCAL_SECRET_ACCESS_KEY,
+)
 
 ICEBERG_SCHEMA = Schema(
     NestedField(1, "fetch_id", StringType(), required=True),

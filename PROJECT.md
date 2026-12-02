@@ -485,6 +485,7 @@ CREATE TABLE hosts (
   host                 text PRIMARY KEY,
   min_interval_ms      integer NOT NULL DEFAULT 1000,  -- default: 1 request per second
   next_slot_at         timestamptz NOT NULL DEFAULT now(),
+  request_in_flight    boolean NOT NULL DEFAULT false, -- survives a sender crash
   paused_until         timestamptz,
   consecutive_failures integer NOT NULL DEFAULT 0,
   notes                text
@@ -877,14 +878,9 @@ Each claim gets a new deadline. `max_claim_seconds` must be positive and finite.
 
 If claims get slow because many ready tasks belong to busy hosts, claim in two steps: first pick a host whose slot is free, then pick a task for that host.
 
-**Reserving a request slot.** Each request atomically books the next free slot for its host. With a 1,000 ms interval, ten workers asking at once get send times one second apart.
+**Spacing actual sends.** Workers take a Postgres session advisory lock for the request host before sending. Under the lock, a worker honors the host's next slot and pause, and sets a durable in-flight flag. After it receives response headers, it advances the next slot by the minimum interval, clears the flag, and releases the lock. Body downloads can overlap. Redirects and transport retries acquire a slot for each new request.
 
-```sql
-UPDATE hosts
-SET next_slot_at = greatest(next_slot_at, paused_until, now()) + make_interval(secs => min_interval_ms / 1000.0)
-WHERE host = %(host)s
-RETURNING next_slot_at - make_interval(secs => min_interval_ms / 1000.0) AS send_at;
-```
+If the sender dies, Postgres releases its session lock. The next owner sees the in-flight flag and waits a fresh minimum interval. A busy host returns a retry time to the worker, which postpones the task and refunds its attempt. Drain workers that use the earlier timestamp-only reservation protocol before enabling migration `0004_host_send_gate` workers. Drain the new workers before rolling back the migration.
 
 **Heartbeat.** Long tasks (big downloads) extend their lease every 5 minutes. If this updates zero rows, the lease was lost: stop and don't finish the task.
 

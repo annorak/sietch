@@ -1,6 +1,6 @@
 """Classified fetch failures handled by the worker."""
 
-from datetime import datetime
+from permits.db.hosts import HostBusyError as HostBusyError  # noqa: PLC0414
 
 
 class TemporaryError(Exception):
@@ -28,14 +28,3 @@ class GoneError(Exception):
 
 class ShapeError(Exception):
     """The response violates the expected format or schema."""
-
-
-class HostBusyError(Exception):
-    """Return a task to the queue without consuming an attempt."""
-
-    def __init__(self, send_at: datetime) -> None:
-        """Carry the next eligible send time for postponement."""
-        super().__init__(f"Host slot available at {send_at.isoformat()}")
-        self.send_at = send_at
-
-    send_at: datetime

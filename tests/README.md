@@ -1,0 +1,61 @@
+# Phase 2 exit tests
+
+Run these commands from the repository root with Python 3.12, uv, and Docker Compose. All HTTP traffic in these tests stays on the local machine. The database fixtures create and drop uniquely named test databases. The chaos fixture retains its MinIO bucket and prints its name. Identical synthetic payloads share a content-addressed object.
+
+## CI-sized run
+
+```sh
+uv sync --locked
+docker compose up -d --wait postgres minio
+docker compose run --rm create-bucket
+PHASE2_EXIT=1 PHASE2_CHAOS_TASKS=1000 PHASE2_CHAOS_WORKERS=10 \
+  PHASE2_CHAOS_POSTGRES=postgresql://permits:permits@127.0.0.1:5432 \
+  PHASE2_POLITE_WORKERS=3 PHASE2_POLITE_REQUESTS=3 PYTHONPATH=src:tests \
+  uv run --locked pytest -q -s tests/chaos tests/politeness
+```
+
+The CI workflow runs these gates after the ordinary suite. To run the ordinary checks locally, use `uv run ruff check .`, `uv run ruff format --check .`, `uv run mypy`, and `uv run pytest -q`.
+
+## Full-size local run
+
+Start the services above, then start the separate Postgres instance for chaos on port 55432. It allows 160 connections so the 100 workers, controller, and committer can connect concurrently.
+
+```sh
+docker compose -p sietch-chaos -f tests/chaos/compose.yml up -d --wait
+PHASE2_EXIT=1 PHASE2_CHAOS_TASKS=1000000 PHASE2_CHAOS_WORKERS=100 \
+  PHASE2_CHAOS_TIMEOUT=14400 PYTHONPATH=src:tests \
+  uv run --locked pytest -s tests/chaos
+PHASE2_EXIT=1 PYTHONPATH=src:tests uv run --locked pytest -s tests/politeness
+docker compose -p sietch-chaos -f tests/chaos/compose.yml stop
+```
+
+The chaos test seeds one million tasks. A repeatable random sample of ten workers receives SIGKILL after claiming work, uploading bytes, or staging a fetch. Set `PHASE2_CHAOS_SEED` to change the sample. Survivors reclaim work after actual lease expiry and reaping. The test checks every task, derives the expected fetch IDs independently, scans Iceberg, then reads and hashes each distinct referenced S3 object. Separate tests kill the committer after its durable claim, append, and staging deletion.
+
+The politeness test records arrival times at the mock portal. It checks adjacent arrivals to the same host across worker processes, including delayed sends, redirects, and transport retries. `PHASE2_POLITE_WORKERS` and `PHASE2_POLITE_REQUESTS` select the number of processes and requests per process.
+
+## Run the mock portal
+
+```sh
+uv run uvicorn --app-dir tests mockportal.app:app --host 127.0.0.1 --port 8000
+```
+
+The portal serves synthetic records dated January 1–10, 2020. `/search` accepts inclusive `from`, `to`, and `page` parameters. Its total includes every match. Its pages and CSV `/export` stop at the result cap. `/requests` returns per-host arrival times. Set the `fault` query parameter to `rate_limit`, `flaky`, `login`, `fake_success`, or `slow` to exercise the corresponding response.
+
+Register a source with platform `mock`, host `127.0.0.1`, a date range, and config `{"base_url":"http://127.0.0.1:8000","max_results":10}`. The connector's `probe` discovers the result cap. Its `plan` makes the initial window and respects `BACKFILL_AS_OF`. The CLI integration test seeds a local source and drives an actual worker process, its metrics endpoint, SIGTERM, reaping, and reporting.
+
+## Worker and scheduled jobs
+
+Run `uv run alembic upgrade head` before starting the workers. Each worker listens on `METRICS_PORT` (default 9090) and processes one lane. Use a different port for each local process, or set the port to zero to allocate one and read it from the JSON startup log.
+
+```sh
+uv run permits worker --lane http
+uv run permits worker --lane browser
+uv run permits worker --lane discovery
+uv run permits reap
+uv run permits commit
+uv run permits report coverage
+```
+
+The worker heartbeats every five minutes. SIGTERM stops new claims and drains the active task. An expired claim returns to the queue when the reaper runs. `MAX_CLAIM_SECONDS` defaults to 3600. Allow enough Kubernetes termination grace for the claim, its next heartbeat, and cleanup.
+
+Build with `docker build -t permits:phase2 .`. Render the six workload manifests with `kubectl kustomize deploy/k8s`. Set the image to the published build in a Kustomize overlay. In the target namespace, provide a `permits-config` ConfigMap with the deployment settings in `.env.example` and a `permits-database` Secret with `DATABASE_URL`. Terraform provisions the worker and committer service accounts. Each pod needs two database connections per worker. The reaper and reporter use only the database.

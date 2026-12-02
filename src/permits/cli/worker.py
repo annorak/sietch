@@ -1,0 +1,80 @@
+"""Process lifecycle and service connections for a single worker lane."""
+
+import signal
+from contextlib import AbstractContextManager, ExitStack
+from functools import partial
+from threading import Event
+from types import FrameType
+from uuid import uuid4
+
+import psycopg
+import structlog
+from prometheus_client import start_http_server
+
+from permits.connectors.registry import build_registry
+from permits.core.config import Settings
+from permits.core.models import Lane, Task
+from permits.db.hosts import Hosts
+from permits.db.queue import Queue
+from permits.fetch.fetcher import Fetcher, open_fetcher
+from permits.storage.client import create_s3_client
+from permits.storage.raw import RawStore
+from permits.storage.staging import Staging
+from permits.worker.runtime import run_worker
+
+
+def serve(settings: Settings, lane: Lane) -> None:
+    stopping = Event()
+
+    def drain(signum: int, frame: FrameType | None) -> None:
+        stopping.set()
+
+    structlog.configure(
+        processors=[
+            structlog.processors.TimeStamper(fmt="iso", utc=True),
+            structlog.processors.add_log_level,
+            structlog.processors.format_exc_info,
+            structlog.processors.JSONRenderer(),
+        ]
+    )
+    log = structlog.get_logger()
+    worker_id = f"{settings.worker_id}/{uuid4()}"
+    connect = partial(
+        psycopg.connect,
+        settings.database_url.get_secret_value(),
+        connect_timeout=10,
+        autocommit=True,
+    )
+    with ExitStack() as resources:
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            previous = signal.signal(sig, drain)
+            resources.callback(signal.signal, sig, previous)
+        queue = Queue(
+            resources.enter_context(connect()),
+            max_claim_seconds=settings.max_claim_seconds,
+        )
+        fetch_db = resources.enter_context(connect())
+        hosts, staging = Hosts(fetch_db), Staging(fetch_db)
+        client = create_s3_client(settings)
+        resources.callback(client.close)
+        raw = RawStore(client, settings.s3_bucket)
+        server, thread = start_http_server(settings.metrics_port)
+        resources.callback(thread.join)
+        resources.callback(server.server_close)
+        resources.callback(server.shutdown)
+
+        def fetcher_for(
+            task: Task, version: str, lease_lost: Event
+        ) -> AbstractContextManager[Fetcher]:
+            return open_fetcher(
+                task, version, hosts, raw, staging, lease_lost=lease_lost
+            )
+
+        log.info(
+            "worker_started",
+            lane=lane,
+            worker_id=worker_id,
+            metrics_port=server.server_port,
+        )
+        run_worker(lane, worker_id, queue, build_registry(), fetcher_for, stopping)
+        log.info("worker_drained", lane=lane, worker_id=worker_id)

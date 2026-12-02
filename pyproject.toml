@@ -10,12 +10,14 @@ dependencies = [
     "alembic>=1.16,<2",
     "boto3>=1.35.2",
     "httpx",
+    "prometheus-client",
     "psycopg[binary]>=3",
     "pydantic-settings>=2",
     "pyarrow>=23",
     "pyiceberg[glue,pyiceberg-core]>=0.12",
     "pyyaml>=6",
     "sqlalchemy>=2.0.18,<3",
+    "structlog",
     "typer",
     "ijson>=3.6.0",
 ]
@@ -26,12 +28,14 @@ permits = "permits.cli:main"
 [dependency-groups]
 dev = [
     "boto3-stubs[s3]",
+    "fastapi",
     "mypy",
     "pre-commit",
     "pytest",
     "respx>=0.23.1",
     "ruff",
     "types-PyYAML",
+    "uvicorn",
 ]
 
 [tool.ruff]
@@ -45,3 +49,4 @@ strict = true
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+markers = ["chaos: multiprocess worker and committer recovery"]
