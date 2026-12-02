@@ -54,7 +54,10 @@ def serve(settings: Settings, lane: Lane) -> None:
             max_claim_seconds=settings.max_claim_seconds,
         )
         fetch_db = resources.enter_context(connect())
-        hosts, staging = Hosts(fetch_db), Staging(fetch_db)
+        hosts = resources.enter_context(
+            Hosts(fetch_db).sending(on_failure=stopping.set)
+        )
+        staging = Staging(fetch_db)
         client = create_s3_client(settings)
         resources.callback(client.close)
         raw = RawStore(client, settings.s3_bucket)

@@ -8,6 +8,7 @@ import subprocess
 import sys
 import time
 import traceback
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from queue import Empty
@@ -75,6 +76,7 @@ def portal(tmp_path):
             process.wait(timeout=10)
 
 
+@contextmanager
 def _fetcher(connection):
     task = Mock(
         spec=Task,
@@ -84,13 +86,17 @@ def _fetcher(connection):
         kind="search",
         params={},
     )
-    return open_fetcher(
-        task,
-        "politeness-test",
-        Hosts(connection),
-        RawStore(Mock(), "politeness-test"),
-        Mock(spec=Staging),
-    )
+    with (
+        Hosts(connection).sending() as hosts,
+        open_fetcher(
+            task,
+            "politeness-test",
+            hosts,
+            RawStore(Mock(), "politeness-test"),
+            Mock(spec=Staging),
+        ) as fetcher,
+    ):
+        yield fetcher
 
 
 def _fetch_worker(database_url, url, worker_id, count, ready, start, delayed, release):
@@ -266,6 +272,45 @@ def test_fast_worker_clock_cannot_shorten_host_interval(
     )
 
 
+def test_forward_database_clock_step_cannot_shorten_host_interval(
+    db, database_url, portal
+):
+    interval_ms = 1000
+    clock_step_seconds = 2
+    db.execute(
+        "INSERT INTO hosts (host, min_interval_ms) VALUES ('127.0.0.1', %s)",
+        (interval_ms,),
+    )
+    db.commit()
+    with (
+        psycopg.connect(database_url, autocommit=True) as first_db,
+        psycopg.connect(database_url, autocommit=True) as second_db,
+        _fetcher(first_db) as first,
+        _fetcher(second_db) as second,
+    ):
+        first.get(portal + "/search", params={"worker_id": "first"})
+        db.execute(
+            "UPDATE hosts SET next_slot_at = next_slot_at - make_interval(secs => %s) "
+            "WHERE host = '127.0.0.1'",
+            (clock_step_seconds,),
+        )
+        db.commit()
+        second.get(portal + "/search", params={"worker_id": "second"})
+
+    with httpx.Client(trust_env=False) as client:
+        records = client.get(portal + "/requests").json()["requests"]
+    assert [row["worker_id"] for row in records] == ["first", "second"]
+    gap_ms = (records[1]["monotonic_ns"] - records[0]["monotonic_ns"]) / 1_000_000
+    print(
+        f"database deadline moved back {clock_step_seconds}s: "
+        f"arrival gap {gap_ms:.3f}ms"
+    )
+    assert gap_ms >= 0.95 * interval_ms, (
+        f"arrival gap {gap_ms:.3f}ms < {0.95 * interval_ms}ms; "
+        f"database deadline moved back {clock_step_seconds}s"
+    )
+
+
 def test_worker_death_releases_gate_and_charges_a_fresh_interval(
     db, database_url, portal
 ):
@@ -305,14 +350,18 @@ def test_worker_death_releases_gate_and_charges_a_fresh_interval(
         with _fetcher(db) as fetcher:
             started_ns = time.monotonic_ns()
             fetcher.get(portal + "/search?worker_id=recovery")
+            with db.transaction():
+                db.execute(
+                    "SELECT pg_advisory_xact_lock(hashtextextended('127.0.0.1', 0))"
+                )
+                assert db.execute(
+                    "SELECT request_in_flight FROM hosts WHERE host = '127.0.0.1'"
+                ).fetchone() == (False,)
         with httpx.Client(trust_env=False) as client:
             records = client.get(portal + "/requests").json()["requests"]
         assert len(records) == 1 and records[0]["worker_id"] == "recovery"
         elapsed_ms = (records[0]["monotonic_ns"] - started_ns) / 1_000_000
         assert elapsed_ms >= 0.95 * _INTERVAL_MS
-        assert db.execute(
-            "SELECT request_in_flight FROM hosts WHERE host = '127.0.0.1'"
-        ).fetchone() == (False,)
     finally:
         if process.is_alive():
             process.kill()

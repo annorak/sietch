@@ -1,12 +1,15 @@
 """Global per-host request budgets in Postgres."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
+from time import monotonic
 from typing import cast
 
 from psycopg import Connection, errors
 from psycopg.pq import TransactionStatus
+
+from permits.db.send_gates import SendGates
 
 _LOCK_WAIT_SECONDS = 60
 
@@ -16,6 +19,21 @@ _RESERVE_SLOT = """
                        + make_interval(secs => min_interval_ms / 1000.0)
     WHERE host = %s
     RETURNING next_slot_at - make_interval(secs => min_interval_ms / 1000.0) AS send_at
+"""
+
+_BEGIN_SEND = """
+    WITH prior AS (
+        SELECT host, request_in_flight FROM hosts WHERE host = %s FOR UPDATE
+    )
+    UPDATE hosts h SET next_slot_at = greatest(
+        next_slot_at, paused_until, clock_timestamp() + CASE
+            WHEN prior.request_in_flight
+            THEN make_interval(secs => min_interval_ms / 1000.0)
+            ELSE interval '0 seconds' END
+    ), request_in_flight = true
+    FROM prior WHERE h.host = prior.host
+    RETURNING next_slot_at, next_slot_at - clock_timestamp(),
+              min_interval_ms, prior.request_in_flight
 """
 
 
@@ -33,8 +51,29 @@ class HostBusyError(Exception):
 class Hosts:
     """Share send slots, pauses and consecutive failure counts across workers."""
 
-    def __init__(self, connection: Connection) -> None:
+    def __init__(self, connection: Connection, gates: SendGates | None = None) -> None:
         self._connection = connection
+        self._gates = gates
+
+    def _new_gates(self, on_failure: Callable[[], None] | None = None) -> SendGates:
+        info = self._connection.info
+        return SendGates(
+            Connection.connect(
+                info.dsn,
+                password=info.password,
+                autocommit=True,
+                options=f"{info.options} -c statement_timeout=10000",
+            ),
+            on_failure=on_failure,
+        )
+
+    @contextmanager
+    def sending(
+        self, *, on_failure: Callable[[], None] | None = None
+    ) -> Iterator["Hosts"]:
+        """Share one dedicated advisory-lock session for this worker's lifetime."""
+        with self._new_gates(on_failure) as gates:
+            yield Hosts(self._connection, gates)
 
     def reserve(self, host: str) -> datetime:
         """Atomically reserve a slot for the actual request host."""
@@ -50,61 +89,9 @@ class Hosts:
 
     @contextmanager
     def send_slot(self, host: str) -> Iterator[float]:
-        """Hold the send lock through headers and yield seconds to wait on the DB budget."""
+        """Yield seconds until send. Retain the gate through headers and cooldown."""
         if self._connection.info.transaction_status != TransactionStatus.IDLE:
             raise RuntimeError("Host sends require a connection outside a transaction")
-        self._acquire_send_lock(host)
-        try:
-            with self._connection.transaction():
-                send_at, remaining = next(
-                    self._connection.execute(
-                        """
-                        UPDATE hosts
-                        SET next_slot_at = greatest(
-                                next_slot_at, paused_until,
-                                clock_timestamp() + CASE WHEN request_in_flight
-                                    THEN make_interval(secs => min_interval_ms / 1000.0)
-                                    ELSE interval '0 seconds' END
-                            ),
-                            request_in_flight = true
-                        WHERE host = %s
-                        RETURNING next_slot_at, next_slot_at - clock_timestamp()
-                        """,
-                        (host,),
-                    )
-                )
-            wait_seconds = remaining.total_seconds()
-            if wait_seconds > _LOCK_WAIT_SECONDS:
-                with self._connection.transaction():
-                    self._connection.execute(
-                        "UPDATE hosts SET request_in_flight = false WHERE host = %s",
-                        (host,),
-                    )
-                raise HostBusyError(send_at)
-            try:
-                yield max(0.0, wait_seconds)
-            finally:
-                with self._connection.transaction():
-                    self._connection.execute(
-                        """
-                        UPDATE hosts
-                        SET next_slot_at = greatest(
-                                next_slot_at, paused_until,
-                                clock_timestamp()
-                                + make_interval(secs => min_interval_ms / 1000.0)
-                            ),
-                            request_in_flight = false
-                        WHERE host = %s
-                        """,
-                        (host,),
-                    )
-        finally:
-            with self._connection.transaction():
-                self._connection.execute(
-                    "SELECT pg_advisory_unlock(hashtextextended(%s, 0))", (host,)
-                )
-
-    def _acquire_send_lock(self, host: str) -> None:
         with self._connection.transaction():
             row = self._connection.execute(
                 "SELECT greatest(next_slot_at, paused_until), clock_timestamp() "
@@ -118,26 +105,97 @@ class Hosts:
                 )
         if row is not None and row[0] - row[1] > timedelta(seconds=_LOCK_WAIT_SECONDS):
             raise HostBusyError(row[0])
+        if self._gates is not None:
+            with self._locked_slot(host, self._gates) as delay:
+                yield delay
+            return
+        gates = self._new_gates().__enter__()
         try:
-            with self._connection.transaction():
-                self._connection.execute(
-                    "SELECT set_config('lock_timeout', %s, true)",
-                    (f"{max(1, _LOCK_WAIT_SECONDS * 1000)}ms",),
-                )
-                self._connection.execute(
-                    "SELECT pg_advisory_lock(hashtextextended(%s, 0))", (host,)
-                )
-        except errors.LockNotAvailable as exc:
-            with self._connection.transaction():
-                (send_at,) = next(
-                    self._connection.execute(
-                        "SELECT greatest(next_slot_at, paused_until, "
-                        "clock_timestamp() + interval '1 second') "
-                        "FROM hosts WHERE host = %s",
-                        (host,),
+            with self._locked_slot(host, gates) as delay:
+                yield delay
+        finally:
+            gates.retire()
+
+    @contextmanager
+    def _locked_slot(self, host: str, gates: SendGates) -> Iterator[float]:
+        deadline = monotonic() + _LOCK_WAIT_SECONDS
+        while True:
+            self._acquire_send_lock(host, gates, deadline)
+            cooling = False
+            try:
+                with self._connection.transaction():
+                    send_at, remaining, interval_ms, abandoned = next(
+                        self._connection.execute(_BEGIN_SEND, (host,))
                     )
+                if abandoned:
+                    # The prior session disappeared before its monotonic timer elapsed.
+                    gates.cool(host, interval_ms / 1000)
+                    cooling = True
+                if remaining.total_seconds() > max(0.0, deadline - monotonic()):
+                    if not abandoned:
+                        self._clear_unsent(host)
+                    raise HostBusyError(send_at)
+                if abandoned:
+                    continue
+                try:
+                    yield max(0.0, remaining.total_seconds())
+                finally:
+                    interval_ms = self._record_send(host)
+                    gates.cool(host, interval_ms / 1000)
+                    cooling = True
+                return
+            finally:
+                if not cooling:
+                    gates.release(host)
+
+    def _clear_unsent(self, host: str) -> None:
+        with self._connection.transaction():
+            self._connection.execute(
+                "UPDATE hosts SET request_in_flight = false WHERE host = %s", (host,)
+            )
+
+    def _record_send(self, host: str) -> int:
+        with self._connection.transaction():
+            (interval_ms,) = next(
+                self._connection.execute(
+                    """
+                    UPDATE hosts SET next_slot_at = greatest(
+                        next_slot_at, paused_until, clock_timestamp()
+                          + make_interval(secs => min_interval_ms / 1000.0)
+                    ) WHERE host = %s RETURNING min_interval_ms
+                    """,
+                    (host,),
                 )
-            raise HostBusyError(send_at) from exc
+            )
+        return cast(int, interval_ms)
+
+    def _acquire_send_lock(self, host: str, gates: SendGates, deadline: float) -> None:
+        while not gates.try_acquire(host):
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                break
+            try:
+                with self._connection.transaction():
+                    self._connection.execute(
+                        "SELECT set_config('lock_timeout', %s, true)",
+                        (f"{max(1, int(remaining * 1000))}ms",),
+                    )
+                    self._connection.execute(
+                        "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (host,)
+                    )
+            except errors.LockNotAvailable:
+                break
+        else:
+            return
+        with self._connection.transaction():
+            (send_at,) = next(
+                self._connection.execute(
+                    "SELECT greatest(next_slot_at, paused_until, clock_timestamp() + interval '1 second') "
+                    "FROM hosts WHERE host = %s",
+                    (host,),
+                )
+            )
+        raise HostBusyError(send_at)
 
     def record_response(self, host: str, *, succeeded: bool) -> None:
         """Reset or increment the failure count and apply the section 9.6 pause."""

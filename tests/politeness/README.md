@@ -31,16 +31,28 @@ sender's wall clock moves two seconds ahead. The test also runs with no offset,
 aligns its baseline clock with Postgres, and checks actual portal arrivals. It
 uses sequential requests so sender ordering does not depend on process scheduling.
 
-The Fetcher holds a Postgres session advisory lock until response headers arrive.
-It commits `request_in_flight` before sending and clears the marker when it
-records the next allowed time. A replacement sender that finds an abandoned
-marker waits one fresh host interval. Normal response bodies can stream after
-the lock is released. Lock contention is bounded by 60 seconds and raises
-`HostBusyError` without consuming a task attempt. Future budgets retain their
-exact postponement time and repeated deferrals do not reserve more slots.
+The database-clock-step regression moves only the fixture host's `next_slot_at`
+back two seconds between two real Fetcher requests. This simulates a forward
+database-clock step for the budget comparison, without taking an advisory lock
+during the update. The portal arrivals must still be at least 950 ms apart.
 
-Apply migration `0004_host_send_gate` before starting new workers. Drain old
-workers before enabling the new sender. Old workers ignore the advisory lock,
-so mixed old and new senders cannot enforce this invariant. For rollback, stop
-new workers before starting old workers. Keep the additive column during the
-rollback and drop it only after no new worker remains.
+Each worker keeps one `Hosts(...).sending()` scope open across its Fetchers.
+That scope owns a dedicated Postgres connection and a background cooldown thread.
+The Fetcher commits `request_in_flight` before sending. After response headers
+arrive, it records the next allowed time and keeps the advisory lock for a full
+host interval measured by a monotonic timer. Only then does the background thread
+clear the marker and release the lock. Response bodies and requests to other
+hosts can proceed during the cooldown.
+
+Shutdown closes the dedicated connection without waiting for unfinished
+cooldowns, leaving their markers set. A replacement sender waits a fresh full
+interval before clearing an abandoned marker. Intervals longer than 60 seconds
+run in the background while the task is postponed. Repeated deferrals keep the
+same postponement time. Lock contention is bounded by 60 seconds and raises
+`HostBusyError` without consuming a task attempt.
+
+Apply migration `0004_host_send_gate` before starting these workers. Drain all
+workers using earlier send protocols, including those that release the lock at
+response headers, before deploying the monotonic cooldown implementation. For
+rollback, drain these workers before starting an older version. Keep the additive
+column during rollback and drop it only after no worker requiring it remains.

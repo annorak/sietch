@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from itertools import pairwise
 from math import ceil
-from threading import Barrier
+from threading import Barrier, Event
 from time import perf_counter_ns
 
 import psycopg
@@ -13,6 +13,7 @@ from psycopg.types.json import Jsonb
 from permits.core.models import Candidate, Outcome, Result, TaskSpec
 from permits.db.hosts import Hosts
 from permits.db.queue import Queue
+from permits.db.send_gates import SendGates
 from permits.fetch.errors import HostBusyError
 
 pytest_plugins = ("test_migrations",)
@@ -205,13 +206,14 @@ def test_declined_send_slots_do_not_build_a_future_backlog(db):
     db.commit()
     db.autocommit = True
 
-    for _ in range(20):
-        with (
-            pytest.raises(HostBusyError) as failure,
-            Hosts(db).send_slot("busy.test"),
-        ):
-            pytest.fail("A host budget beyond sixty seconds was accepted")
-        assert failure.value.send_at == scheduled
+    with Hosts(db).sending() as hosts:
+        for _ in range(20):
+            with (
+                pytest.raises(HostBusyError) as failure,
+                hosts.send_slot("busy.test"),
+            ):
+                pytest.fail("A host budget beyond sixty seconds was accepted")
+            assert failure.value.send_at == scheduled
     assert db.execute(
         "SELECT next_slot_at, request_in_flight FROM hosts WHERE host = 'busy.test'"
     ).fetchone() == (scheduled, False)
@@ -222,20 +224,82 @@ def test_send_gate_contention_is_bounded_and_does_not_clear_owner_marker(
 ):
     db.commit()
     db.autocommit = True
-    with Hosts(db).send_slot("shared.test"):
-        monkeypatch.setattr("permits.db.hosts._LOCK_WAIT_SECONDS", 0)
-        with (
-            psycopg.connect(database_url, autocommit=True) as peer,
-            pytest.raises(HostBusyError),
-            Hosts(peer).send_slot("shared.test"),
-        ):
-            pytest.fail("A second sender acquired an occupied host gate")
+    with (
+        psycopg.connect(database_url, autocommit=True) as peer,
+        Hosts(db).sending() as hosts,
+        Hosts(peer).sending() as contender,
+    ):
+        with hosts.send_slot("shared.test"):
+            monkeypatch.setattr("permits.db.hosts._LOCK_WAIT_SECONDS", 0)
+            with pytest.raises(HostBusyError), contender.send_slot("shared.test"):
+                pytest.fail("A second sender acquired an occupied host gate")
+            assert db.execute(
+                "SELECT request_in_flight FROM hosts WHERE host = 'shared.test'"
+            ).fetchone() == (True,)
+        with db.transaction():
+            db.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended('shared.test', 0))"
+            )
+            assert db.execute(
+                "SELECT request_in_flight FROM hosts WHERE host = 'shared.test'"
+            ).fetchone() == (False,)
+
+
+def test_cooling_host_does_not_block_other_hosts(db):
+    db.execute(
+        "INSERT INTO hosts (host, min_interval_ms) "
+        "VALUES ('slow.test', 120000), ('other.test', 0)"
+    )
+    db.commit()
+    db.autocommit = True
+    with Hosts(db).sending() as hosts:
+        with hosts.send_slot("slow.test") as delay:
+            assert delay == 0
+        with db.transaction():
+            assert db.execute(
+                "SELECT pg_try_advisory_xact_lock(hashtextextended('slow.test', 0))"
+            ).fetchone() == (False,)
+        with hosts.send_slot("other.test") as delay:
+            assert delay == 0
         assert db.execute(
-            "SELECT request_in_flight FROM hosts WHERE host = 'shared.test'"
+            "SELECT request_in_flight FROM hosts WHERE host = 'slow.test'"
         ).fetchone() == (True,)
-    assert db.execute(
-        "SELECT request_in_flight FROM hosts WHERE host = 'shared.test'"
-    ).fetchone() == (False,)
+    with db.transaction():
+        assert db.execute(
+            "SELECT pg_try_advisory_xact_lock(hashtextextended('slow.test', 0))"
+        ).fetchone() == (True,)
+        assert db.execute(
+            "SELECT request_in_flight FROM hosts WHERE host = 'slow.test'"
+        ).fetchone() == (True,)
+
+
+def test_cooldown_failure_stops_worker_and_preserves_cause(db, monkeypatch):
+    db.execute("INSERT INTO hosts (host, min_interval_ms) VALUES ('missing.test', 0)")
+    db.commit()
+    db.autocommit = True
+    stopping = Event()
+    cool = SendGates.cool
+
+    def remove_host_before_cool(gates, host, seconds):
+        db.execute("DELETE FROM hosts WHERE host = %s", (host,))
+        cool(gates, host, seconds)
+
+    monkeypatch.setattr(SendGates, "cool", remove_host_before_cool)
+    has_stopped = False
+    with (
+        pytest.raises(RuntimeError, match="Send gate connection failed") as failure,
+        Hosts(db).sending(on_failure=stopping.set) as hosts,
+    ):
+        with hosts.send_slot("missing.test"):
+            pass
+        has_stopped = stopping.wait(5)
+    assert has_stopped, "Cooldown failure did not stop the worker"
+    assert isinstance(failure.value.__cause__, RuntimeError)
+    assert str(failure.value.__cause__) == "Host budget is missing: missing.test"
+    with db.transaction():
+        assert db.execute(
+            "SELECT pg_try_advisory_xact_lock(hashtextextended('missing.test', 0))"
+        ).fetchone() == (True,)
 
 
 def test_abandoned_long_interval_is_charged_once_before_postponing(db):
@@ -245,17 +309,29 @@ def test_abandoned_long_interval_is_charged_once_before_postponing(db):
     )
     db.commit()
     db.autocommit = True
-    with pytest.raises(HostBusyError) as busy, Hosts(db).send_slot("slow.test"):
-        pytest.fail("An abandoned send requires a fresh host interval")
+    with Hosts(db).sending() as hosts:
+        with (
+            pytest.raises(HostBusyError) as busy,
+            hosts.send_slot("slow.test"),
+        ):
+            pytest.fail("An abandoned send requires a fresh host interval")
+        for _ in range(3):
+            with pytest.raises(HostBusyError) as repeated, hosts.send_slot("slow.test"):
+                pytest.fail("A cooling host must remain postponed")
+            assert repeated.value.send_at == busy.value.send_at
+        assert db.execute(
+            "SELECT next_slot_at, request_in_flight FROM hosts WHERE host = 'slow.test'"
+        ).fetchone() == (busy.value.send_at, True)
     assert db.execute(
         "SELECT next_slot_at, request_in_flight FROM hosts WHERE host = 'slow.test'"
-    ).fetchone() == (busy.value.send_at, False)
+    ).fetchone() == (busy.value.send_at, True)
 
 
 def test_send_gate_rejects_an_uncommitted_outer_transaction(db):
     with (
+        Hosts(db).sending() as hosts,
         pytest.raises(RuntimeError, match="outside a transaction"),
-        Hosts(db).send_slot("shared.test"),
+        hosts.send_slot("shared.test"),
     ):
         pytest.fail("A send marker could roll back with the caller's transaction")
 

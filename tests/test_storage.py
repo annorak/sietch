@@ -103,9 +103,10 @@ def test_duplicate_downloads_share_one_object_and_stage_both_fetches(
         )
         for content_type in ("text/csv", "text/plain")
     ]
-    with open_fetcher(
-        task, "v1", Hosts(db), RawStore(client, bucket), Staging(db)
-    ) as fetch:
+    with (
+        Hosts(db).sending() as hosts,
+        open_fetcher(task, "v1", hosts, RawStore(client, bucket), Staging(db)) as fetch,
+    ):
         first = fetch.get(URL, params={"page": "1"})
         second = fetch.get(URL, params={"page": "1"})
         assert first.fetch_id != second.fetch_id
@@ -165,7 +166,8 @@ def test_crash_after_upload_leaves_an_orphan(minio, db, task, respx_mock, monkey
 
     monkeypatch.setattr(staging, "insert", crash_before_insert)
     with (
-        open_fetcher(task, "v1", Hosts(db), RawStore(client, bucket), staging) as fetch,
+        Hosts(db).sending() as hosts,
+        open_fetcher(task, "v1", hosts, RawStore(client, bucket), staging) as fetch,
         pytest.raises(SystemExit, match="worker interrupted"),
     ):
         fetch.get(URL)
@@ -180,7 +182,8 @@ def test_failed_upload_creates_no_staging_row(minio, db, task, respx_mock):
     respx_mock.get(URL).respond(200, content=b"unstored permit")
     raw = RawStore(client, f"absent-{uuid4().hex}")
     with (
-        open_fetcher(task, "v1", Hosts(db), raw, Staging(db)) as fetch,
+        Hosts(db).sending() as hosts,
+        open_fetcher(task, "v1", hosts, raw, Staging(db)) as fetch,
         pytest.raises(ClientError, match="NoSuchBucket"),
     ):
         fetch.get(URL)
