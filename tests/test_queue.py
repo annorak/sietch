@@ -4,7 +4,7 @@ from datetime import timedelta
 from itertools import pairwise
 from math import ceil
 from threading import Barrier, Event
-from time import perf_counter_ns
+from time import monotonic, perf_counter_ns
 
 import psycopg
 import pytest
@@ -243,6 +243,52 @@ def test_send_gate_contention_is_bounded_and_does_not_clear_owner_marker(
             assert db.execute(
                 "SELECT request_in_flight FROM hosts WHERE host = 'shared.test'"
             ).fetchone() == (False,)
+
+
+def test_queued_senders_acquire_host_gate_before_timeout(db, database_url):
+    workers = 8
+    db.execute(
+        "INSERT INTO hosts (host, min_interval_ms) VALUES ('contended.test', 10)"
+    )
+    db.commit()
+    db.autocommit = True
+    deadline = monotonic() + 90
+    start = Barrier(workers + 1)
+    finished = Barrier(workers)
+
+    def send():
+        with (
+            psycopg.connect(database_url, autocommit=True, connect_timeout=10) as peer,
+            Hosts(peer).sending() as hosts,
+        ):
+            start.wait(timeout=deadline - monotonic())
+            try:
+                with hosts.send_slot("contended.test") as delay:
+                    Event().wait(delay)
+                return "sent"
+            except HostBusyError:
+                return "host_busy"
+            finally:
+                finished.wait(timeout=deadline - monotonic())
+
+    with Hosts(db).sending() as owner, ThreadPoolExecutor(max_workers=workers) as pool:
+        with owner.send_slot("contended.test"):
+            futures = [pool.submit(send) for _ in range(workers)]
+            start.wait(timeout=deadline - monotonic())
+            while True:
+                waiting, gate_waiters = db.execute(
+                    "SELECT count(*), count(*) FILTER (WHERE objsubid = 1) "
+                    "FROM pg_locks "
+                    "WHERE locktype = 'advisory' AND NOT granted AND database = "
+                    "(SELECT oid FROM pg_database WHERE datname = current_database())"
+                ).fetchone()
+                if waiting == workers:
+                    assert gate_waiters <= 1, f"{gate_waiters} send-gate waiters"
+                    break
+                assert monotonic() < deadline, f"Only {waiting} senders queued"
+        outcomes = [future.result(timeout=deadline - monotonic()) for future in futures]
+
+    assert outcomes == ["sent"] * workers, outcomes
 
 
 def test_cooling_host_does_not_block_other_hosts(db):

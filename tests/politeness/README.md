@@ -42,7 +42,10 @@ The Fetcher commits `request_in_flight` before sending. After response headers
 arrive, it records the next allowed time and keeps the advisory lock for a full
 host interval measured by a monotonic timer. Only then does the background thread
 clear the marker and release the lock. Response bodies and requests to other
-hosts can proceed during the cooldown.
+hosts can proceed during the cooldown. Contending workers queue on a second
+per-host advisory lock so that one worker at a time can take over an expired
+cooldown. The queue test starts eight senders behind one owner and checks that
+each receives its turn within the shared wait limit.
 
 Shutdown closes the dedicated connection without waiting for unfinished
 cooldowns, leaving their markers set. A replacement sender waits a fresh full

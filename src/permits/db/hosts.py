@@ -1,7 +1,7 @@
 """Global per-host request budgets in Postgres."""
 
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from datetime import datetime, timedelta
 from time import monotonic
 from typing import cast
@@ -170,23 +170,28 @@ class Hosts:
         return cast(int, interval_ms)
 
     def _acquire_send_lock(self, host: str, gates: SendGates, deadline: float) -> None:
-        while not gates.try_acquire(host):
-            remaining = deadline - monotonic()
-            if remaining <= 0:
-                break
+        with ExitStack() as handoff:
             try:
                 with self._connection.transaction():
+                    self._set_lock_timeout(deadline)
+                    # Only one waiter may transfer the bigint send gate. Postgres
+                    # keeps two-int advisory keys in a separate lock namespace.
                     self._connection.execute(
-                        "SELECT set_config('lock_timeout', %s, true)",
-                        (f"{max(1, int(remaining * 1000))}ms",),
+                        """
+                        SELECT pg_advisory_xact_lock((key >> 32)::integer, key::bit(32)::integer)
+                        FROM hashtextextended(%s, 0) AS key
+                        """,
+                        (host,),
                     )
-                    self._connection.execute(
-                        "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (host,)
-                    )
+                    acquired = self._transfer_send_gate(host, gates, deadline)
+                    if acquired:
+                        handoff.callback(gates.release, host)
             except errors.LockNotAvailable:
-                break
-        else:
-            return
+                pass
+            else:
+                if acquired:
+                    handoff.pop_all()
+                    return
         with self._connection.transaction():
             (send_at,) = next(
                 self._connection.execute(
@@ -196,6 +201,25 @@ class Hosts:
                 )
             )
         raise HostBusyError(send_at)
+
+    def _transfer_send_gate(self, host: str, gates: SendGates, deadline: float) -> bool:
+        if gates.try_acquire(host):
+            return True
+        if monotonic() >= deadline:
+            return False
+        with self._connection.transaction(force_rollback=True):
+            self._set_lock_timeout(deadline)
+            self._connection.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (host,)
+            )
+        # The savepoint released the bigint lock, but we still own the turn.
+        return gates.try_acquire(host)
+
+    def _set_lock_timeout(self, deadline: float) -> None:
+        milliseconds = max(1, int((deadline - monotonic()) * 1000))
+        self._connection.execute(
+            "SELECT set_config('lock_timeout', %s, true)", (f"{milliseconds}ms",)
+        )
 
     def record_response(self, host: str, *, succeeded: bool) -> None:
         """Reset or increment the failure count and apply the section 9.6 pause."""
