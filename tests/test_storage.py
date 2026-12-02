@@ -66,6 +66,25 @@ def test_conditional_put_includes_the_sha256_checksum(minio):
         s3.assert_no_pending_responses()
 
 
+def test_read_seed_rejects_forged_address_and_corrupt_body(minio):
+    client, bucket = minio
+    store = RawStore(client, bucket)
+    digest = sha256(b"expected").hexdigest()
+    with Stubber(client) as s3:
+        with pytest.raises(ValueError, match="64-digit"):
+            store.read("../other-key")
+        stream = BytesIO(b"unexpected")
+        s3.add_response(
+            "get_object",
+            {"Body": stream},
+            {"Bucket": bucket, "Key": f"raw/sha256/{digest[:2]}/{digest}"},
+        )
+        with pytest.raises(ValueError, match="does not match"):
+            store.read(digest)
+        assert stream.closed
+        s3.assert_no_pending_responses()
+
+
 @pytest.fixture
 def task(db):
     db.execute("INSERT INTO hosts (host, min_interval_ms) VALUES ('example.test', 0)")

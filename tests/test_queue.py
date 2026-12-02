@@ -514,6 +514,19 @@ def test_blocked_creates_one_draft_per_linked_issuer(queue, db):
         db.execute("UPDATE records_requests SET status = 'filed'")
 
 
+def test_blocked_source_does_not_request_a_retired_cell(queue, db):
+    db.execute(
+        "INSERT INTO cells (issuer_id, permit_type, retired_at) "
+        "VALUES ('city', 'test_type', now())"
+    )
+    db.execute("INSERT INTO source_cells VALUES ('portal', 'city', 'test_type')")
+    task = queue.claim("http", "worker")
+    assert task is not None
+    queue.finish(task, Result(Outcome.BLOCKED, note="login required"))
+    assert db.execute("SELECT status FROM cells").fetchone() == ("expected",)
+    assert db.execute("SELECT count(*) FROM records_requests").fetchone() == (0,)
+
+
 def test_gone_requeues_each_configured_finder_after_each_loss(queue, db):
     finders = {
         "finder-catalog": ("issuer_search", "catalog.test"),

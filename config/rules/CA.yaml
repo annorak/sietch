@@ -1,0 +1,48 @@
+# Researched example, not a claim of statewide research completion.
+# Official sources checked 2026-12-02. Current authority does not prove record coverage.
+# BACKFILL_AS_OF remains application configuration; no cutoff is encoded here.
+state: CA
+rules:
+  # BPS also surveys zoning-only offices. Verify the issuing office independently.
+  - when: {kind: municipality, name_contains: City of Los Angeles, in_building_permit_survey: true}
+    expect: [building]
+    note: "LADBS issues building permits within the City of Los Angeles. https://dbs.lacity.gov/services/plan-review-permitting"
+  - when: {kind: county, name_contains: County of Los Angeles, in_building_permit_survey: true}
+    expect: [building]
+    note: "LA County Public Works issues building permits in unincorporated Los Angeles County. https://permits.lacounty.gov/permits/building-and-safety/"
+  # Individual state-agency assignments are in config/agencies/CA.yaml.
+  - when: {kind: state_agency, name_contains: Regional Water Quality Control Board}
+    expect: [npdes_discharge, water_quality_401]
+    note: "Nine regional state boards issue most individual NPDES and geographically contained 401 orders, subject to State Board exceptions. https://www.waterboards.ca.gov/water_issues/programs/npdes/ https://www.waterboards.ca.gov/water_issues/programs/cwa401/"
+  - when: {kind: state_agency, name_contains: Regional Water Quality Control Board - Lahontan}
+    expect: [stormwater_construction]
+    note: "Lahontan issues the Lake Tahoe Basin construction stormwater permit; applicants there use it rather than the statewide permit. https://www.waterboards.ca.gov/water_issues/programs/stormwater/construction.html"
+  # Local cases require matching Census seed rows; do not create duplicate issuers.
+  - when: {kind: municipality, name_contains: City and County of San Francisco}
+    expect: [building, electrical, plumbing, mechanical]
+    note: "The Census general-purpose workbook classifies this consolidated government as municipal. DBI publishes its building and trade permits. https://dbiweb02.sfgov.org/Dbi_rep_req/Default2.aspx"
+  - when: {kind: municipality, name_contains: City of Davis}
+    expect: [conditional_use, variance]
+    note: "City of Davis planning application explicitly offers conditional use and variance review. https://www.cityofdavis.org/home/showpublisheddocument/12833/637798223628630000"
+  - when: {kind: county, name_contains: County of San Diego}
+    expect: [food_establishment, septic_onsite, private_well, public_pool]
+    note: "County DEHQ programs, not an all-counties rule. Food program includes the county's 18 cities. https://www.sandiegocounty.gov/deh/fhd/food.html https://www.sandiegocounty.gov/content/sdc/deh/lwqd/lu_septic_systems/lu_septic_faqs_page.html https://www.sandiegocounty.gov/content/sdc/deh/lwqd/lu_water_wells.html https://www.sandiegocounty.gov/content/sdc/deh/fhd/pool/poolpublications.html"
+  - when: {kind: special_district, name_contains: Bay Area Air}
+    expect: [air_construction, air_operating_title_v]
+    note: "Bay Area Air District, formerly Bay Area Air Quality Management District. Authority to Construct and Title V are documented; ordinary Permit to Operate is not synonymous with Title V. https://www.baaqmd.gov/en/permits/permit-instructions https://www.baaqmd.gov/en/Permits/Major-Facility-Review-title-V"
+# Missing research is not proof of no authority. No blanket exclusions.
+not_applicable: []
+# TODO: Research other cities/counties, roof/solar/demolition/occupancy, zoning and
+# subdivision, local ROW/driveways/street cuts/oversize, local film and events.
+# TODO: Check historical names and changes in local issuing authority.
+# TODO: Enumerate other air districts and verify their issuing powers.
+# TODO: Identify fire districts, municipal fire departments, State Fire Marshal,
+# and CUPA/participating-agency delegation before assigning fire/hazmat codes.
+# TODO: Research solid-waste local enforcement agencies and CalRecycle concurrence;
+# do not assume every county or CalRecycle alone issues every facility permit.
+# TODO: Verify health delegation outside San Diego, including OWTS LAMPs.
+# TODO: Research mining lead agencies, local oil/gas approval, telecom/small-cell,
+# federal permits, tribal authorities, and state-building permitting exceptions.
+# TODO: Taxonomy review for coastal development, streambed alteration, endangered
+# species take, dam safety and other authorizations absent from existing codes.
+# TODO: Research historical authority/delegation and record years separately.

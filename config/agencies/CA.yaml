@@ -1,0 +1,76 @@
+# California researched example; not a complete state inventory.
+# Official sources checked 2026-12-02. IDs stay stable across agency name changes.
+# Local governments/districts come from Census seeds, not state-agency rows here.
+agencies:
+  # https://dot.ca.gov/programs/traffic-operations/ep
+  # https://dot.ca.gov/programs/traffic-operations/transportation-permits
+  - id: caltrans
+    name: California Department of Transportation
+    permit_types: [row_encroachment, driveway, street_cut, oversize_overweight]
+    website: https://dot.ca.gov/
+  # https://www.waterboards.ca.gov/water_issues/programs/npdes/
+  # https://www.waterboards.ca.gov/water_issues/programs/stormwater/construction.html
+  # https://www.waterboards.ca.gov/water_issues/programs/cwa401/
+  # https://water.waterboards.ca.gov/waterrights/water_issues/programs/applications/
+  - id: swrcb
+    name: California State Water Resources Control Board
+    permit_types: [npdes_discharge, stormwater_construction, water_quality_401, water_rights]
+    website: https://www.waterboards.ca.gov/
+  # Nine watershed-based regional boards are state agencies, not counties.
+  # https://www.waterboards.ca.gov/about_us/contact_us/rwqcbs_directory.html
+  # config/rules/CA.yaml assigns permits to these boards, including the Lahontan exception.
+  - id: rwqcb-north-coast
+    name: California Regional Water Quality Control Board - North Coast
+    website: https://www.waterboards.ca.gov/northcoast/
+  - id: rwqcb-san-francisco-bay
+    name: California Regional Water Quality Control Board - San Francisco Bay
+    website: https://www.waterboards.ca.gov/sanfranciscobay/
+  - id: rwqcb-central-coast
+    name: California Regional Water Quality Control Board - Central Coast
+    website: https://www.waterboards.ca.gov/centralcoast/
+  - id: rwqcb-los-angeles
+    name: California Regional Water Quality Control Board - Los Angeles
+    website: https://www.waterboards.ca.gov/losangeles/
+  - id: rwqcb-central-valley
+    name: California Regional Water Quality Control Board - Central Valley
+    website: https://www.waterboards.ca.gov/centralvalley/
+  - id: rwqcb-lahontan
+    name: California Regional Water Quality Control Board - Lahontan
+    website: https://www.waterboards.ca.gov/lahontan/
+  - id: rwqcb-colorado-river-basin
+    name: California Regional Water Quality Control Board - Colorado River Basin
+    website: https://www.waterboards.ca.gov/coloradoriver/
+  - id: rwqcb-santa-ana
+    name: California Regional Water Quality Control Board - Santa Ana
+    website: https://www.waterboards.ca.gov/santaana/
+  - id: rwqcb-san-diego
+    name: California Regional Water Quality Control Board - San Diego
+    website: https://www.waterboards.ca.gov/sandiego/
+  # RCRA-regulated treatment, storage and disposal facilities.
+  # https://dtsc.ca.gov/who-needs-a-hazardous-waste-facility-permit/
+  - id: dtsc
+    name: California Department of Toxic Substances Control
+    permit_types: [hazardous_waste_rcra]
+    website: https://dtsc.ca.gov/
+  # https://www.conservation.ca.gov/calgem/Pages/permits.aspx
+  - id: calgem
+    name: California Department of Conservation - Geologic Energy Management Division
+    permit_types: [oil_gas_drilling]
+    website: https://www.conservation.ca.gov/calgem/
+  # https://www.energy.ca.gov/programs-and-topics/topics/power-plants/power-plant-licensing
+  - id: cec
+    name: California Energy Commission
+    permit_types: [energy_facility_siting]
+    website: https://www.energy.ca.gov/
+  # https://www.abc.ca.gov/licensing/license-types/
+  - id: abc
+    name: California Department of Alcoholic Beverage Control
+    permit_types: [liquor_premises]
+    website: https://www.abc.ca.gov/
+  # https://film.ca.gov/state-permits/ and https://film.ca.gov/state-permits/permit-faq/
+  - id: film-commission
+    name: California Film Commission
+    permit_types: [film]
+    website: https://film.ca.gov/
+# TODO: Research remaining issuers and reconcile against other seeds.
+# TODO: Ingest cited source documents into raw/ before production seed loading.

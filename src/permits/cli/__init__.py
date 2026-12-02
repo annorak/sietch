@@ -7,7 +7,14 @@ import typer
 from pydantic import ValidationError
 from pydantic_settings.exceptions import SettingsError
 
+from permits.cli.cells import cells_app, report_cells
+from permits.cli.issuers import issuers_app
+from permits.cli.manual import manual_app
+
 app = typer.Typer(no_args_is_help=True)
+app.add_typer(manual_app, name="manual")
+app.add_typer(issuers_app, name="issuers")
+app.add_typer(cells_app, name="cells")
 
 
 @app.callback()
@@ -139,6 +146,7 @@ def reap(ctx: typer.Context) -> None:
 
 report_app = typer.Typer()
 app.add_typer(report_app, name="report")
+report_app.command("cells")(report_cells)
 
 
 @report_app.command()
@@ -156,7 +164,8 @@ def coverage(ctx: typer.Context) -> None:
             "SELECT lane, status, count(*) FROM tasks GROUP BY lane, status ORDER BY lane, status"
         ).fetchall()
         cells = db.execute(
-            "SELECT status, count(*) FROM cells GROUP BY status ORDER BY status"
+            "SELECT status, count(*) FROM cells WHERE retired_at IS NULL "
+            "GROUP BY status ORDER BY status"
         ).fetchall()
     typer.echo(
         json.dumps(
