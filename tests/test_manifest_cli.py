@@ -16,7 +16,7 @@ from permits.storage.raw import RawStore
 pytest_plugins = ("test_migrations",)
 
 
-def test_commit_and_reconcile_local_stack(db, database_url, monkeypatch):
+def test_commit_and_reconcile_local_stack(db, database_url, monkeypatch, tmp_path):
     bucket = "permits-local-manifest-cli-test"
     for name, value in {
         "PERMITS_ENV": "local",
@@ -44,8 +44,34 @@ def test_commit_and_reconcile_local_stack(db, database_url, monkeypatch):
         except s3.exceptions.BucketAlreadyOwnedByYou:
             pass
         store = RawStore(s3, bucket)
-        present = store.put(BytesIO(b"manifest CLI fixture"), content_type=None)
         orphan = store.put(BytesIO(b"manifest CLI orphan"), content_type=None)
+
+        seed = tmp_path / "seed.txt"
+        body = b"manifest CLI fixture"
+        seed.write_bytes(body)
+        digest = sha256(body).hexdigest()
+        output = permits(
+            "manual",
+            "ingest",
+            "--file",
+            str(seed),
+            "--operator",
+            "fixture",
+            "--how",
+            "Synthetic seed for CLI test",
+        )
+        assert output.strip() == digest
+        key = f"raw/sha256/{digest[:2]}/{digest}"
+        with s3.get_object(Bucket=bucket, Key=key)["Body"] as stored:
+            assert stored.read() == body
+
+    assert db.execute(
+        "SELECT origin, issuer_id, request_id, operator, note, sha256, s3_key "
+        "FROM fetch_staging"
+    ).fetchall() == [
+        ("manual", None, None, "fixture", "Synthetic seed for CLI test", digest, key)
+    ]
+    assert db.execute("SELECT count(*) FROM cells").fetchone() == (0,)
 
     def stage(digest, key, size):
         db.execute(
@@ -56,7 +82,6 @@ def test_commit_and_reconcile_local_stack(db, database_url, monkeypatch):
         )
         db.commit()
 
-    stage(present.sha256, present.s3_key, present.size)
     processes = [
         subprocess.Popen(
             [Path(sys.executable).with_name("permits"), "commit", "--once"],
@@ -84,7 +109,7 @@ def test_commit_and_reconcile_local_stack(db, database_url, monkeypatch):
     with load_iceberg_catalog(load_settings(), initialize=False) as catalog:
         rows = catalog.load_table("raw.fetches").scan().to_arrow().to_pylist()
         assert len(rows) == 1
-        assert rows[0]["sha256"] == present.sha256
+        assert rows[0]["sha256"] == digest
     assert "Finalized 0 staged fetches" in permits("commit", "--once")
     healthy = permits("reconcile")
     assert f"orphan {orphan.s3_key}" in healthy

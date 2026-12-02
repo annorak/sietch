@@ -3,6 +3,7 @@
 from base64 import b64encode
 from dataclasses import dataclass
 from hashlib import sha256
+from re import fullmatch
 from typing import TYPE_CHECKING, BinaryIO
 
 from botocore.exceptions import ClientError
@@ -34,6 +35,18 @@ class RawStore:
     def __init__(self, client: "S3Client", bucket: str) -> None:
         self._client = client
         self._bucket = bucket
+
+    def read(self, digest: str) -> bytes:
+        """Read a seed by its content address and verify its bytes before parsing."""
+        digest = digest.lower()
+        if not fullmatch(r"[0-9a-f]{64}", digest):
+            raise ValueError("Expected a 64-digit hexadecimal SHA-256 digest")
+        response = self._client.get_object(Bucket=self._bucket, Key=raw_key(digest))
+        with response["Body"] as stream:
+            data = stream.read()
+        if sha256(data).hexdigest() != digest:
+            raise ValueError(f"Raw object does not match its SHA-256: {digest}")
+        return data
 
     def put(self, body: BinaryIO, *, content_type: str | None) -> RawObject:
         """Hash and upload a seekable decoded body, leaving it rewound for its owner."""

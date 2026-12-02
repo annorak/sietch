@@ -1,3 +1,4 @@
+version: 1
 families:
   building_trades:
     typical_issuers: [City, county, township]

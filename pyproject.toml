@@ -20,6 +20,7 @@ dependencies = [
     "structlog",
     "typer",
     "ijson>=3.6.0",
+    "openpyxl>=3.1,<4",
 ]
 
 [project.scripts]
@@ -35,6 +36,7 @@ dev = [
     "pytest",
     "respx>=0.23.1",
     "ruff",
+    "types-openpyxl>=3.1.5.20261122",
     "types-PyYAML",
     "uvicorn",
 ]

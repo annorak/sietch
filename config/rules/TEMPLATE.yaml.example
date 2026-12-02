@@ -1,0 +1,23 @@
+# Inert template. The .example suffix excludes it from *.yaml loading.
+# Copy to <STATE>.yaml only after jurisdiction research and review.
+# Replace XX with the supported state/DC/territory code.
+state: XX
+rules: []
+not_applicable: []
+# TODO: Put official primary URLs and authority limits in each rule's note.
+# TODO: Add verified state agencies to config/agencies/<STATE>.yaml using stable
+# short IDs, official names/websites and permit codes from config/taxonomy.yaml.
+# TODO: Research counties, municipalities, townships and districts independently.
+# BPS may include zoning-only offices. Verify building authority independently;
+# never infer trade or other local powers from BPS membership.
+# Allowed when keys: kind, in_building_permit_survey, name_contains.
+# Omitted predicates impose no constraint. Never leave an empty when placeholder.
+# Rules use expect: [verified_code]; exclusions use permit_types: [verified_code].
+# Both may have note: "Official source URL and evidence for authority or absence."
+# TODO: Verify local delegation, consolidated governments and seed-name matches.
+# Geographic service areas and time-varying delegation cannot be encoded here.
+# Narrow to a documented entity or retain a TODO if the schema cannot express it.
+# Missing research never means not_applicable or a final cell status.
+# TODO: Review all taxonomy families and list uncovered domains explicitly.
+# TODO: Ingest source documents into raw/ and retain manual-ingest provenance.
+# BACKFILL_AS_OF is configuration, never a hard-coded date in a rule.

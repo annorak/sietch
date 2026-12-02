@@ -263,6 +263,7 @@ class Queue:
                 UPDATE cells c SET status = 'blocked', reason = %(reason)s, updated_at = now()
                 FROM source_cells sc
                 WHERE sc.source_id = %(source)s
+                  AND c.retired_at IS NULL
                   AND (c.issuer_id, c.permit_type) = (sc.issuer_id, sc.permit_type)
                 RETURNING c.issuer_id, c.permit_type
             ), drafts AS (
@@ -270,7 +271,9 @@ class Queue:
                 FROM affected GROUP BY issuer_id
                 UNION ALL
                 SELECT %(publisher)s::text, ARRAY[]::text[]
-                WHERE %(publisher)s::text IS NOT NULL AND NOT EXISTS (SELECT 1 FROM affected)
+                WHERE %(publisher)s::text IS NOT NULL AND NOT EXISTS (
+                    SELECT 1 FROM source_cells WHERE source_id = %(source)s
+                )
             )
             INSERT INTO records_requests (issuer_id, permit_types, date_from, date_to, notes)
             SELECT issuer_id, permit_types, %(date_from)s::date, %(date_to)s::date, %(notes)s

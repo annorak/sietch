@@ -1166,6 +1166,8 @@ Rough total to M1: **6 to 9 months** with 2 to 3 engineers and a records coordin
 
 ### Phase 1: Issuer universe and expected cells
 
+Follow the [Phase 1 runbook](docs/phase1-notes.md) to ingest the seed files, validate rules, generate cells, and print the grouped report.
+
 **Goal:** the full checklist of (issuer, permit type) cells.
 
 **Needs:** Phase 0 done; three pieces of Phase 2 built first (the migrations, the storage writer and `permits manual ingest`); the seed files listed in 10.2; about 1 to 2 research hours per state for handbooks and agency lists; a taxonomy reviewer.

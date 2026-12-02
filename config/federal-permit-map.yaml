@@ -1,0 +1,8 @@
+# Exact published inventory titles, not keyword or inferred matches.
+# Source: Federal Environmental Review and Authorization Inventory, 2023-03-27.
+# https://www.permits.performance.gov/sites/permits.dot.gov/files/2023-03/Environmental%20Review%20and%20Authorization%20Inventory%20%283.27.23%29.pdf
+# Hyphen variants below occur in the published inventory and milestone sheets.
+Section 404 Clean Water Act: [wetlands_404]
+Non-Federal Hydropower Licenses: [hydropower_license]
+Non‐Federal Hydropower Licenses: [hydropower_license]
+Clean Water Act Section 402 Permit, National Pollutant Discharge Elimination System (EPA): [npdes_discharge]

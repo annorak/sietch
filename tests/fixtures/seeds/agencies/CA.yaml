@@ -1,0 +1,5 @@
+agencies:
+  - id: example
+    name: California Example Department
+    permit_types: [building]
+    website: https://example.ca.gov

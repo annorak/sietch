@@ -131,6 +131,7 @@ class Cell:
     reason: str | None
     evidence: Params
     updated_at: datetime
+    retired_at: datetime | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
