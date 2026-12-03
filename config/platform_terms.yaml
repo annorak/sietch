@@ -13,3 +13,12 @@ arcgis:
 ckan:
   status: pending_review
   note: Review the package license and each resource publisher's terms.
+accela:
+  status: pending_review
+  note: Check each agency's public Citizen Access search and download terms.
+energov:
+  status: pending_review
+  note: Check the issuer's Citizen Self Service terms for anonymous search and export.
+opengov:
+  status: pending_review
+  note: Respect the citizen portal's robots policy. The official Permitting and Licensing API requires a key and Record Read permission.

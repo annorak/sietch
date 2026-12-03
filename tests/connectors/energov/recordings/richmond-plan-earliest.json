@@ -1,0 +1,15 @@
+{
+  "Success": true,
+  "Result": {
+    "TotalFound": 229418,
+    "TotalPages": 229418,
+    "EntityResults": [
+      {
+        "CaseId": "fixture-plan",
+        "CaseNumber": "EXAMPLE-0001",
+        "ApplyDate": "1901-01-01T00:00:00",
+        "ModuleName": 3
+      }
+    ]
+  }
+}

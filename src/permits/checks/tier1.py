@@ -13,7 +13,7 @@ from psycopg import Connection
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from permits.core.config import DEFAULT_EMPTY_MONTH_NEIGHBOR_THRESHOLD
+from permits.core.config import DEFAULT_EMPTY_MONTH_NEIGHBOR_THRESHOLD, load_settings
 from permits.core.models import Params
 
 
@@ -45,6 +45,8 @@ def evaluate_checks(
     date_to: date | None,
     *,
     empty_month_neighbor_threshold: int = DEFAULT_EMPTY_MONTH_NEIGHBOR_THRESHOLD,
+    module_bounds: dict[str, date | None] | None = None,
+    empty_modules: set[str] | None = None,
 ) -> list[CheckResult]:
     """Evaluate successful leaf slices, retaining unresolved work as failures."""
     if empty_month_neighbor_threshold < 0:
@@ -87,7 +89,14 @@ def evaluate_checks(
             not mismatches and bool(tasks),
             {"mismatched_task_ids": [task_id for task_id in mismatches]},
         ),
-        _check_windows(coverage_tasks, date_from, date_to, invalid_partitions),
+        _module_coverage(
+            coverage_tasks,
+            date_from,
+            date_to,
+            invalid_partitions,
+            module_bounds,
+            empty_modules,
+        ),
         _check_months(leaves, empty_month_neighbor_threshold),
         CheckResult(
             "task_states",
@@ -187,6 +196,50 @@ def _valid_oid_partition(parent: TaskEvidence, children: list[TaskEvidence]) -> 
     return True
 
 
+def _module_coverage(
+    tasks: list[TaskEvidence],
+    date_from: date | None,
+    date_to: date | None,
+    invalid: list[int],
+    module_bounds: dict[str, date | None] | None,
+    empty_modules: set[str] | None,
+) -> CheckResult:
+    if module_bounds is None:
+        return _check_windows(tasks, date_from, date_to, invalid)
+    errors: list[str] = []
+    for module, start in module_bounds.items():
+        group = [
+            task
+            for task in tasks
+            if task["params"].get("module") == module and task.get("kind") != "detail"
+        ]
+        if empty_modules and module in empty_modules:
+            if any(task["saved_count"] not in (None, 0) for task in group):
+                errors.append(f"{module}: saved records contradict zero-total evidence")
+            continue
+        if not group:
+            errors.append(f"{module}: no window tasks")
+            continue
+        result = _check_windows(group, start, date_to, invalid)
+        if not result.passed:
+            errors.append(f"{module}: {result.details['errors']}")
+    if any(
+        task.get("kind") == "window"
+        and task["params"].get("module") not in module_bounds
+        for task in tasks
+    ):
+        errors.append("Window belongs to an unknown module")
+    return CheckResult(
+        "window_coverage",
+        bool(module_bounds) and not invalid and not errors,
+        {
+            "errors": [error for error in errors],
+            "invalid_task_ids": [i for i in invalid],
+            "applicable": True,
+        },
+    )
+
+
 def _check_windows(
     tasks: list[TaskEvidence],
     date_from: date | None,
@@ -250,12 +303,54 @@ def _check_windows(
 def _check_months(
     leaves: list[TaskEvidence], empty_month_neighbor_threshold: int
 ) -> CheckResult:
+    if not any("module" in task["params"] for task in leaves):
+        return _check_month_evidence(leaves, empty_month_neighbor_threshold)
+    groups: dict[str, list[TaskEvidence]] = {}
+    for task in leaves:
+        module = task["params"].get("module")
+        key = module if isinstance(module, str) else "unassigned"
+        groups.setdefault(key, []).append(task)
+    results = {
+        module: _check_month_evidence(tasks, empty_month_neighbor_threshold)
+        for module, tasks in groups.items()
+    }
+    return CheckResult(
+        "empty_months",
+        bool(results) and all(result.passed for result in results.values()),
+        {
+            "modules": {module: result.details for module, result in results.items()},
+            "flagged_months": [
+                f"{module}:{month}"
+                for module, result in results.items()
+                for month in cast(list[str], result.details["flagged_months"])
+            ],
+            "missing_evidence_task_ids": [
+                task_id
+                for result in results.values()
+                for task_id in cast(
+                    list[int], result.details["missing_evidence_task_ids"]
+                )
+            ],
+            "neighbor_threshold": empty_month_neighbor_threshold,
+            "applicable": any("from" in task["params"] for task in leaves),
+        },
+    )
+
+
+def _check_month_evidence(
+    leaves: list[TaskEvidence], empty_month_neighbor_threshold: int
+) -> CheckResult:
     months: Counter[str] = Counter()
     covered_days: dict[str, set[int]] = {}
     missing_months = []
     for task in leaves:
         params = task["params"]
-        if "from" not in params or "to" not in params or task["status"] != "done":
+        if (
+            task.get("kind") == "detail"
+            or "from" not in params
+            or "to" not in params
+            or task["status"] != "done"
+        ):
             continue
         try:
             start, end = (
@@ -345,10 +440,37 @@ def run_tier1(
             "FROM tasks WHERE source_id = %s ORDER BY task_id",
             (source_id,),
         ).fetchall()
+        module_bounds = None
+        empty_modules: set[str] = set()
+        modules = source["config"].get("modules")
+        if source["platform"] in {"accela", "energov", "opengov"} and isinstance(
+            modules, (dict, list)
+        ):
+            earliest = source["config"].get("module_earliest", {})
+            module_bounds = {
+                module: date.fromisoformat(earliest[module])
+                if module in earliest
+                else source["date_from"]
+                for module in modules
+                if isinstance(module, str)
+            }
+            totals = source["config"].get("module_reported_total", {})
+            cutoff = load_settings().backfill_as_of.isoformat()
+            if (
+                isinstance(totals, dict)
+                and source["config"].get("module_counts_as_of") == cutoff
+            ):
+                empty_modules = {
+                    module
+                    for module in module_bounds
+                    if type(totals.get(module)) is int and totals[module] == 0
+                }
         results = evaluate_checks(
             cast(list[TaskEvidence], tasks),
             source["date_from"],
             source["date_to"],
+            module_bounds=module_bounds,
+            empty_modules=empty_modules,
             empty_month_neighbor_threshold=empty_month_neighbor_threshold,
         )
         for result in results:

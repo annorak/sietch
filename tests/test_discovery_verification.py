@@ -2,6 +2,7 @@
 
 import io
 import json
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -45,6 +46,9 @@ class FixtureFetcher:
     def __init__(self, responses):
         self.responses = responses
         self.calls = []
+
+    def form_session(self):
+        return nullcontext()
 
     def get(self, url, *, params=None, validate=None, expected_content_type=None):
         self.calls.append((url, params))
@@ -98,6 +102,8 @@ def task(**params):
     ("url", "expected"),
     [
         ("https://bournema.viewpointcloud.com/", "opengov"),
+        ("https://countyoflakeca.portal.opengov.com/", "opengov"),
+        ("https://townofwarrenton.portal.opengov.com/search", "opengov"),
         ("https://tulsaok-energovweb.tylerhost.net/apps/selfservice/", "energov"),
         ("https://aca-prod.accela.com/MANTECA/", "accela"),
         ("https://aca.accela.com/agency/", "accela"),
@@ -113,6 +119,8 @@ def task(**params):
         ("https://catalog.data.gov/api/3/action/package_search?q=permits", "ckan"),
         ("http://portal.test/", "mock"),
         ("https://bournema.viewpointcloud.com.attacker.test/", None),
+        ("https://example.portal.opengov.com.attacker.test/", None),
+        ("https://example.workflow.opengov.com/", None),
         ("https://aca-prod.accela.com.attacker.test/MANTECA", None),
         ("https://example.gov/resource/anything.json", None),
     ],
@@ -413,13 +421,12 @@ def test_arcgis_ambiguous_layers_require_review():
     "records,expected",
     [
         ("", False),
-        ("<tr><td>P-001</td><td>123 Example Street</td></tr>", True),
+        ("<tr><td>P-001</td><td>2020-03-31</td></tr>", True),
     ],
 )
-def test_vendor_table_requires_actual_record_rows(records, expected):
-    url = "https://bournema.viewpointcloud.com/"
-    body = f"<html><title>Town of Bourne</title><table><tr><th>Permit number</th><th>Address</th></tr>{records}</table></html>".encode()
-    fetch = FixtureFetcher({url: fetched(url, body, "text/html")})
+def test_vendor_table_requires_actual_record_rows(records, expected, monkeypatch):
+    monkeypatch.setenv("BACKFILL_AS_OF", "2020-03-31")
+    url, fetch = opengov_search(records)
     assert opengov.probe(url, fetch).ok is expected
 
 
@@ -557,10 +564,21 @@ def test_ckan_datastore_public_record_sample_reports_total():
     assert probe.config["resource_id"] == "resource-1"
 
 
-def test_html_publisher_uses_one_complete_heading_not_duplicate_title_fragments():
-    url = "https://bournema.viewpointcloud.com/"
-    body = b"<html><title>Town of Bourne | Building permits</title><h1>Town of <span>Bourne</span></h1><table><tr><th>Permit number</th><th>Address</th></tr><tr><td>P-1</td><td>123 Example Street</td></tr></table></html>"
-    fetch = FixtureFetcher({url: fetched(url, body, "text/html")})
+def opengov_search(records):
+    url = "https://synthetic.viewpointcloud.com/"
+    body = f"""<html><title>Town of Bourne | Building permits</title>
+        <h1>Town of <span>Bourne</span></h1>
+        <form><input type="date" name="from_date"><input type="date" name="to_date"></form>
+        <p>1 record</p><table><tr><th>Permit number</th><th>Issue date</th></tr>
+        {records}</table></html>""".encode()
+    return url, FixtureFetcher({url: fetched(url, body, "text/html")})
+
+
+def test_html_publisher_uses_one_complete_heading_not_duplicate_title_fragments(
+    monkeypatch,
+):
+    monkeypatch.setenv("BACKFILL_AS_OF", "2020-03-31")
+    url, fetch = opengov_search("<tr><td>P-1</td><td>2020-03-31</td></tr>")
     probe = opengov.probe(url, fetch)
     assert probe.ok
     assert probe.issuer_hint == "Town of Bourne"
@@ -684,16 +702,27 @@ def test_short_link_probes_observed_final_dataset_url():
 
 def test_self_hosted_portal_redirect_uses_saved_final_page_marker():
     short = "https://short.example.gov/portal"
-    final = "https://permits.example.gov/citizen/"
-    body = b"<html><title>City of Example Building Permits</title><h1>City of Example</h1><p>Accela Citizen Access</p><table><tr><th>Permit number</th><th>Address</th></tr><tr><td>P-1</td><td>123 Example Street</td></tr></table></html>"
-    fetch = FixtureFetcher(
+    final = "https://permits.example.gov/citizen/Cap/CapHome.aspx?module=Building"
+    search = b"""<html><title>City of Example Building Permits</title><h1>City of Example</h1>
+        <p>Accela Citizen Access</p><form><input name="txtGSStartDate"><input name="txtGSEndDate">
+        <a href="javascript:__doPostBack('btnNewSearch','')">Search</a></form></html>"""
+
+    class PortalFetcher(FixtureFetcher):
+        def post(self, url, *, data, validate, expected_content_type):
+            assert url == final and data["__EVENTTARGET"] == "btnNewSearch"
+            # No reported history on this form. Verification still identifies the public search.
+            result = fetched(url, b"<html>No records found</html>", "text/html")
+            validate(result.body)
+            return result
+
+    fetch = PortalFetcher(
         {
-            short: fetched(final, body, "text/html"),
-            final: fetched(final, body, "text/html"),
+            short: fetched(final, search, "text/html"),
+            final: fetched(final, search, "text/html"),
         }
     )
     result = VerifyConnector().run(task(url=short, platform_guess="accela"), fetch)
-    assert result.verification.status == "verified"
+    assert result.verification.status == "verified", result.verification.reason
     assert result.verification.final_url == final
     assert [url for url, params in fetch.calls] == [short, final]
 
@@ -865,3 +894,134 @@ def test_reviewed_bulk_infers_single_file_extension():
     declaration.params["config"]["url"] = url
     fetch = FixtureFetcher({url: fetched(url, zip_body(), "application/zip")})
     assert VerifyConnector().run(declaration, fetch).verification.status == "verified"
+
+
+@pytest.fixture
+def disabled_vendors(monkeypatch):
+    """Exercise the shared policy without requiring production infrastructure."""
+    from importlib import import_module
+
+    from permits.core.config import load_settings
+
+    settings = load_settings()
+    policy = SimpleNamespace(
+        disabled_platforms=frozenset({"accela", "energov", "opengov"}),
+        backfill_as_of=settings.backfill_as_of,
+    )
+    for module in ("permits.discovery.verify", "permits.connectors.registry"):
+        monkeypatch.setattr(import_module(module), "load_settings", lambda: policy)
+    return policy
+
+
+@pytest.mark.parametrize(
+    "platform,url,guess",
+    [
+        ("accela", "https://aca-prod.accela.com/EXAMPLE/", None),
+        ("accela", "https://aca.accela.com/EXAMPLE/permits.csv", None),
+        ("energov", "https://example-energovweb.tylerhost.net/apps/selfservice/", None),
+        ("opengov", "https://example.viewpointcloud.com/", None),
+        ("opengov", "https://example.portal.opengov.com/", None),
+        ("accela", "https://permits.example.gov/", "accela"),
+        ("energov", "https://permits.example.gov/", "energov"),
+        ("opengov", "https://permits.example.gov/", "opengov"),
+    ],
+)
+def test_disabled_vendor_short_circuits_before_http(
+    disabled_vendors, platform, url, guess
+):
+    fetch = FixtureFetcher({})
+    result = VerifyConnector().run(task(url=url, platform_guess=guess), fetch)
+    assert result.verification.status == "needs_review"
+    assert result.verification.platform == platform
+    assert "disabled" in result.verification.reason
+    assert fetch.calls == []
+
+
+@pytest.mark.parametrize(
+    "platform,marker", [("accela", "Accela Citizen Access"), ("energov", "EnerGov")]
+)
+def test_disabled_self_hosted_fingerprint_never_probes_injected_connector(
+    disabled_vendors, platform, marker
+):
+    from unittest.mock import Mock
+
+    url = "https://permits.example.gov/"
+    connector = Mock(platform=platform)
+    fetch = FixtureFetcher({url: fetched(url, marker.encode(), "text/html")})
+    result = VerifyConnector(connectors={platform: connector}).run(
+        task(url=url, platform_guess=None), fetch
+    )
+    assert result.verification.status == "needs_review"
+    assert result.verification.platform == platform
+    assert "disabled" in result.verification.reason
+    assert fetch.calls == [(url, None)]
+    connector.probe.assert_not_called()
+
+
+def test_disabled_policy_preserves_ambiguous_page_decision(disabled_vendors):
+    url = "https://permits.example.gov/"
+    fetch = FixtureFetcher(
+        {url: fetched(url, b"EnerGov Accela Citizen Access", "text/html")}
+    )
+    result = VerifyConnector().run(task(url=url, platform_guess=None), fetch)
+    assert result.verification.status == "needs_review"
+    assert result.verification.reason == "No unambiguous platform fingerprint"
+    assert fetch.calls == [(url, None)]
+
+
+@pytest.mark.parametrize("platform", ["accela", "energov", "opengov"])
+def test_exported_verify_respects_disabled_policy(disabled_vendors, platform):
+    from unittest.mock import Mock
+
+    from permits.discovery.verify import verify
+
+    connector = Mock(platform=platform)
+    result = verify(
+        SimpleNamespace(url="https://permits.example.gov/"), None, connector, None
+    )
+    assert not result.ok
+    assert result.platform == platform
+    assert "disabled" in result.notes
+    connector.probe.assert_not_called()
+
+
+def test_disabled_policy_keeps_nonvendor_verification(disabled_vendors):
+    result = VerifyConnector().run(task(), fetcher())
+    assert result.verification.status == "verified"
+    assert result.verification.platform == "socrata"
+
+
+def test_registry_filters_disabled_default_and_injected_connectors(disabled_vendors):
+    from permits.connectors import accela, energov
+    from permits.connectors.mock import MockConnector
+    from permits.connectors.registry import build_registry
+
+    registry = build_registry()
+    assert not disabled_vendors.disabled_platforms.intersection(registry)
+    assert {"mock", "bulk_file", "socrata", "arcgis", "ckan"} <= registry.keys()
+    assert build_registry([accela, energov, opengov, MockConnector()]).keys() == {
+        "mock"
+    }
+    with pytest.raises(ValueError, match="Duplicate connector platform: accela"):
+        build_registry([accela, accela])
+
+
+def test_empty_policy_keeps_vendors_available(disabled_vendors):
+    from permits.connectors.registry import build_registry
+
+    disabled_vendors.disabled_platforms = frozenset()
+    assert {"accela", "energov", "opengov"} <= build_registry().keys()
+
+
+def test_injected_vendor_cannot_bypass_policy_under_another_mapping_key(
+    disabled_vendors,
+):
+    from unittest.mock import Mock
+
+    connector = Mock(platform="accela")
+    fetch = FixtureFetcher({})
+    result = VerifyConnector(connectors={"socrata": connector}).run(task(), fetch)
+    assert result.verification.status == "needs_review"
+    assert result.verification.platform == "accela"
+    assert fetch.calls == []
+    connector.probe.assert_not_called()

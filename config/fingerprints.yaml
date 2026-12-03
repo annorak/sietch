@@ -3,7 +3,7 @@ mock:
 bulk_file:
   url_pattern: '^https?://[^/?#]+/[^?#]*\.(?:zip|csv|xlsx?)(?:[?#]|$)'
 opengov:
-  url_pattern: '^https?://[a-z0-9-]+\.viewpointcloud\.com(?:[/:]|$)'
+  url_pattern: '^https?://[a-z0-9-]+\.(?:viewpointcloud\.com|portal\.opengov\.com)(?:[/:?#]|$)'
 energov:
   url_pattern: '^https?://[a-z0-9-]+-energov(?:web|pub)\.tylerhost\.net(?::[0-9]+)?/apps/selfservice(?:[/#?]|$)'
   page_markers: ['EnerGov']

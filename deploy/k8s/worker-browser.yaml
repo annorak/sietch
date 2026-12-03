@@ -19,7 +19,7 @@ spec:
       terminationGracePeriodSeconds: 4200
       containers:
         - name: worker
-          image: permits:phase2
+          image: permits:browser
           args: ["worker", "--lane", "browser"]
           envFrom:
             - configMapRef:

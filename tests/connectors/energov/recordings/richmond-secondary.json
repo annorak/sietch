@@ -1,0 +1,45 @@
+{
+  "Success": true,
+  "Result": {
+    "SearchFilters": [
+      {
+        "FilterValue": 1,
+        "FilterName": "All"
+      },
+      {
+        "FilterValue": 2,
+        "FilterName": "Permit"
+      },
+      {
+        "FilterValue": 3,
+        "FilterName": "Plan"
+      },
+      {
+        "FilterValue": 4,
+        "FilterName": "Inspection"
+      },
+      {
+        "FilterValue": 5,
+        "FilterName": "Code Case"
+      },
+      {
+        "FilterValue": 6,
+        "FilterName": "Request"
+      },
+      {
+        "FilterValue": 11,
+        "FilterName": "Project"
+      }
+    ],
+    "CaseTypes": [
+      {
+        "CaseTypeName": "Amusement Device - New",
+        "CategoryObjectName": "PERMIT"
+      },
+      {
+        "CaseTypeName": "Amusement Device",
+        "CategoryObjectName": "PLAN"
+      }
+    ]
+  }
+}

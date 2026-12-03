@@ -55,6 +55,7 @@ def serve(settings: Settings, lane: Lane) -> None:
             resources.enter_context(connect()),
             max_claim_seconds=settings.max_claim_seconds,
             backfill_as_of=settings.backfill_as_of,
+            disabled_platforms=settings.disabled_platforms,
             on_source_finished=partial(
                 run_tier1,
                 empty_month_neighbor_threshold=settings.empty_month_neighbor_threshold,
@@ -85,13 +86,15 @@ def serve(settings: Settings, lane: Lane) -> None:
             lane=lane,
             worker_id=worker_id,
             metrics_port=server.server_port,
+            disabled_platforms=sorted(settings.disabled_platforms),
         )
         connectors = build_registry()
-        if lane == "discovery":
+        if lane in {"discovery", "browser"}:
             from permits.discovery.verify import VerifyConnector
 
-            connectors.update(
-                build_registry([*discovery_finders(fetch_db), VerifyConnector()])
-            )
+            verifier = VerifyConnector()
+            connectors[verifier.platform] = verifier
+        if lane == "discovery":
+            connectors.update(build_registry(discovery_finders(fetch_db)))
         run_worker(lane, worker_id, queue, connectors, fetcher_for, stopping)
         log.info("worker_drained", lane=lane, worker_id=worker_id)

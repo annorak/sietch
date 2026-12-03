@@ -6,7 +6,7 @@ from datetime import date, datetime
 from typing import BinaryIO, cast
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 
-from permits.core.html import PageEvidence, page_text
+from permits.core.html import PageEvidence, page_text, publisher_heading
 from permits.core.models import Fetched, Params, ProbeResult
 from permits.fetch.errors import BlockedError, ShapeError
 from permits.fetch.fetcher import Fetcher
@@ -454,16 +454,7 @@ def probe_html(platform: str, url: str, fetch: Fetcher) -> ProbeResult:
             break
     if platform == "pdf_listing":
         records = False
-    identities = [
-        heading
-        for heading in evidence.headings
-        if re.search(
-            r"\b(?:city|county|town|village|borough|municipality|tribe|department|agency|commission)\b",
-            heading,
-            re.IGNORECASE,
-        )
-    ]
-    issuer = min(identities, key=len) if identities else None
+    issuer = publisher_heading(evidence.headings)
     return _result(
         platform,
         page,

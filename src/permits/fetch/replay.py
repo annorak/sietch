@@ -1,7 +1,7 @@
 """Replay connector requests from immutable saved responses, without network writes."""
 
 from collections.abc import Callable, Sequence
-from contextlib import ExitStack
+from contextlib import ExitStack, nullcontext
 from hashlib import sha256
 from io import BytesIO
 from tempfile import SpooledTemporaryFile
@@ -14,6 +14,12 @@ if TYPE_CHECKING:
 
 from permits.core.models import Fetched, FetchRecord, Params
 from permits.fetch.errors import ShapeError
+from permits.fetch.fetcher import (
+    BROWSER_INTERNAL_GET_NOTE,
+    get_params,
+    json_params,
+    public_search_headers,
+)
 from permits.fetch.validators import (
     Validator,
     check_content_type,
@@ -47,6 +53,8 @@ class ReplayFetcher:
         expected_content_type: str | tuple[str, ...] | None = None,
     ) -> Fetched:
         for index, row in enumerate(self._records):
+            if row.method == "GET" and row.note == BROWSER_INTERNAL_GET_NOTE:
+                continue
             if index in self._used or (
                 row.method,
                 row.url,
@@ -91,10 +99,17 @@ class ReplayFetcher:
         url: str,
         *,
         params: Params | None = None,
+        headers: dict[str, str] | None = None,
         validate: Validator | None = None,
         expected_content_type: str | tuple[str, ...] | None = None,
     ) -> Fetched:
-        return self._request("GET", url, params, validate, expected_content_type)
+        return self._request(
+            "GET",
+            url,
+            get_params(params, public_search_headers(headers)),
+            validate,
+            expected_content_type,
+        )
 
     def post(
         self,
@@ -106,8 +121,23 @@ class ReplayFetcher:
     ) -> Fetched:
         return self._request("POST", url, data, validate, expected_content_type)
 
+    def form_session(self) -> nullcontext[None]:
+        return nullcontext()
+
+    def post_json(
+        self,
+        url: str,
+        *,
+        data: Params,
+        headers: dict[str, str] | None = None,
+        validate: Validator | None = None,
+        expected_content_type: str | tuple[str, ...] | None = "application/json",
+    ) -> Fetched:
+        params = json_params(data, public_search_headers(headers))
+        return self._request("POST", url, params, validate, expected_content_type)
+
     def browser(self, url: str, *, validate: Validator | None = None) -> Fetched:
-        return self._request("GET", url, None, validate)
+        return self._request("BROWSER", url, None, validate)
 
     def download_file(self, url: str, *, file_format: str) -> None:
         self.get(url, validate=validate_bulk_file(file_format))

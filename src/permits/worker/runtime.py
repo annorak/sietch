@@ -13,6 +13,7 @@ from permits.core.models import Lane, Outcome, Result, Task
 from permits.db.queue import Queue
 from permits.fetch.errors import (
     BlockedError,
+    BrowserRequired,
     GoneError,
     HostBusyError,
     ShapeError,
@@ -62,6 +63,12 @@ def _wait_for_task(
 def _finish_task(queue: Queue, task: Task, work: Future[Result]) -> None:
     try:
         result = work.result()
+    except BrowserRequired:
+        if queue.move_to_browser(task):
+            _log.info("browser_required", task_id=task.task_id)
+        else:
+            _log.warning("lease_lost", task_id=task.task_id, worker_id=task.worker_id)
+        return
     except HostBusyError as error:
         if queue.postpone(task, until=error.send_at):
             _log.info(

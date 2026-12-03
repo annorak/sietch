@@ -683,7 +683,7 @@ A **source** is just a row of config. A **connector** is code for one platform. 
 | `ckan` | CKAN open-data portals | Some state and city portals |
 | `accela` | Accela Citizen Access portals | Hundreds of cities and counties |
 | `energov` | Tyler EnerGov self-service portals | Hundreds of cities and counties |
-| `opengov` | OpenGov permitting portals (`*.viewpointcloud.com`) | Hundreds of towns |
+| `opengov` | OpenGov permitting portals (`*.viewpointcloud.com` and `*.portal.opengov.com`) | Hundreds of towns |
 | `pdf_listing` | A web page that links to PDF reports | Small towns and counties |
 | `html_table` | A web page with a table of permits | Small towns |
 | `directory_index` | A plain file listing (Apache-style directory) | Old state and county archives |
@@ -1084,7 +1084,7 @@ These rules live in `config/fingerprints.yaml` (8.5). Verify them against real s
 
 | Platform | URL pattern or page marker | Real example |
 |---|---|---|
-| `opengov` | Host ends with `.viewpointcloud.com` | `bournema.viewpointcloud.com` (Bourne, MA) |
+| `opengov` | Public tenant host `<tenant>.viewpointcloud.com` or `<tenant>.portal.opengov.com` | `bournema.viewpointcloud.com` (Bourne, MA), `countyoflakeca.portal.opengov.com` (Lake County, CA) |
 | `energov` | Host matches `*-energovweb.tylerhost.net` or `*-energovpub.tylerhost.net`, path `/apps/selfservice` | `tulsaok-energovweb.tylerhost.net` (Tulsa, OK) |
 | `accela` | `aca-prod.accela.com/<AGENCY>` or `aca.accela.com/<agency>`; self-hosted portals show Accela Citizen Access pages on the agency's own domain | `aca-prod.accela.com/MANTECA` (Manteca, CA) |
 | `socrata` | Serves `/api/views/<id>` or `/resource/<id>.json` | Big-city open-data portals |
@@ -1302,6 +1302,10 @@ Follow the [Phase 1 runbook](docs/phase1-notes.md) to ingest the seed files, val
 ### Phase 5: Connectors wave 2 (vendor portals)
 
 **Goal:** download everything from vendor permitting portals: Accela, EnerGov and OpenGov first, then the next platforms by source count from the discovery report.
+
+The three connectors are enabled in local and staging environments. Production
+collection is held until each connector saves a nonempty window on three distinct
+staging portals and all nine saved counts match the counts reported by the portals.
 
 **Extra steps for this wave**
 

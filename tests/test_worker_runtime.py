@@ -11,6 +11,7 @@ from permits.core.models import Outcome, Result, Task
 from permits.db.queue import Queue
 from permits.fetch.errors import (
     BlockedError,
+    BrowserRequired,
     GoneError,
     HostBusyError,
     RateLimitedError,
@@ -46,6 +47,15 @@ def dispatch(worker):
         stopping,
     )
     queue.claim.assert_called_once_with(lane=task.lane, worker_id=task.worker_id)
+
+
+def test_javascript_handoff_keeps_claim_unfinished(worker):
+    task, queue, _, connector = worker
+    connector.run.side_effect = BrowserRequired("Search controls require JavaScript")
+    dispatch(worker)
+    queue.move_to_browser.assert_called_once_with(task)
+    queue.finish.assert_not_called()
+    queue.postpone.assert_not_called()
 
 
 @pytest.mark.parametrize(

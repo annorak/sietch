@@ -1,0 +1,17 @@
+{
+  "Result": [
+    {
+      "TenantID": 1,
+      "TenantName": "richmondvaprod",
+      "FriendlyTenantName": "richmondvaprod",
+      "TenantUrl": "richmondvaprod",
+      "IsActive": true
+    }
+  ],
+  "Success": true,
+  "ErrorMessage": "",
+  "ValidationErrorMessage": "",
+  "ConcurrencyErrorMessage": "",
+  "StatusCode": 200,
+  "BrokenRules": []
+}

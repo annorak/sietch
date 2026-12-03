@@ -1,6 +1,7 @@
 """Settings parse without contacting infrastructure or public sites."""
 
 from datetime import date
+from importlib import import_module
 
 import pytest
 from pydantic import ValidationError
@@ -22,6 +23,7 @@ def test_local_defaults(monkeypatch):
     monkeypatch.setenv("ENVIRONMENT", "prod")
     settings = load_settings()
     assert settings.environment == "local"
+    assert not settings.disabled_platforms
     assert settings.database_url.get_secret_value() == (
         "postgresql://permits:permits@127.0.0.1:5432/permits"
     )
@@ -105,6 +107,9 @@ def test_deployment_has_no_local_s3_endpoint(
     settings = load_settings()
     assert settings.environment == environment
     assert settings.s3_endpoint is None
+    assert settings.disabled_platforms == (
+        {"accela", "energov", "opengov"} if environment == "prod" else set()
+    )
     assert settings.iceberg_catalog == "glue"
     assert "secret" not in repr(settings)
 
@@ -135,8 +140,9 @@ def test_commands_refuse_unsafe_local_settings(monkeypatch, command, name, value
         pytest.fail(f"{command} started with unsafe local settings")
 
     monkeypatch.setattr("psycopg.connect", unexpected_io)
-    monkeypatch.setattr("permits.cli.doctor.run_doctor", unexpected_io)
-    monkeypatch.setattr("permits.cli.doctor.create_s3_client", unexpected_io)
+    doctor = import_module("permits.cli.doctor")
+    monkeypatch.setattr(doctor, "run_doctor", unexpected_io)
+    monkeypatch.setattr(doctor, "create_s3_client", unexpected_io)
     result = CliRunner().invoke(app, [command])
     assert result.exit_code == 1
     assert "FAIL configuration" in result.output

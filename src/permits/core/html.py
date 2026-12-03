@@ -1,9 +1,24 @@
 """Pure parsing of saved public portal pages."""
 
+import re
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
 
 from permits.core.models import Fetched
+
+
+def publisher_heading(headings: list[str]) -> str | None:
+    """Prefer the shortest complete heading that names a government publisher."""
+    names = (
+        heading
+        for heading in headings
+        if re.search(
+            r"\b(?:city|county|town|village|borough|municipality|tribe|department|agency|commission)\b",
+            heading,
+            re.IGNORECASE,
+        )
+    )
+    return min(names, key=len, default=None)
 
 
 class PageEvidence(HTMLParser):

@@ -9,6 +9,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from permits.core.models import Lane
 
 DEFAULT_EMPTY_MONTH_NEIGHBOR_THRESHOLD = 50
+VENDORS_AWAITING_STAGING = frozenset({"accela", "energov", "opengov"})
 
 
 class Settings(BaseSettings):
@@ -40,6 +41,11 @@ class Settings(BaseSettings):
     )
     max_claim_seconds: int = Field(default=3600, gt=0)
     metrics_port: int = Field(default=9090, ge=0, le=65535)
+
+    @property
+    def disabled_platforms(self) -> frozenset[str]:
+        """Hold vendor collection in production until staging acceptance."""
+        return VENDORS_AWAITING_STAGING if self.environment == "prod" else frozenset()
 
     @model_validator(mode="before")
     @classmethod
