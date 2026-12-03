@@ -118,6 +118,17 @@ def verify(
     candidate: Candidate, issuer: Issuer, connector: Connector, fetch: Fetcher
 ) -> ProbeResult:
     """Probe public access and independently compare the publisher identity."""
+    if connector.platform in load_settings().disabled_platforms:
+        return ProbeResult(
+            False,
+            connector.platform,
+            {},
+            "public",
+            None,
+            None,
+            None,
+            "Platform is disabled in this environment",
+        )
     probe = connector.probe(candidate.url, fetch)
     if probe.ok and not issuer_matches(issuer.name, issuer.kind, probe.issuer_hint):
         probe.ok = False
@@ -153,6 +164,17 @@ class VerifyConnector:
                 "pdf_listing": pdf_listing,
                 "bulk_file": bulk_file,
             }
+        )
+
+    def _disabled_platform(self, url: str, disabled: frozenset[str]) -> str | None:
+        return next(
+            (
+                name
+                for name in sorted(disabled)
+                if name in self._rules
+                and match_platform(url, None, {name: self._rules[name]}) == name
+            ),
+            None,
         )
 
     def probe(self, url: str, fetch: Fetcher) -> ProbeResult:
@@ -264,6 +286,20 @@ class VerifyConnector:
             or parsed.password
         ):
             return self._decision("rejected", "Candidate is not a public HTTP URL")
+        disabled = load_settings().disabled_platforms
+        guess = task.params.get("platform_guess")
+        unavailable = (
+            guess
+            if isinstance(guess, str) and guess in disabled
+            else self._disabled_platform(url, disabled)
+        )
+        if unavailable is not None:
+            return self._decision(
+                "needs_review",
+                "Platform is disabled in this environment",
+                platform=unavailable,
+                final_url=url,
+            )
         final_url = url
         platform: str | None = None
         fingerprinted_page: Fetched | None = None
@@ -298,11 +334,17 @@ class VerifyConnector:
                     "No unambiguous platform fingerprint",
                     final_url=final_url,
                 )
-            guess = task.params.get("platform_guess")
             if guess is not None and guess != platform:
                 return self._decision(
                     "needs_review",
                     "Observed platform differs from candidate",
+                    platform=platform,
+                    final_url=final_url,
+                )
+            if platform in disabled:
+                return self._decision(
+                    "needs_review",
+                    "Platform is disabled in this environment",
                     platform=platform,
                     final_url=final_url,
                 )
@@ -312,6 +354,13 @@ class VerifyConnector:
                     "needs_review",
                     "Platform probe is unsupported",
                     platform=platform,
+                    final_url=final_url,
+                )
+            if connector.platform in disabled:
+                return self._decision(
+                    "needs_review",
+                    "Platform is disabled in this environment",
+                    platform=connector.platform,
                     final_url=final_url,
                 )
             probe = connector.probe(final_url, fetch)

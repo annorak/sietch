@@ -68,3 +68,10 @@ All three platforms passed the offline Appendix B checks. Run
 them. Staging acceptance is pending for all three. Each platform needs a
 persisted nonempty window on three distinct portals, with the saved count
 equal to the publisher's count. [Staging smoke tests](../../tests/README.md)
+
+Production holds Accela, EnerGov, and OpenGov behind the application’s
+release policy. Production workers leave queued vendor windows and detail
+tasks available for a later release. Local and staging workers can run the
+same connector versions now. Keep all three on the production hold until
+the nine fresh staging receipts are available, then remove the hold in a
+reviewed change.

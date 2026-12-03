@@ -652,3 +652,68 @@ def test_browser_handoff_preserves_task_and_refunds_first_claim(queue, db):
     assert browser.params == http.params
     assert browser.attempts == 1
     assert not queue.move_to_browser(browser)
+
+
+@pytest.mark.parametrize("lane", ["http", "browser", "discovery"])
+@pytest.mark.parametrize("targeted", [False, True])
+@pytest.mark.parametrize("platform", ["accela", "discovery-verify"])
+def test_disabled_platform_claim_preserves_pending_task(
+    queue, db, lane, targeted, platform
+):
+    db.execute("UPDATE sources SET platform=%s WHERE source_id='portal'", (platform,))
+    task_id = db.execute(
+        "UPDATE tasks SET lane=%s, params=%s RETURNING task_id",
+        (lane, Jsonb({"platform_guess": "accela"})),
+    ).fetchone()[0]
+    guarded = Queue(
+        db, max_claim_seconds=3600, disabled_platforms=frozenset({"accela"})
+    )
+    selection = {"task_id": task_id} if targeted else {}
+    assert guarded.claim(lane, "disabled-worker", **selection) is None
+    assert db.execute(
+        "SELECT status, attempts, worker_id, lease_until, claim_deadline FROM tasks WHERE task_id=%s",
+        (task_id,),
+    ).fetchone() == ("ready", 0, None, None, None)
+    # A queue with the platform enabled can claim the identical preserved task.
+    claimed = queue.claim(lane, "enabled-worker", task_id=task_id)
+    assert claimed is not None and claimed.task_id == task_id
+
+
+@pytest.mark.parametrize(
+    "platform,params",
+    [
+        ("socrata", {"platform_guess": "accela"}),
+        ("discovery-verify", {"platform_guess": "socrata"}),
+        ("discovery-verify", {}),
+        ("discovery-verify", {"platform_guess": None}),
+        ("discovery-catalog", {"platform_guess": "accela"}),
+    ],
+)
+def test_disabled_platform_guard_keeps_unrelated_work_claimable(
+    queue, db, platform, params
+):
+    db.execute("UPDATE sources SET platform=%s WHERE source_id='portal'", (platform,))
+    db.execute("UPDATE tasks SET params=%s", (Jsonb(params),))
+    guarded = Queue(
+        db, max_claim_seconds=3600, disabled_platforms=frozenset({"accela"})
+    )
+    assert guarded.claim("http", "worker") is not None
+
+
+def test_disabled_task_does_not_hide_other_ready_work(queue, db):
+    db.execute("UPDATE sources SET platform='accela' WHERE source_id='portal'")
+    db.execute(
+        "INSERT INTO sources(source_id,platform,config) VALUES ('allowed','socrata','{}')"
+    )
+    allowed_id = db.execute(
+        "INSERT INTO tasks(source_id,kind,host,params,params_hash,priority) "
+        "VALUES ('allowed','pages','example.test','{}','allowed',200) RETURNING task_id"
+    ).fetchone()[0]
+    guarded = Queue(
+        db, max_claim_seconds=3600, disabled_platforms=frozenset({"accela"})
+    )
+    claimed = guarded.claim("http", "worker")
+    assert claimed is not None and claimed.task_id == allowed_id
+    assert db.execute(
+        "SELECT status, attempts FROM tasks WHERE source_id='portal'"
+    ).fetchone() == ("ready", 0)

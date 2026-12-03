@@ -49,6 +49,7 @@ class Queue:
         *,
         max_claim_seconds: int,
         backfill_as_of: date | None = None,
+        disabled_platforms: frozenset[str] = frozenset(),
         on_source_finished: Callable[[Connection, str], object] | None = None,
     ) -> None:
         """Use a worker-owned connection that is idle between queue operations."""
@@ -57,6 +58,7 @@ class Queue:
         self._connection = connection
         self._max_claim_seconds = max_claim_seconds
         self._backfill_as_of = backfill_as_of
+        self._disabled_platforms = sorted(disabled_platforms)
         self._on_source_finished = on_source_finished
 
     def enqueue(self, source: Source, specs: list[TaskSpec]) -> int:
@@ -154,6 +156,9 @@ class Queue:
                       AND (%s::bigint IS NULL OR t.task_id = %s)
                       AND t.attempts < t.max_attempts AND t.next_attempt_at <= now()
                       AND s.status = 'active'
+                      AND NOT (s.platform = ANY(%s::text[]))
+                      AND NOT (s.platform = 'discovery-verify'
+                               AND coalesce(t.params->>'platform_guess', '') = ANY(%s::text[]))
                       AND (h.paused_until IS NULL OR h.paused_until <= now())
                       AND h.next_slot_at <= now() + interval '5 seconds'
                     ORDER BY t.priority, t.next_attempt_at
@@ -168,7 +173,15 @@ class Queue:
                 FROM next_task WHERE t.task_id = next_task.task_id
                 RETURNING t.*, next_task.source
                 """,
-                (self._max_claim_seconds, lane, task_id, task_id, worker_id),
+                (
+                    self._max_claim_seconds,
+                    lane,
+                    task_id,
+                    task_id,
+                    self._disabled_platforms,
+                    self._disabled_platforms,
+                    worker_id,
+                ),
             )
             row = cur.fetchone()
             return _TASK.validate_python(row) if row is not None else None

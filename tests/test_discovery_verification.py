@@ -894,3 +894,134 @@ def test_reviewed_bulk_infers_single_file_extension():
     declaration.params["config"]["url"] = url
     fetch = FixtureFetcher({url: fetched(url, zip_body(), "application/zip")})
     assert VerifyConnector().run(declaration, fetch).verification.status == "verified"
+
+
+@pytest.fixture
+def disabled_vendors(monkeypatch):
+    """Exercise the shared policy without requiring production infrastructure."""
+    from importlib import import_module
+
+    from permits.core.config import load_settings
+
+    settings = load_settings()
+    policy = SimpleNamespace(
+        disabled_platforms=frozenset({"accela", "energov", "opengov"}),
+        backfill_as_of=settings.backfill_as_of,
+    )
+    for module in ("permits.discovery.verify", "permits.connectors.registry"):
+        monkeypatch.setattr(import_module(module), "load_settings", lambda: policy)
+    return policy
+
+
+@pytest.mark.parametrize(
+    "platform,url,guess",
+    [
+        ("accela", "https://aca-prod.accela.com/EXAMPLE/", None),
+        ("accela", "https://aca.accela.com/EXAMPLE/permits.csv", None),
+        ("energov", "https://example-energovweb.tylerhost.net/apps/selfservice/", None),
+        ("opengov", "https://example.viewpointcloud.com/", None),
+        ("opengov", "https://example.portal.opengov.com/", None),
+        ("accela", "https://permits.example.gov/", "accela"),
+        ("energov", "https://permits.example.gov/", "energov"),
+        ("opengov", "https://permits.example.gov/", "opengov"),
+    ],
+)
+def test_disabled_vendor_short_circuits_before_http(
+    disabled_vendors, platform, url, guess
+):
+    fetch = FixtureFetcher({})
+    result = VerifyConnector().run(task(url=url, platform_guess=guess), fetch)
+    assert result.verification.status == "needs_review"
+    assert result.verification.platform == platform
+    assert "disabled" in result.verification.reason
+    assert fetch.calls == []
+
+
+@pytest.mark.parametrize(
+    "platform,marker", [("accela", "Accela Citizen Access"), ("energov", "EnerGov")]
+)
+def test_disabled_self_hosted_fingerprint_never_probes_injected_connector(
+    disabled_vendors, platform, marker
+):
+    from unittest.mock import Mock
+
+    url = "https://permits.example.gov/"
+    connector = Mock(platform=platform)
+    fetch = FixtureFetcher({url: fetched(url, marker.encode(), "text/html")})
+    result = VerifyConnector(connectors={platform: connector}).run(
+        task(url=url, platform_guess=None), fetch
+    )
+    assert result.verification.status == "needs_review"
+    assert result.verification.platform == platform
+    assert "disabled" in result.verification.reason
+    assert fetch.calls == [(url, None)]
+    connector.probe.assert_not_called()
+
+
+def test_disabled_policy_preserves_ambiguous_page_decision(disabled_vendors):
+    url = "https://permits.example.gov/"
+    fetch = FixtureFetcher(
+        {url: fetched(url, b"EnerGov Accela Citizen Access", "text/html")}
+    )
+    result = VerifyConnector().run(task(url=url, platform_guess=None), fetch)
+    assert result.verification.status == "needs_review"
+    assert result.verification.reason == "No unambiguous platform fingerprint"
+    assert fetch.calls == [(url, None)]
+
+
+@pytest.mark.parametrize("platform", ["accela", "energov", "opengov"])
+def test_exported_verify_respects_disabled_policy(disabled_vendors, platform):
+    from unittest.mock import Mock
+
+    from permits.discovery.verify import verify
+
+    connector = Mock(platform=platform)
+    result = verify(
+        SimpleNamespace(url="https://permits.example.gov/"), None, connector, None
+    )
+    assert not result.ok
+    assert result.platform == platform
+    assert "disabled" in result.notes
+    connector.probe.assert_not_called()
+
+
+def test_disabled_policy_keeps_nonvendor_verification(disabled_vendors):
+    result = VerifyConnector().run(task(), fetcher())
+    assert result.verification.status == "verified"
+    assert result.verification.platform == "socrata"
+
+
+def test_registry_filters_disabled_default_and_injected_connectors(disabled_vendors):
+    from permits.connectors import accela, energov
+    from permits.connectors.mock import MockConnector
+    from permits.connectors.registry import build_registry
+
+    registry = build_registry()
+    assert not disabled_vendors.disabled_platforms.intersection(registry)
+    assert {"mock", "bulk_file", "socrata", "arcgis", "ckan"} <= registry.keys()
+    assert build_registry([accela, energov, opengov, MockConnector()]).keys() == {
+        "mock"
+    }
+    with pytest.raises(ValueError, match="Duplicate connector platform: accela"):
+        build_registry([accela, accela])
+
+
+def test_empty_policy_keeps_vendors_available(disabled_vendors):
+    from permits.connectors.registry import build_registry
+
+    disabled_vendors.disabled_platforms = frozenset()
+    assert {"accela", "energov", "opengov"} <= build_registry().keys()
+
+
+def test_injected_vendor_cannot_bypass_policy_under_another_mapping_key(
+    disabled_vendors,
+):
+    from unittest.mock import Mock
+
+    connector = Mock(platform="accela")
+    fetch = FixtureFetcher({})
+    result = VerifyConnector(connectors={"socrata": connector}).run(task(), fetch)
+    assert result.verification.status == "needs_review"
+    assert result.verification.platform == "accela"
+    assert fetch.calls == []
+    connector.probe.assert_not_called()

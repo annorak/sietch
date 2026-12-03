@@ -3,7 +3,9 @@
 from datetime import date
 
 import pytest
+from typer.testing import CliRunner
 
+from permits.cli import app
 from permits.cli.source_operations import (
     add_source,
     get_source,
@@ -36,6 +38,39 @@ def declaration(**changes):
         "cells": [{"issuer_id": "city", "permit_type": "test_type"}],
     }
     return RegistryEntry.model_validate(fields | changes)
+
+
+def test_operator_can_plan_vendor_in_staging_while_production_is_held(
+    db, database_url, monkeypatch
+):
+    db.execute(
+        """UPDATE sources SET platform='accela', host='portal.test',
+               config='{"modules":{"Building":"https://portal.test/Cap/CapHome.aspx"}}',
+               date_from='2026-11-01', date_to='2026-11-11' WHERE source_id='portal'"""
+    )
+    db.commit()
+    for key, value in {
+        "DATABASE_URL": database_url,
+        "ICEBERG_CATALOG": "glue",
+        "S3_BUCKET": "unused-planner-test",
+        "CRAWLER_CONTACT_URL": "https://permits.example/contact",
+        "USER_AGENT": "PermitsTest/1.0 (+https://permits.example/contact)",
+        "BACKFILL_AS_OF": "2026-11-30",
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    runner = CliRunner()
+    monkeypatch.setenv("PERMITS_ENV", "prod")
+    result = runner.invoke(app, ["sources", "plan", "portal"])
+    assert result.exit_code != 0 and "Unsupported platform accela" in result.output
+    assert db.execute("SELECT count(*) FROM tasks").fetchone() == (0,)
+
+    monkeypatch.setenv("PERMITS_ENV", "staging")
+    result = runner.invoke(app, ["sources", "plan", "portal"])
+    assert result.exit_code == 0, result.output
+    assert db.execute("SELECT kind, params->>'module' FROM tasks").fetchall() == [
+        ("window", "Building")
+    ]
 
 
 def test_add_is_idempotent_and_retains_probe_evidence(db, source_queue):

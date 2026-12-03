@@ -1303,6 +1303,10 @@ Follow the [Phase 1 runbook](docs/phase1-notes.md) to ingest the seed files, val
 
 **Goal:** download everything from vendor permitting portals: Accela, EnerGov and OpenGov first, then the next platforms by source count from the discovery report.
 
+The three connectors are enabled in local and staging environments. Production
+collection is held until each connector saves a nonempty window on three distinct
+staging portals and all nine saved counts match the counts reported by the portals.
+
 **Extra steps for this wave**
 
 1. Build the shared date-window helper (9.4) once and reuse it.
