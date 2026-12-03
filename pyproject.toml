@@ -50,6 +50,7 @@ files = ["src/permits"]
 strict = true
 
 [tool.pytest.ini_options]
+addopts = "-m 'not live'"
 testpaths = ["tests"]
 pythonpath = ["src"]
 markers = [

@@ -1,0 +1,361 @@
+import json
+from dataclasses import replace
+from datetime import date, timedelta
+from hashlib import sha256
+from unittest.mock import Mock
+
+import httpx
+import pytest
+from hypothesis import given, settings
+from hypothesis import strategies as st
+
+from permits.connectors import socrata
+from permits.core.models import Outcome
+from permits.fetch.errors import (
+    BlockedError,
+    GoneError,
+    RateLimitedError,
+    ShapeError,
+    TemporaryError,
+)
+from permits.worker.outcomes import from_fetch_error
+
+BASE = "http://portal.test"
+DATASET = "abcd-1234"
+CONFIG = {
+    "base_url": BASE,
+    "dataset_id": DATASET,
+    "date_field": "issued_date",
+    "page_size": 2,
+    "max_results": 10,
+}
+RECORDS = [
+    {
+        ":id": str(number),
+        "permit_id": f"FAKE-{number}",
+        "issued_date": "2020-01-01T12:00:00",
+    }
+    for number in range(1, 4)
+]
+
+
+def portal(*, records=None, total=None, fault=None, truncate=False):
+    records = RECORDS if records is None else records
+
+    def handle(request):
+        if fault == "rate_limit":
+            return httpx.Response(429, headers={"Retry-After": "3"})
+        if fault == "unavailable":
+            return httpx.Response(503, headers={"Retry-After": "3"})
+        if fault == "gone":
+            return httpx.Response(404)
+        pages = {
+            "login": '<form><input type="password"></form>',
+            "captcha": '<script src="https://www.google.com/recaptcha/api.js"></script>',
+            "fake_success": "<h1>Internal server error</h1>",
+        }
+        if fault in pages:
+            return httpx.Response(
+                200, text=pages[fault], headers={"Content-Type": "text/html"}
+            )
+        if "/api/views/" in request.url.path:
+            return httpx.Response(
+                200,
+                json={
+                    "id": DATASET,
+                    "name": "Building permits",
+                    "attribution": "Fixture City",
+                    "columns": [
+                        {"fieldName": "permit_id", "dataTypeName": "text"},
+                        {
+                            "fieldName": "issued_date",
+                            "dataTypeName": "floating_timestamp",
+                        },
+                    ],
+                },
+            )
+        assert request.url.path == f"/resource/{DATASET}.json"
+        query = request.url.params
+        if query.get("$select", "").startswith("count(*)"):
+            if fault == "missing_fields":
+                return httpx.Response(200, json=[{"changed": "schema"}])
+            row = {"total": str(len(records) if total is None else total)}
+            if "earliest" in query["$select"]:
+                row["earliest"] = "2020-01-01T12:00:00"
+            return httpx.Response(200, json=[row])
+        offset, limit = int(query.get("$offset", 0)), int(query["$limit"])
+        available = records[:-1] if truncate else records
+        return httpx.Response(200, json=available[offset : offset + limit])
+
+    return handle
+
+
+@pytest.fixture
+def task(make_task):
+    return make_task(
+        "socrata",
+        CONFIG,
+        kind="window",
+        params={"from": "2020-01-01", "to": "2020-01-02"},
+    )
+
+
+def test_probe_reuses_metadata_and_coverage(task, open_portal):
+    with open_portal(task, portal()) as (fetch, raw, staging, calls):
+        result = socrata.probe(f"{BASE}/api/views/{DATASET}.json", fetch)
+    assert result.ok and result.access == "public"
+    assert result.config["dataset_id"] == DATASET
+    assert result.config["date_field"] == "issued_date"
+    assert result.earliest_date == "2020-01-01"
+    assert result.reported_total == 3
+    assert result.issuer_hint == "Fixture City"
+    assert raw.put.call_count == staging.insert.call_count == len(calls) == 3
+
+
+def test_plan_clamps_to_cutoff_and_requires_reviewed_start(task, monkeypatch):
+    monkeypatch.setenv("BACKFILL_AS_OF", "2020-01-10")
+    specs = socrata.plan(task.source)
+    assert len(specs) == 1
+    assert specs[0].params == {"from": "2020-01-01", "to": "2020-01-10"}
+    assert specs[0].host == task.source.host
+    assert socrata.plan(replace(task.source, date_from=date(2020, 1, 11))) == []
+    with pytest.raises(ValueError, match="date_from"):
+        socrata.plan(replace(task.source, date_from=None))
+
+
+@pytest.mark.connector_check("done")
+def test_count_then_ordered_pages_save_original_bytes_and_provenance(task, open_portal):
+    with open_portal(task, portal()) as (fetch, raw, staging, calls):
+        result = socrata.run(task, fetch)
+    assert result.outcome is Outcome.DONE
+    assert result.saved_count == result.expected_count == 3
+    assert len(calls) == raw.put.call_count == staging.insert.call_count == 3
+    assert calls[0].request.url.params["$select"] == "count(*) AS total"
+    for offset, call in zip((0, 2), calls[1:], strict=True):
+        query = call.request.url.params
+        assert query["$order"] == ":id ASC"
+        assert query["$select"] == "*, :id"
+        assert query["$offset"] == str(offset)
+        assert query["$limit"] == "2"
+        assert (
+            query["$where"]
+            == "issued_date >= '2020-01-01T00:00:00' AND issued_date < '2020-01-03T00:00:00'"
+        )
+    for staged, call in zip(staging.insert.call_args_list, calls, strict=True):
+        record = staged.args[0]
+        assert (
+            record.connector == "socrata"
+            and record.connector_version == socrata.version
+        )
+        assert record.task_id == task.task_id
+        assert record.bytes == len(call.response.content)
+        assert {
+            key: str(value) for key, value in record.request_params.items()
+        } == dict(call.request.url.params)
+        assert record.sha256 == sha256(call.response.content).hexdigest()
+
+
+@pytest.mark.parametrize(
+    "fault,outcome",
+    [
+        pytest.param(
+            "rate_limit", Outcome.RETRY, marks=pytest.mark.connector_check("rate_limit")
+        ),
+        pytest.param(
+            "unavailable",
+            Outcome.RETRY,
+            marks=pytest.mark.connector_check("unavailable"),
+        ),
+        pytest.param(
+            "login", Outcome.BLOCKED, marks=pytest.mark.connector_check("login")
+        ),
+        pytest.param(
+            "captcha", Outcome.BLOCKED, marks=pytest.mark.connector_check("captcha")
+        ),
+        pytest.param("gone", Outcome.GONE, marks=pytest.mark.connector_check("gone")),
+        pytest.param(
+            "missing_fields",
+            Outcome.BROKEN,
+            marks=pytest.mark.connector_check("missing_fields"),
+        ),
+        pytest.param(
+            "fake_success",
+            Outcome.RETRY,
+            marks=pytest.mark.connector_check("fake_success"),
+        ),
+    ],
+)
+def test_faults_map_through_worker_and_never_store_invalid_bodies(
+    task, open_portal, fault, outcome
+):
+    with open_portal(task, portal(fault=fault)) as (fetch, raw, staging, _):
+        with pytest.raises(
+            (BlockedError, GoneError, RateLimitedError, ShapeError, TemporaryError)
+        ) as error:
+            socrata.run(task, fetch)
+        result = from_fetch_error(error.value)
+    assert result.outcome is outcome and result.note
+    if fault in {"rate_limit", "unavailable"}:
+        assert result.retry_after_s == 3
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+@pytest.mark.connector_check("counts")
+def test_truncated_pages_return_observed_and_reported_count(task, open_portal):
+    with open_portal(task, portal(truncate=True)) as (fetch, raw, staging, _):
+        result = socrata.run(task, fetch)
+    assert result.outcome is Outcome.RETRY
+    assert (result.saved_count, result.expected_count) == (2, 3)
+    assert result.note
+    assert raw.put.call_count == staging.insert.call_count == 3
+
+
+@pytest.mark.connector_check("split")
+def test_large_count_splits_without_downloading_records(task, open_portal):
+    with open_portal(task, portal(total=11)) as (fetch, raw, staging, calls):
+        result = socrata.run(task, fetch)
+    assert result.outcome is Outcome.SPLIT
+    assert [child.params for child in result.next_tasks] == [
+        {"from": "2020-01-01", "to": "2020-01-01"},
+        {"from": "2020-01-02", "to": "2020-01-02"},
+    ]
+    assert result.expected_count == 11 and result.note
+    assert len(calls) == raw.put.call_count == staging.insert.call_count == 1
+
+
+@pytest.mark.connector_check("split_coverage")
+def test_split_children_exactly_cover_generated_windows(task, open_portal, monkeypatch):
+    monkeypatch.setenv("BACKFILL_AS_OF", "2025-01-01")
+
+    @settings(max_examples=40, deadline=None, derandomize=True)
+    @given(offset=st.integers(0, 1000), span=st.integers(1, 1000))
+    def check(offset, span):
+        start = date(2010, 1, 1) + timedelta(days=offset)
+        end = start + timedelta(days=span)
+        parent = replace(
+            task,
+            params={
+                "from": start.isoformat(),
+                "to": end.isoformat(),
+                "permit_type": "building",
+            },
+        )
+        with open_portal(parent, portal(total=11)) as (fetch, *_):
+            result = socrata.run(parent, fetch)
+        assert result.outcome is Outcome.SPLIT
+        cursor = start
+        for child in result.next_tasks:
+            first, last = (
+                date.fromisoformat(child.params["from"]),
+                date.fromisoformat(child.params["to"]),
+            )
+            assert first == cursor and first <= last <= end
+            assert child.params["permit_type"] == "building"
+            assert (child.host, child.lane, child.priority) == (
+                parent.host,
+                parent.lane,
+                parent.priority,
+            )
+            cursor = last + timedelta(days=1)
+        assert cursor == end + timedelta(days=1)
+
+    check()
+
+
+def test_single_day_above_cap_is_broken(task, open_portal):
+    task = replace(task, params={"from": "2020-01-01", "to": "2020-01-01"})
+    with open_portal(task, portal(total=11)) as (fetch, _, _, calls):
+        result = socrata.run(task, fetch)
+    assert result.outcome is Outcome.BROKEN and result.note
+    assert result.expected_count == 11 and len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    "records",
+    [
+        [{"issued_date": "2020-01-01"}],
+        [{":id": "1"}],
+        [{":id": "1", "issued_date": "invalid"}],
+        [{":id": "1", "issued_date": "2020-02-01"}],
+        [RECORDS[0], RECORDS[0]],
+        [RECORDS[0], RECORDS[1], RECORDS[0]],
+    ],
+)
+def test_invalid_records_never_reach_storage(task, open_portal, records):
+    with (
+        open_portal(task, portal(records=records)) as (fetch, raw, staging, _),
+        pytest.raises(ShapeError),
+    ):
+        socrata.run(task, fetch)
+    expected = 2 if len(records) == 3 else 1
+    assert raw.put.call_count == staging.insert.call_count == expected
+
+
+def test_zero_count_still_validates_an_empty_record_page(task, open_portal):
+    with open_portal(task, portal(records=[])) as (fetch, _, _, calls):
+        result = socrata.run(task, fetch)
+    assert result.outcome is Outcome.DONE
+    assert result.saved_count == result.expected_count == 0
+    assert len(calls) == 2 and json.loads(calls[-1].response.content) == []
+
+
+def test_full_final_page_is_followed_by_an_empty_page(task, open_portal):
+    with open_portal(task, portal(records=RECORDS[:2])) as (fetch, _, _, calls):
+        result = socrata.run(task, fetch)
+    assert result.outcome is Outcome.DONE
+    assert result.saved_count == result.expected_count == 2
+    assert calls[-1].request.url.params["$offset"] == "2"
+    assert json.loads(calls[-1].response.content) == []
+
+
+@pytest.mark.connector_check("counts")
+def test_more_records_than_reported_is_counted_retry(task, open_portal):
+    with open_portal(task, portal(total=2)) as (fetch, _, _, _):
+        result = socrata.run(task, fetch)
+    assert result.outcome is Outcome.RETRY and result.note
+    assert (result.saved_count, result.expected_count) == (3, 2)
+
+
+def test_response_bodies_close_before_requesting_next_page(
+    task, open_portal, monkeypatch
+):
+    bodies = []
+    with open_portal(task, portal()) as (fetch, _, _, _):
+        get = fetch.get
+
+        def tracked_get(*args, **kwargs):
+            assert all(body.closed for body in bodies)
+            page = get(*args, **kwargs)
+            bodies.append(page.body)
+            return page
+
+        monkeypatch.setattr(fetch, "get", tracked_get)
+        assert socrata.run(task, fetch).outcome is Outcome.DONE
+        assert len(bodies) == 3 and all(body.closed for body in bodies)
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {**CONFIG, "date_field": None},
+        {**CONFIG, "date_field": "issued_date; DROP"},
+        {**CONFIG, "dataset_id": "wrong"},
+        {**CONFIG, "base_url": "http://user:pass@portal.test"},
+        {**CONFIG, "page_size": 0},
+        {**CONFIG, "max_results": True},
+    ],
+)
+def test_invalid_config_rejected_without_io(task, config):
+    fetch = Mock()
+    with pytest.raises(ShapeError):
+        socrata.run(replace(task, source=replace(task.source, config=config)), fetch)
+    fetch.get.assert_not_called()
+
+
+def test_stale_task_cannot_exceed_cutoff(task, monkeypatch):
+    monkeypatch.setenv("BACKFILL_AS_OF", "2020-01-01")
+    fetch = Mock()
+    result = socrata.run(task, fetch)
+    assert result.outcome is Outcome.BROKEN and "BACKFILL_AS_OF" in result.note
+    fetch.get.assert_not_called()

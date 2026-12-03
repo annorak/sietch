@@ -1,0 +1,33 @@
+{
+  "layer": {
+    "currentVersion": 11.1,
+    "name": "Building permits",
+    "type": "Feature Layer",
+    "capabilities": "Query",
+    "copyrightText": "City of Fixture",
+    "objectIdField": "FID",
+    "maxRecordCount": 2,
+    "advancedQueryCapabilities": {"supportsPagination": true, "supportsOrderBy": true},
+    "fields": [
+      {"name": "FID", "type": "esriFieldTypeOID", "alias": "FID"},
+      {"name": "PERMIT_NUMBER", "type": "esriFieldTypeString", "alias": "Permit number"},
+      {"name": "ISSUED_DATE", "type": "esriFieldTypeDate", "alias": "Issued date"}
+    ]
+  },
+  "records": [
+    {"attributes": {"FID": 3, "PERMIT_NUMBER": "FAKE-001", "ISSUED_DATE": 1577836800000}, "geometry": {"x": -100.0, "y": 40.0}},
+    {"attributes": {"FID": 100, "PERMIT_NUMBER": "FAKE-002", "ISSUED_DATE": 1577923200000}, "geometry": {"x": -100.1, "y": 40.1}},
+    {"attributes": {"FID": 1000, "PERMIT_NUMBER": "FAKE-003", "ISSUED_DATE": 1578009600000}, "geometry": {"x": -100.2, "y": 40.2}},
+    {"attributes": {"FID": 1001, "PERMIT_NUMBER": "FAKE-004", "ISSUED_DATE": 1578096000000}, "geometry": {"x": -100.3, "y": 40.3}},
+    {"attributes": {"FID": 9000, "PERMIT_NUMBER": "FAKE-005", "ISSUED_DATE": 1578182400000}, "geometry": {"x": -100.4, "y": 40.4}}
+  ],
+  "faults": {
+    "rate_limit": {"status": 429, "body": "Rate limited", "content_type": "text/plain"},
+    "unavailable": {"status": 503, "body": "Unavailable", "content_type": "text/plain"},
+    "login": {"status": 200, "body": "<html><form><input type=\"password\"></form></html>", "content_type": "text/html"},
+    "captcha": {"status": 200, "body": "<html><script src=\"https://www.google.com/recaptcha/api.js\"></script></html>", "content_type": "text/html"},
+    "gone": {"status": 404, "body": "Not found", "content_type": "text/plain"},
+    "fake_success": {"status": 200, "body": "<html><h1>Service unavailable</h1></html>", "content_type": "text/html"},
+    "missing_fields": {"status": 200, "body": "{\"type\":\"Feature Layer\",\"capabilities\":\"Query\"}", "content_type": "application/json"}
+  }
+}

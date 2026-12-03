@@ -1,5 +1,23 @@
 # Phase 2 exit tests
 
+## Connector smoke tests in staging
+
+Set `PERMITS_LIVE_<PLATFORM>_URL_1`, `_URL_2`, and `_URL_3` to three public
+permit sources for each of `BULK_FILE`, `SOCRATA`, `ARCGIS`, and `CKAN`.
+Use a direct file URL, Socrata dataset, ArcGIS feature layer, or CKAN package,
+respectively. Choose Socrata sources with an identifiable issue-date field and
+manageable bulk files or CKAN resources. Unset URLs skip their individual cases.
+
+```sh
+uv run --locked pytest -m live -v -rs tests/connectors/test_live.py
+```
+
+Run with the staging database and crawler settings. The smoke tests use normal
+Postgres host budgets, validate and hash responses, and keep smoke fetches out
+of the permit manifest. They exercise a single day on Socrata, up to 16 object
+IDs on ArcGIS, a resource on CKAN, and a full file on bulk sources. The default
+pytest run excludes live tests.
+
 Run these commands from the repository root with Python 3.12, uv, and Docker Compose. All HTTP traffic in these tests stays on the local machine. The database fixtures create and drop uniquely named test databases. The chaos fixture retains its MinIO bucket and prints its name. Identical synthetic payloads share a content-addressed object.
 
 ## CI-sized run

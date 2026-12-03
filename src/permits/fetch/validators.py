@@ -7,6 +7,7 @@ from collections.abc import Callable
 from html.parser import HTMLParser
 from typing import BinaryIO
 from urllib.parse import urlsplit
+from zipfile import is_zipfile
 
 import ijson  # type: ignore[import-untyped]
 
@@ -97,6 +98,47 @@ def validate_pdf(body: BinaryIO) -> None:
         raise ShapeError("Expected PDF signature %PDF- at the start of the response")
 
 
+def validate_bulk_file(file_format: str) -> Validator:
+    """Check a download's envelope without parsing rows or unpacking archives."""
+    signatures = {
+        "zip": (b"PK\x03\x04", b"PK\x05\x06"),
+        "xlsx": (b"PK\x03\x04",),
+        "xls": (b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",),
+    }
+    if file_format not in (*signatures, "csv"):
+        raise ShapeError(f"Unsupported bulk file format {file_format!r}")
+
+    def validate(body: BinaryIO) -> None:
+        prefix = body.read(8192)
+        if file_format != "csv":
+            if not prefix.startswith(signatures[file_format]):
+                raise ShapeError(f"Expected a {file_format} file signature")
+            if file_format in {"zip", "xlsx"} and not is_zipfile(body):
+                raise TemporaryError("Missing ZIP end-of-directory record")
+            return
+        # CSV has no magic number. Reject empty, binary and common error documents.
+        encoding = "latin-1"
+        if prefix.startswith((codecs.BOM_UTF32_BE, codecs.BOM_UTF32_LE)):
+            encoding = "utf-32"
+        elif prefix.startswith((codecs.BOM_UTF16_BE, codecs.BOM_UTF16_LE)):
+            encoding = "utf-16"
+        elif prefix.startswith(codecs.BOM_UTF8):
+            encoding = "utf-8-sig"
+        text = (
+            codecs.getincrementaldecoder(encoding)(errors="replace")
+            .decode(prefix)
+            .lstrip()
+        )
+        if (
+            not text
+            or text.startswith(("<", "{", "[", "%PDF-", "PK\x03\x04"))
+            or "\x00" in text
+        ):
+            raise ShapeError("Expected a nonempty CSV file")
+
+    return validate
+
+
 def require_json_keys(*keys: str) -> Validator:
     """Build a validator for the fields required by a platform response."""
 
@@ -156,9 +198,12 @@ def validate_access(body: BinaryIO, *, content_type: str | None = None) -> None:
     _check_error_text(page.page_text)
 
 
-def check_content_type(actual: str | None, expected: str) -> None:
+def check_content_type(actual: str | None, expected: str | tuple[str, ...]) -> None:
     """Require the expected response media type, ignoring its parameters."""
-    if (actual or "").partition(";")[0].strip().lower() != expected.lower():
+    types = (expected,) if isinstance(expected, str) else expected
+    if (actual or "").partition(";")[0].strip().lower() not in (
+        value.lower() for value in types
+    ):
         raise ShapeError(f"Expected content type {expected}, received {actual!r}")
 
 

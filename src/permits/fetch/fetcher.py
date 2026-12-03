@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 import socket
 import time
 from collections.abc import Iterator
@@ -33,10 +34,11 @@ from permits.fetch.validators import (
     Validator,
     check_content_type,
     validate_access,
+    validate_bulk_file,
     validate_pdf,
 )
 from permits.storage.raw import RawStore
-from permits.storage.staging import Staging
+from permits.storage.staging import FileValidators, Staging
 
 _MAX_REDIRECTS = 5
 _TRANSPORT_RETRIES = 2
@@ -57,13 +59,17 @@ _STAGED_BYTES = Counter(
 class Fetcher(Protocol):
     """Use the global host budget and return only after upload and staging succeed."""
 
+    def download_file(self, url: str, *, file_format: str) -> None:
+        """Save a whole file, revalidating previously archived bytes when possible."""
+        raise NotImplementedError
+
     def get(
         self,
         url: str,
         *,
         params: Params | None = None,
         validate: Validator | None = None,
-        expected_content_type: str | None = None,
+        expected_content_type: str | tuple[str, ...] | None = None,
     ) -> Fetched:
         """GET a resource with standard access checks and any supplied body validator."""
         raise NotImplementedError
@@ -74,7 +80,7 @@ class Fetcher(Protocol):
         *,
         data: Params,
         validate: Validator | None = None,
-        expected_content_type: str | None = None,
+        expected_content_type: str | tuple[str, ...] | None = None,
     ) -> Fetched:
         """POST platform parameters and save the validated response."""
         raise NotImplementedError
@@ -126,6 +132,23 @@ def _classify(response: httpx.Response) -> None:
     raise ShapeError(message)
 
 
+def _set_file_conditions(request: httpx.Request, previous: FileValidators) -> None:
+    # HTTPX carries headers across redirects. The stored validators identify one URL.
+    request.headers.pop("If-None-Match", None)
+    request.headers.pop("If-Modified-Since", None)
+    if str(request.url) != previous.final_url:
+        return
+    if previous.etag and re.fullmatch(r'(?:W/)?"[!#-~]*"', previous.etag):
+        request.headers["If-None-Match"] = previous.etag
+    if previous.last_modified and previous.last_modified.isascii():
+        try:
+            modified = parsedate_to_datetime(previous.last_modified)
+        except (ValueError, TypeError, OverflowError):
+            return
+        if modified.tzinfo and modified <= datetime.now(UTC):
+            request.headers["If-Modified-Since"] = previous.last_modified
+
+
 def _dead_domain(error: httpx.TransportError) -> bool:
     cause: BaseException | None = error
     seen: set[int] = set()
@@ -152,8 +175,21 @@ def _validate_body(
     response: httpx.Response,
     body: BinaryIO,
     validate: Validator | None,
-    expected_content_type: str | None,
+    expected_content_type: str | tuple[str, ...] | None,
 ) -> None:
+    if response.status_code == 206 or "Content-Range" in response.headers:
+        raise TemporaryError("Received a partial response to a full request")
+    length = response.headers.get("Content-Length")
+    if (
+        length is not None
+        and response.headers.get("Content-Encoding", "identity").lower() == "identity"
+        and (
+            not length.isascii()
+            or not length.isdecimal()
+            or body.seek(0, 2) != int(length)
+        )
+    ):
+        raise TemporaryError("Content-Length differs from received bytes")
     content_type = response.headers.get("Content-Type")
     media_type = (content_type or "").partition(";")[0].strip().lower()
     body.seek(0)
@@ -199,19 +235,36 @@ class _HttpFetcher(Fetcher):
         )
         scope.callback(lambda: self._runner.run(self._client.aclose()))
 
+    def download_file(self, url: str, *, file_format: str) -> None:
+        previous = self._staging.file_validators(
+            self._task.source_id, url, file_format, self._version
+        )
+        request = self._client.build_request("GET", url)
+        self._fetch(
+            request,
+            url,
+            None,
+            validate_bulk_file(file_format),
+            None,
+            file_format=file_format,
+            previous=previous,
+        )
+
     def get(
         self,
         url: str,
         *,
         params: Params | None = None,
         validate: Validator | None = None,
-        expected_content_type: str | None = None,
+        expected_content_type: str | tuple[str, ...] | None = None,
     ) -> Fetched:
         target = httpx.URL(url)
         if params:
             target = target.copy_merge_params(_form_params(params))
         request = self._client.build_request("GET", target)
-        return self._fetch(request, url, params, validate, expected_content_type)
+        result = self._fetch(request, url, params, validate, expected_content_type)
+        assert result is not None
+        return result
 
     def post(
         self,
@@ -219,7 +272,7 @@ class _HttpFetcher(Fetcher):
         *,
         data: Params,
         validate: Validator | None = None,
-        expected_content_type: str | None = None,
+        expected_content_type: str | tuple[str, ...] | None = None,
     ) -> Fetched:
         request = self._client.build_request(
             "POST",
@@ -227,7 +280,9 @@ class _HttpFetcher(Fetcher):
             content=str(_form_params(data)),
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
-        return self._fetch(request, url, data, validate, expected_content_type)
+        result = self._fetch(request, url, data, validate, expected_content_type)
+        assert result is not None
+        return result
 
     def browser(self, url: str, *, validate: Validator | None = None) -> Fetched:
         raise NotImplementedError("Browser-lane fetching is not implemented")
@@ -238,8 +293,11 @@ class _HttpFetcher(Fetcher):
         url: str,
         params: Params | None,
         validate: Validator | None,
-        expected_content_type: str | None,
-    ) -> Fetched:
+        expected_content_type: str | tuple[str, ...] | None,
+        *,
+        file_format: str | None = None,
+        previous: FileValidators | None = None,
+    ) -> Fetched | None:
         with ExitStack() as pending:
             spool = pending.enter_context(
                 SpooledTemporaryFile(max_size=_SPOOL_BYTES, mode="w+b")
@@ -247,47 +305,59 @@ class _HttpFetcher(Fetcher):
             body = cast(BinaryIO, spool)
             try:
                 response = self._download(
-                    request, body, validate, expected_content_type
+                    request,
+                    body,
+                    validate,
+                    expected_content_type,
+                    file_format is not None,
+                    previous,
                 )
             finally:
                 self._client.cookies.clear()
             _check_lease(self._lease_lost)
+            if response.status_code == 304:
+                self._hosts.record_response(response.url.host, succeeded=True)
+                return None
             content_type = response.headers.get("Content-Type")
             fetched_at = datetime.now(UTC)
             stored = self._raw.put(body, content_type=content_type)
             fetch_id = uuid4()
             final_url = str(response.url)
             headers = dict(response.headers)
-            self._staging.insert(
-                FetchRecord(
-                    fetch_id=fetch_id,
-                    origin="crawler",
-                    task_id=self._task.task_id,
-                    task_kind=self._task.kind,
-                    task_params=self._task.params,
-                    source_id=self._task.source_id,
-                    issuer_id=self._task.source.issuer_id,
-                    request_id=None,
-                    url=url,
-                    final_url=final_url,
-                    method=request.method,
-                    request_params=params,
-                    status_code=response.status_code,
-                    response_headers=headers,
-                    content_type=content_type,
-                    bytes=stored.size,
-                    sha256=stored.sha256,
-                    s3_key=stored.s3_key,
-                    fetched_at=fetched_at,
-                    connector=self._task.source.platform,
-                    connector_version=self._version,
-                    operator=None,
-                    note=None,
-                    batch_id=None,
-                )
+            record = FetchRecord(
+                fetch_id=fetch_id,
+                origin="crawler",
+                task_id=self._task.task_id,
+                task_kind=self._task.kind,
+                task_params=self._task.params,
+                source_id=self._task.source_id,
+                issuer_id=self._task.source.issuer_id,
+                request_id=None,
+                url=url,
+                final_url=final_url,
+                method=request.method,
+                request_params=params,
+                status_code=response.status_code,
+                response_headers=headers,
+                content_type=content_type,
+                bytes=stored.size,
+                sha256=stored.sha256,
+                s3_key=stored.s3_key,
+                fetched_at=fetched_at,
+                connector=self._task.source.platform,
+                connector_version=self._version,
+                operator=None,
+                note=None,
+                batch_id=None,
             )
+            if file_format is not None:
+                self._staging.insert(record, file_format=file_format)
+            else:
+                self._staging.insert(record)
             _STAGED_BYTES.inc(stored.size)
             self._hosts.record_response(response.url.host, succeeded=True)
+            if file_format is not None:
+                return None
             body.seek(0)
             self._scope.callback(pending.pop_all().close)
             return Fetched(
@@ -305,7 +375,9 @@ class _HttpFetcher(Fetcher):
         request: httpx.Request,
         body: BinaryIO,
         validate: Validator | None,
-        expected_content_type: str | None,
+        expected_content_type: str | tuple[str, ...] | None,
+        whole_file: bool,
+        previous: FileValidators | None,
     ) -> httpx.Response:
         deadline = time.monotonic() + _DOWNLOAD_SECONDS
         retries = redirects = 0
@@ -316,6 +388,8 @@ class _HttpFetcher(Fetcher):
                 raise ShapeError("Expected an absolute HTTP or HTTPS URL")
             if request.url.userinfo:
                 raise BlockedError("Public fetches cannot use URL credentials")
+            if previous is not None:
+                _set_file_conditions(request, previous)
             if self._task.source.platform == "finder-data-gov":
                 # HTTPX copies custom headers to redirect requests. Scope the key per hop.
                 request.headers.pop("X-Api-Key", None)
@@ -336,6 +410,20 @@ class _HttpFetcher(Fetcher):
             try:
                 response = self._runner.run(self._receive(request, body, deadline))
                 if response.next_request is None:
+                    if response.status_code == 304:
+                        sent = request.headers.get("If-None-Match")
+                        received = response.headers.get("ETag")
+                        if (
+                            sent
+                            and received
+                            and sent.removeprefix("W/") != received.removeprefix("W/")
+                        ):
+                            raise TemporaryError(
+                                "304 ETag differs from the saved representation"
+                            )
+                        return response
+                    if whole_file and response.status_code != 200:
+                        raise TemporaryError("Expected a complete file response")
                     _validate_body(response, body, validate, expected_content_type)
                     return response
                 if redirects == _MAX_REDIRECTS:
@@ -384,6 +472,11 @@ class _HttpFetcher(Fetcher):
                     response = await self._client.send(request, stream=True)
                     await receiving.enter_async_context(aclosing(response))
                 if response.next_request is None:
+                    if response.status_code == 304 and (
+                        "If-None-Match" in request.headers
+                        or "If-Modified-Since" in request.headers
+                    ):
+                        return response
                     _classify(response)
                     async for chunk in decoded_chunks(
                         response, lambda: _check_deadline(deadline, self._lease_lost)

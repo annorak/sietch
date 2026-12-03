@@ -180,12 +180,16 @@ class VerifyConnector:
         fingerprinted_page: Fetched | None = None
         try:
             platform = match_platform(url, None, self._rules)
-            if platform is None and (
-                task.params.get("platform_guess") == "bulk_file"
-                or re.search(
-                    r"\.(?:csv|tsv|xlsx?|zip|gz|bz2|xz|7z|tar|pdf|parquet|geojson|ndjson|xml|json)$",
-                    parsed.path,
-                    re.IGNORECASE,
+            if (
+                platform == "bulk_file"
+                or platform is None
+                and (
+                    task.params.get("platform_guess") == "bulk_file"
+                    or re.search(
+                        r"\.(?:csv|tsv|xlsx?|zip|gz|bz2|xz|7z|tar|pdf|parquet|geojson|ndjson|xml|json)$",
+                        parsed.path,
+                        re.IGNORECASE,
+                    )
                 )
             ):
                 return self._decision(

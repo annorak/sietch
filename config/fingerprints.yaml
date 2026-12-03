@@ -1,5 +1,7 @@
 mock:
   url_pattern: '^https?://portal\.test(?:[/:]|$)'
+bulk_file:
+  url_pattern: '^https?://[^/?#]+/[^?#]*\.(?:zip|csv|xlsx?)(?:[?#]|$)'
 opengov:
   url_pattern: '^https?://[a-z0-9-]+\.viewpointcloud\.com(?:[/:]|$)'
 energov:

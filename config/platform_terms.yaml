@@ -1,3 +1,15 @@
 mock:
   status: not_applicable
   note: Synthetic in-process portal used for connector tests.
+bulk_file:
+  status: pending_review
+  note: Review the publisher's download terms for each source before staging.
+socrata:
+  status: pending_review
+  note: Review the issuing portal's API terms and dataset license.
+arcgis:
+  status: pending_review
+  note: Review the layer's terms of use and attribution.
+ckan:
+  status: pending_review
+  note: Review the package license and each resource publisher's terms.

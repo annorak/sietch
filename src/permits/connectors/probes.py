@@ -41,14 +41,10 @@ def read_json(
         url,
         params=params,
         validate=validate,
-        expected_content_type=None if allow_text else "application/json",
+        expected_content_type=("application/json", "text/plain")
+        if allow_text
+        else "application/json",
     )
-    if allow_text:
-        media_type = (
-            page.headers.get("content-type", "").partition(";")[0].strip().lower()
-        )
-        if media_type not in {"application/json", "text/plain"}:
-            raise ShapeError("ArcGIS JSON requires application/json or text/plain")
     return page, data
 
 
@@ -254,17 +250,34 @@ def probe_arcgis(url: str, fetch: Fetcher) -> ProbeResult:
         raise ShapeError("ArcGIS layer does not expose public feature queries")
     fields = _fields(data, "fields")
     text = " ".join(filter(None, [_string(data, "name"), _string(data, "description")]))
-    _, sample = read_json(
-        fetch,
-        endpoint + "/query",
-        {
-            "where": "1=1",
-            "outFields": "*",
-            "resultRecordCount": 1,
-            "f": "json",
-        },
-        allow_text=True,
+    sample_params: Params = {
+        "where": "1=1",
+        "outFields": "*",
+        "resultRecordCount": 1,
+        "f": "json",
+    }
+    advanced = data.get("advancedQueryCapabilities")
+    has_oid = isinstance(data.get("objectIdField"), str) or any(
+        field.get("type") == "esriFieldTypeOID" for field in fields
     )
+    if (
+        isinstance(advanced, dict)
+        and advanced.get("supportsPagination") is False
+        or has_oid
+        and not (
+            isinstance(advanced, dict) and advanced.get("supportsPagination") is True
+        )
+    ):
+        from permits.connectors.arcgis import _ids, _request
+
+        ids = _request(
+            fetch, endpoint + "/query", {"where": "1=1", "returnIdsOnly": True}, _ids
+        )
+        sample_params.pop("resultRecordCount")
+        if not ids:
+            raise ShapeError("ArcGIS layer has no public permit sample")
+        sample_params["objectIds"] = str(min(ids))
+    _, sample = read_json(fetch, endpoint + "/query", sample_params, allow_text=True)
     features = sample.get("features")
     if not isinstance(features, list) or any(
         not isinstance(row, dict) or not isinstance(row.get("attributes"), dict)
@@ -280,6 +293,21 @@ def probe_arcgis(url: str, fetch: Fetcher) -> ProbeResult:
         bool(features)
         and _has_record(cast(Params, cast(Params, features[0])["attributes"]), fields),
     )
+    date_fields = [
+        field.get("name")
+        for field in fields
+        if field.get("type") == "esriFieldTypeDate"
+        and str(field.get("name", "")).lower()
+        in {
+            "issued_date",
+            "issue_date",
+            "date_issued",
+            "permit_issue_date",
+            "issuance_date",
+        }
+    ]
+    if len(date_fields) == 1:
+        result.config["date_field"] = date_fields[0]
     try:
         _, coverage = read_json(
             fetch,
@@ -299,25 +327,48 @@ def probe_arcgis(url: str, fetch: Fetcher) -> ProbeResult:
 def probe_ckan(url: str, fetch: Fetcher) -> ProbeResult:
     parsed = urlsplit(url)
     query = parse_qs(parsed.query)
-    dataset = query.get("id", [None])[0]
-    if dataset is None and "/dataset/" in parsed.path:
+    ids = query.get("id", [])
+    dataset = ids[0] if len(ids) == 1 else None
+    if not ids and "/dataset/" in parsed.path:
         dataset = parsed.path.split("/dataset/", 1)[1].split("/")[0]
     if not dataset:
         raise ShapeError("CKAN candidate needs a specific package ID")
     base = urlunsplit((parsed.scheme, parsed.netloc, "", "", ""))
-    page, data = read_json(fetch, f"{base}/api/3/action/package_show", {"id": dataset})
-    package = data.get("result")
-    if data.get("success") is not True or not isinstance(package, dict):
-        raise ShapeError("CKAN package_show did not succeed")
-    if package.get("private") is True:
-        raise BlockedError("CKAN package is private")
-    resources = _fields(package, "resources")
+    package: Params = {}
+    resources: list[Params] = []
+
+    def validate_package(body: BinaryIO) -> None:
+        nonlocal package, resources
+        try:
+            data = json.load(body)
+        except (ValueError, UnicodeError) as error:
+            raise ShapeError("CKAN package_show is not valid JSON") from error
+        if not isinstance(data, dict) or data.get("success") is not True:
+            raise ShapeError("CKAN package_show did not succeed")
+        value = data.get("result")
+        if not isinstance(value, dict):
+            raise ShapeError("CKAN package_show requires a package object")
+        package = value
+        if package.get("private") is True:
+            raise BlockedError("CKAN package is private")
+        if ("id" in package or "name" in package) and dataset not in (
+            package.get("id"),
+            package.get("name"),
+        ):
+            raise ShapeError("CKAN package ID differs from requested dataset")
+        resources = _fields(package, "resources")
+
+    page = fetch.get(
+        f"{base}/api/3/action/package_show",
+        params={"id": dataset},
+        validate=validate_package,
+        expected_content_type="application/json",
+    )
     organization = package.get("organization")
     issuer = _string(organization, "title") if isinstance(organization, dict) else None
     text = " ".join(
         filter(None, [_string(package, "title"), _string(package, "notes")])
     )
-    # A download link alone does not demonstrate public record-level access.
     config: Params = {
         "base_url": base,
         "dataset_id": dataset,
@@ -331,23 +382,40 @@ def probe_ckan(url: str, fetch: Fetcher) -> ProbeResult:
     resource_id = _string(datastores[0], "id")
     if resource_id is None:
         raise ShapeError("CKAN datastore requires a resource ID")
-    _, sample = read_json(
-        fetch,
+    records: list[Params] = []
+    fields: list[Params] = []
+    total: int | None = None
+
+    def validate_sample(body: BinaryIO) -> None:
+        nonlocal records, fields, total
+        try:
+            sample = json.load(body)
+        except (ValueError, UnicodeError) as error:
+            raise ShapeError("CKAN datastore_search is not valid JSON") from error
+        if not isinstance(sample, dict) or sample.get("success") is not True:
+            raise ShapeError("CKAN datastore_search did not succeed")
+        value = sample.get("result")
+        if not isinstance(value, dict):
+            raise ShapeError("CKAN datastore_search requires a result object")
+        fields = _fields(value, "fields")
+        rows = value.get("records")
+        if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
+            raise ShapeError("CKAN datastore records must be objects")
+        records = rows
+        reported = value.get("total")
+        if type(reported) is not int or reported < 0:
+            raise ShapeError("CKAN datastore requires a nonnegative total")
+        if value.get("total_was_estimated", False) is False:
+            total = reported
+        if len(records) > 1 or total is not None and bool(total) != bool(records):
+            raise ShapeError("CKAN datastore sample contradicts its total")
+
+    fetch.get(
         f"{base}/api/3/action/datastore_search",
-        {"resource_id": resource_id, "limit": 1},
+        params={"resource_id": resource_id, "limit": 1},
+        validate=validate_sample,
+        expected_content_type="application/json",
     )
-    sample_result = sample.get("result")
-    if sample.get("success") is not True or not isinstance(sample_result, dict):
-        raise ShapeError("CKAN datastore_search did not succeed")
-    fields = _fields(sample_result, "fields")
-    records = sample_result.get("records")
-    if not isinstance(records, list) or any(
-        not isinstance(row, dict) for row in records
-    ):
-        raise ShapeError("CKAN datastore records must be objects")
-    total = sample_result.get("total")
-    if type(total) is not int or total < 0:
-        raise ShapeError("CKAN datastore requires a nonnegative total")
     config["resource_id"] = resource_id
     return _result(
         "ckan",
@@ -355,7 +423,7 @@ def probe_ckan(url: str, fetch: Fetcher) -> ProbeResult:
         config,
         issuer,
         text,
-        bool(records) and _has_record(cast(Params, records[0]), fields),
+        bool(records) and _has_record(records[0], fields),
         total,
     )
 
@@ -406,18 +474,4 @@ def probe_html(platform: str, url: str, fetch: Fetcher) -> ProbeResult:
         issuer,
         text,
         records,
-    )
-
-
-def probe_bulk(url: str, fetch: Fetcher) -> ProbeResult:
-    """A bare download URL supplies neither issuer identity nor record schema."""
-    return ProbeResult(
-        ok=False,
-        platform="bulk_file",
-        config={"url": url},
-        access="public",
-        issuer_hint=None,
-        earliest_date=None,
-        reported_total=None,
-        notes="Bulk file requires reviewed publisher and record schema evidence",
     )

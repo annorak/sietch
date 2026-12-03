@@ -1,6 +1,7 @@
 import gzip
 from base64 import b64encode
 from contextlib import closing
+from dataclasses import replace
 from hashlib import sha256
 from io import BytesIO
 from uuid import uuid4
@@ -207,3 +208,46 @@ def test_failed_upload_creates_no_staging_row(minio, db, task, respx_mock):
     ):
         fetch.get(URL)
     assert db.execute("SELECT count(*) FROM fetch_staging").fetchone() == (0,)
+
+
+def test_bulk_validators_survive_commit_and_a_new_fetcher(minio, db, task, respx_mock):
+    client, bucket = minio
+    task = replace(task, source=replace(task.source, platform="bulk_file"))
+    body = f"permit,year\n{uuid4()},2020\n".encode()
+    route = respx_mock.get(URL)
+    route.side_effect = [
+        httpx.Response(
+            200,
+            content=body,
+            headers={
+                "ETag": '"rev1"',
+                "Last-Modified": "Thu, 01 Jan 2026 12:00:00 GMT",
+            },
+        ),
+        httpx.Response(304),
+        httpx.Response(200, content=body),
+        httpx.Response(200, content=body),
+    ]
+    staging = Staging(db)
+    for attempt in range(4):
+        with (
+            Hosts(db).sending() as hosts,
+            open_fetcher(
+                task, "v1", hosts, RawStore(client, bucket), Staging(db)
+            ) as fetch,
+        ):
+            fetch.download_file(URL, file_format="csv")
+        headers = route.calls.last.request.headers
+        if attempt in (1, 2):
+            assert headers["If-None-Match"] == '"rev1"'
+            assert headers["If-Modified-Since"] == "Thu, 01 Jan 2026 12:00:00 GMT"
+        else:
+            assert "If-None-Match" not in headers and "If-Modified-Since" not in headers
+        batch = staging.claim_batch(10)
+        if attempt == 1:
+            assert batch is None
+        else:
+            assert len(staging.read_batch(batch)) == 1
+            staging.delete_batch(batch)
+    assert staging.file_validators(task.source_id, URL, "zip", "v1") is None
+    assert staging.file_validators(task.source_id, URL, "csv", "v2") is None

@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import NamedTuple
 from uuid import UUID, uuid4
 
 from psycopg import Connection
@@ -12,6 +13,12 @@ from psycopg.types.json import Jsonb
 from permits.core.models import FetchRecord
 
 _COMMIT_LOCK = 0x7065726D697473
+
+
+class FileValidators(NamedTuple):
+    final_url: str
+    etag: str | None
+    last_modified: str | None
 
 
 class Staging:
@@ -25,7 +32,19 @@ class Staging:
     def __init__(self, connection: Connection) -> None:
         self._connection = connection
 
-    def insert(self, record: FetchRecord) -> None:
+    def file_validators(
+        self, source_id: str, url: str, file_format: str, version: str
+    ) -> FileValidators | None:
+        """Look up the validators of a previously saved representation."""
+        with self._connection.transaction():
+            row = self._connection.execute(
+                "SELECT final_url, etag, last_modified FROM bulk_file_validators "
+                "WHERE source_id = %s AND url = %s AND file_format = %s AND connector_version = %s",
+                (source_id, url, file_format, version),
+            ).fetchone()
+        return FileValidators(*row) if row is not None else None
+
+    def insert(self, record: FetchRecord, *, file_format: str | None = None) -> None:
         """Commit a fetch on the worker's idle connection once the object exists."""
         if record.batch_id is not None:
             raise ValueError("Only the committer may assign a staging batch ID")
@@ -51,6 +70,27 @@ class Staging:
                 """,
                 params,
             )
+            if file_format is not None:
+                headers = record.response_headers or {}
+                self._connection.execute(
+                    """
+                    INSERT INTO bulk_file_validators
+                        (source_id, url, final_url, etag, last_modified, file_format, connector_version)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (source_id, url) DO UPDATE SET final_url = EXCLUDED.final_url,
+                        etag = EXCLUDED.etag, last_modified = EXCLUDED.last_modified,
+                        file_format = EXCLUDED.file_format, connector_version = EXCLUDED.connector_version
+                    """,
+                    (
+                        record.source_id,
+                        record.url,
+                        record.final_url,
+                        headers.get("etag"),
+                        headers.get("last-modified"),
+                        file_format,
+                        record.connector_version,
+                    ),
+                )
 
     def _require_idle(self) -> None:
         if self._connection.info.transaction_status != TransactionStatus.IDLE:

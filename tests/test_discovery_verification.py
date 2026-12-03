@@ -13,7 +13,7 @@ from permits.core.models import Fetched, Outcome
 from permits.discovery.fingerprints import load_fingerprints, match_platform
 from permits.discovery.verify import VerifyConnector, issuer_matches
 from permits.fetch.errors import BlockedError, GoneError, ShapeError, TemporaryError
-from permits.fetch.validators import validate_access
+from permits.fetch.validators import check_content_type, validate_access
 
 BASE = "https://data.example.gov"
 META = BASE + "/api/views/abcd-1234.json"
@@ -57,7 +57,7 @@ class FixtureFetcher:
         validate_access(page.body, content_type=page.headers["content-type"])
         page.body.seek(0)
         if expected_content_type:
-            assert page.headers["content-type"] == expected_content_type
+            check_content_type(page.headers["content-type"], expected_content_type)
         if validate:
             validate(page.body)
         page.body.seek(0)
@@ -604,8 +604,9 @@ def test_arcgis_json_wire_response_allows_plain_text_only_for_arcgis(media_type)
     # Socrata retains its application/json requirement.
     other = fetcher()
     other.responses[META] = fetched(META, METADATA, "text/plain")
-    with pytest.raises(AssertionError):
-        VerifyConnector().run(task(), other)
+    result = VerifyConnector().run(task(), other)
+    assert result.outcome is Outcome.BROKEN
+    assert "content type" in result.note
 
 
 @pytest.mark.parametrize(
