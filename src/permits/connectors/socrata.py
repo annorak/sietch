@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import BinaryIO
@@ -75,8 +76,9 @@ class _Portal:
         page.body.close()
         return self.total
 
-    def export(self, fetch: Fetcher, window: Window) -> int:
+    def export(self, fetch: Fetcher, window: Window) -> dict[str, int]:
         seen: set[str] = set()
+        months: Counter[str] = Counter()
         offset = 0
         while True:
             page_count = 0
@@ -106,6 +108,7 @@ class _Portal:
                             "Socrata record is outside the requested window"
                         )
                     page_ids.add(row_id)
+                    months[issued_date.isoformat()[:7]] += 1
                 seen.update(page_ids)
                 page_count = len(rows)
 
@@ -124,7 +127,7 @@ class _Portal:
             page.body.close()
             offset += page_count
             if page_count < self.page_size or offset > self.total:
-                return offset
+                return dict(months)
 
 
 def _portal(config: Params) -> _Portal:

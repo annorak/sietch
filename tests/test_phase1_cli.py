@@ -74,7 +74,7 @@ def test_seed_files_to_grouped_report(database_url, monkeypatch, tmp_path):
     assert {
         "state": "US",
         "level": "federal",
-        "count": 1,
+        "count": 2,  # FERC from the inventory and FCC from the research registry.
         "status": "expected",
     } in groups
     assert any(row["level"] == "state" and row["state"] == "CA" for row in groups)

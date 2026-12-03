@@ -83,7 +83,8 @@ def test_invalid_windows_fail_without_fetching(task, params):
 )
 def test_completion_requires_exact_count(task, count, saved, outcome):
     portal = Mock(max_results=10)
-    portal.count.return_value, portal.export.return_value = count, saved
+    portal.count.return_value = count
+    portal.export.return_value = {"2020-01": saved}
     result = run_window(task, Mock(), portal)
     assert result.outcome is outcome
     assert result.expected_count == count

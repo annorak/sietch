@@ -65,7 +65,12 @@ def probe(url: str, fetch: Fetcher) -> ProbeResult:
     )
 
 
-def _files(params: Params) -> list[TaskSpec]:
+def file_tasks(params: Params) -> list[TaskSpec]:
+    """Validate one declared URL or a fixed list using the same file contract."""
+    if "urls" not in params:
+        return [_file(params.get("url"), params.get("format"))]
+    if "url" in params:
+        raise ShapeError("Configure either url or urls for a bulk source")
     urls = params.get("urls")
     if not isinstance(urls, list) or not urls:
         raise ShapeError("A bulk file set requires a nonempty list of URLs")
@@ -80,16 +85,14 @@ def plan(source: Source) -> list[TaskSpec]:
     if source.date_from and source.date_from > load_settings().backfill_as_of:
         return []
     if "urls" in source.config:
-        if "url" in source.config:
-            raise ShapeError("Configure either url or urls for a bulk source")
-        files = _files(source.config)
+        files = file_tasks(source.config)
         if len(files) == 1:
             return files
         params: Params = {
             k: source.config[k] for k in ("urls", "format") if k in source.config
         }
         return [TaskSpec(kind="files", params=params, host=files[0].host)]
-    return [_file(source.config.get("url"), source.config.get("format"))]
+    return file_tasks(source.config)
 
 
 def run(task: Task, fetch: Fetcher) -> Result:
@@ -99,7 +102,7 @@ def run(task: Task, fetch: Fetcher) -> Result:
     if task.kind == "files":
         children = [
             replace(spec, lane=task.lane, priority=task.priority)
-            for spec in _files(task.params)
+            for spec in file_tasks(task.params)
         ]
         return Result(
             Outcome.SPLIT, next_tasks=children, note=f"{len(children)} fixed file URLs"

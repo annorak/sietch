@@ -105,6 +105,7 @@ class Result:
     candidates: list[Candidate] = field(default_factory=list)
     verification: Verification | None = None
     failure_scope: Literal["source", "task"] = "source"
+    month_counts: dict[str, int] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -196,6 +197,8 @@ class Task:
     saved_count: int | None
     created_at: datetime
     finished_at: datetime | None
+
+    month_counts: dict[str, int] | None = None
 
     @property
     def source_id(self) -> str:

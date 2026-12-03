@@ -11,6 +11,7 @@ import psycopg
 import structlog
 from prometheus_client import start_http_server
 
+from permits.checks.tier1 import run_tier1
 from permits.cli.discover import discovery_finders
 from permits.connectors.registry import build_registry
 from permits.core.config import Settings
@@ -54,6 +55,10 @@ def serve(settings: Settings, lane: Lane) -> None:
             resources.enter_context(connect()),
             max_claim_seconds=settings.max_claim_seconds,
             backfill_as_of=settings.backfill_as_of,
+            on_source_finished=partial(
+                run_tier1,
+                empty_month_neighbor_threshold=settings.empty_month_neighbor_threshold,
+            ),
         )
         fetch_db = resources.enter_context(connect())
         hosts = resources.enter_context(

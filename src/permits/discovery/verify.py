@@ -3,6 +3,7 @@
 import re
 import unicodedata
 from collections.abc import Mapping
+from datetime import date
 from difflib import SequenceMatcher
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -19,6 +20,7 @@ from permits.connectors import (
 )
 from permits.connectors.base import Connector
 from permits.connectors.mock import MockConnector
+from permits.core.config import load_settings
 from permits.core.models import (
     Candidate,
     Fetched,
@@ -35,6 +37,7 @@ from permits.core.models import (
 from permits.discovery.fingerprints import load_fingerprints, match_platform
 from permits.fetch.errors import BlockedError, GoneError, ShapeError
 from permits.fetch.fetcher import Fetcher
+from permits.fetch.validators import validate_bulk_file
 
 
 def _identity_words(text: str) -> list[str]:
@@ -87,7 +90,7 @@ def issuer_matches(name: str, kind: str, observed: str | None) -> bool:
 
 
 def _cells_have_evidence(params: Params, config: Params) -> bool:
-    if params.get("finder") == "finder-registry":
+    if params.get("finder") in {"finder-registry", "operator-declaration"}:
         return True
     cells = params.get("cells")
     text = config.get("permit_type_evidence")
@@ -158,6 +161,92 @@ class VerifyConnector:
     def plan(self, source: Source) -> list[TaskSpec]:
         return []
 
+    def _verify_bulk(
+        self, task: Task, fetch: Fetcher, url: str, name: str, kind: str
+    ) -> Result:
+        config = task.params.get("config")
+        review = config.get("bulk_review") if isinstance(config, dict) else None
+        publisher = review.get("publisher") if isinstance(review, dict) else None
+        scope = review.get("scope") if isinstance(review, dict) else None
+        evidence_url = review.get("evidence_url") if isinstance(review, dict) else None
+        if (
+            task.params.get("finder") not in {"finder-registry", "operator-declaration"}
+            or not isinstance(config, dict)
+            or not isinstance(review, dict)
+            or not isinstance(publisher, str)
+            or not issuer_matches(name, kind, publisher)
+            or not isinstance(scope, str)
+            or not scope.strip()
+            or not isinstance(evidence_url, str)
+        ):
+            return self._decision(
+                "needs_review",
+                "Direct file needs reviewed publisher and record schema evidence; bulk content was not downloaded",
+                platform="bulk_file",
+                final_url=url,
+            )
+        try:
+            evidence = urlsplit(evidence_url)
+            _ = evidence.port
+        except ValueError as error:
+            raise ShapeError("Bulk evidence URL is invalid") from error
+        if (
+            evidence.scheme not in {"http", "https"}
+            or not evidence.hostname
+            or evidence.username is not None
+            or any(char.isspace() for char in evidence_url)
+            or not task.params.get("cells")
+        ):
+            return self._decision(
+                "needs_review",
+                "Bulk declaration needs public evidence and cells",
+                platform="bulk_file",
+                final_url=url,
+            )
+        files = bulk_file.file_tasks(config)
+        representative = files[0].params
+        if representative["url"] != url:
+            return self._decision(
+                "needs_review",
+                "Bulk review is not bound to the candidate URL",
+                platform="bulk_file",
+                final_url=url,
+            )
+        start, end = review.get("date_from"), review.get("date_to")
+        earliest_date = None
+        if start is not None or end is not None:
+            try:
+                if not isinstance(start, str) or not isinstance(end, str):
+                    raise TypeError("Both date_from and date_to are required")
+                date_from, date_to = date.fromisoformat(start), date.fromisoformat(end)
+                if date_from.isoformat() != start or date_to.isoformat() != end:
+                    raise ValueError("Coverage bounds must use YYYY-MM-DD")
+                cutoff = load_settings().backfill_as_of
+                if not date_from <= cutoff <= date_to:
+                    raise ValueError("Reviewed range must include BACKFILL_AS_OF")
+            except (TypeError, ValueError) as error:
+                return self._decision(
+                    "needs_review",
+                    f"Bulk date evidence is invalid: {error}",
+                    platform="bulk_file",
+                    final_url=url,
+                )
+            earliest_date = start
+        file_format = representative["format"]
+        assert isinstance(file_format, str)
+        page = fetch.get(url, validate=validate_bulk_file(file_format))
+        return Result(
+            Outcome.DONE,
+            verification=Verification(
+                status="verified",
+                reason="Reviewed publisher and record scope; representative file envelope validated. Historical completeness requires coverage review.",
+                platform="bulk_file",
+                earliest_date=earliest_date,
+                config=config,
+                final_url=page.final_url,
+            ),
+        )
+
     def run(self, task: Task, fetch: Fetcher) -> Result:
         url, name, kind = (
             task.params.get(key) for key in ("url", "issuer_name", "issuer_kind")
@@ -179,7 +268,13 @@ class VerifyConnector:
         platform: str | None = None
         fingerprinted_page: Fetched | None = None
         try:
-            platform = match_platform(url, None, self._rules)
+            declared_mock = (
+                task.params.get("finder") == "operator-declaration"
+                and task.params.get("platform_guess") == "mock"
+            )
+            platform = (
+                "mock" if declared_mock else match_platform(url, None, self._rules)
+            )
             if (
                 platform == "bulk_file"
                 or platform is None
@@ -192,12 +287,7 @@ class VerifyConnector:
                     )
                 )
             ):
-                return self._decision(
-                    "needs_review",
-                    "Direct file needs reviewed publisher and record schema evidence; bulk content was not downloaded",
-                    platform="bulk_file",
-                    final_url=final_url,
-                )
+                return self._verify_bulk(task, fetch, url, name, kind)
             if platform is None:
                 fingerprinted_page = fetch.get(url)
                 final_url = fingerprinted_page.final_url
@@ -228,7 +318,10 @@ class VerifyConnector:
             observed_url = probe.config.get("url", probe.config.get("base_url"))
             if isinstance(observed_url, str):
                 final_url = observed_url
-            if match_platform(final_url, None, self._rules) != platform:
+            if (
+                not declared_mock
+                and match_platform(final_url, None, self._rules) != platform
+            ):
                 if (
                     fingerprinted_page is None
                     or fingerprinted_page.final_url != final_url
@@ -298,9 +391,10 @@ class VerifyConnector:
                 "observed_issuer": probe.issuer_hint,
             }
             reviewed = task.params.get("config")
-            if task.params.get("finder") == "finder-registry" and isinstance(
-                reviewed, dict
-            ):
+            if task.params.get("finder") in {
+                "finder-registry",
+                "operator-declaration",
+            } and isinstance(reviewed, dict):
                 config = {**reviewed, **config}
             return Result(
                 Outcome.DONE,

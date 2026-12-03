@@ -1,0 +1,59 @@
+# Reviewed official catalogs on 2026-12-02. Snapshot files are not historical archives.
+# Load federal inventory and config/agencies/US.yaml, then generate cells first.
+sources:
+  # https://echo.epa.gov/tools/data-downloads
+  # https://echo.epa.gov/tools/data-downloads/icis-npdes-download-summary
+  - issuer_id: us-federal-agency-epa
+    url: https://echo.epa.gov/files/echodownloads/npdes_downloads.zip
+    platform: bulk_file
+    config:
+      format: zip
+      urls:
+        - https://echo.epa.gov/files/echodownloads/npdes_downloads.zip
+        - https://echo.epa.gov/files/echodownloads/npdes_eff_downloads.zip
+        - https://echo.epa.gov/files/echodownloads/npdes_master_general_permits.zip
+      bulk_review:
+        publisher: EPA
+        evidence_url: https://echo.epa.gov/tools/data-downloads/icis-npdes-download-summary
+        scope: ICIS-NPDES national permit, facility and compliance tables, effluent violations, and master general permits. Permit keys include EXTERNAL_PERMIT_NMBR and NPDES_ID.
+        date_coverage: Current permit records; master general permits include current and historical versions. Earliest complete year unverified.
+    cells:
+      - issuer_id: us-federal-agency-epa
+        permit_type: npdes_discharge
+  # All 14 complete license archives listed by the official directory on review date.
+  # Verification probes the paging archive. Download tasks validate every archive.
+  # https://data.fcc.gov/download/pub/uls/complete/
+  # https://wireless.fcc.gov/uls/documentation/pa_intro24.pdf
+  - issuer_id: us-federal-agency-fcc
+    url: https://data.fcc.gov/download/pub/uls/complete/l_paging.zip
+    platform: bulk_file
+    config:
+      format: zip
+      urls:
+        - https://data.fcc.gov/download/pub/uls/complete/l_paging.zip
+        - https://data.fcc.gov/download/pub/uls/complete/l_LMbcast.zip
+        - https://data.fcc.gov/download/pub/uls/complete/l_LMcomm.zip
+        - https://data.fcc.gov/download/pub/uls/complete/l_LMpriv.zip
+        - https://data.fcc.gov/download/pub/uls/complete/l_aircr.zip
+        - https://data.fcc.gov/download/pub/uls/complete/l_amat.zip
+        - https://data.fcc.gov/download/pub/uls/complete/l_cell.zip
+        - https://data.fcc.gov/download/pub/uls/complete/l_coast.zip
+        - https://data.fcc.gov/download/pub/uls/complete/l_frc.zip
+        - https://data.fcc.gov/download/pub/uls/complete/l_gmrs.zip
+        - https://data.fcc.gov/download/pub/uls/complete/l_market.zip
+        - https://data.fcc.gov/download/pub/uls/complete/l_mdsitfs.zip
+        - https://data.fcc.gov/download/pub/uls/complete/l_micro.zip
+        - https://data.fcc.gov/download/pub/uls/complete/l_ship.zip
+      bulk_review:
+        publisher: FCC
+        evidence_url: https://wireless.fcc.gov/uls/documentation/pa_intro24.pdf
+        scope: ULS complete weekly wireless license archives by radio service. ZIP members are pipe-delimited DAT tables with two-character record codes; HD identifies license headers.
+        date_coverage: Weekly complete database snapshots. Retention and earliest complete historical year unverified; applications and daily deltas are separate products.
+    cells:
+      - issuer_id: us-federal-agency-fcc
+        permit_type: wireless_license
+# TODO: Map state NPDES issuers only after validating record-level issuing agency
+# and historical retention. A nationwide publisher does not prove all state cells.
+# TODO: Find official permit-level exports and verify historical ranges for
+# USACE Section 404 permits, FERC hydropower licenses, and FAA obstructions.
+# TODO: Reconcile the remaining publishers with the federal authorization inventory.

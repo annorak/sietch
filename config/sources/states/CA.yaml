@@ -1,0 +1,24 @@
+# Researched example only. Official catalog reviewed 2026-12-02.
+# Catalog publishes dated resource filenames; rediscover when this snapshot moves.
+# No complete historical year range is asserted.
+sources:
+  - issuer_id: us-ca-agency-swrcb
+    url: https://publish.data.ca.gov/dataset/dd553361-ddc6-4fe6-a95f-c9bf3342e0d1/resource/8a0ed456-ca69-4b29-9c5b-5de3958dc963/download/construction_application_specific_data_2026-11-30.csv
+    platform: bulk_file
+    config:
+      format: csv
+      url: https://publish.data.ca.gov/dataset/dd553361-ddc6-4fe6-a95f-c9bf3342e0d1/resource/8a0ed456-ca69-4b29-9c5b-5de3958dc963/download/construction_application_specific_data_2026-11-30.csv
+      bulk_review:
+        publisher: California State Water Resources Control Board
+        evidence_url: https://data.ca.gov/dataset/stormwater-regulatory-including-enforcement-actions-information-and-water-quality-results
+        scope: SMARTS Construction Discharge - Facility Information. State catalog identifies the publisher and downloadable CSV for construction stormwater regulatory records.
+        date_coverage: Published snapshot dated 2026-11-30. Earliest record and historical completeness unverified.
+    cells:
+      - issuer_id: us-ca-agency-swrcb
+        permit_type: stormwater_construction
+# TODO: Review file schema, historical retention and regional issuer attribution
+# before asserting any regional board or broader NPDES service area.
+# TODO: Research remaining California sources and all other states/territories.
+# NJ construction reports are statistical aggregates, not individual permit records:
+# https://www.nj.gov/dca/codes/reporter/building_permits.shtml
+# TODO: Locate a reviewed permit-level NJ export before creating NJ source cells.

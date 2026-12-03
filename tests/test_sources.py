@@ -1,0 +1,364 @@
+"""Operator declarations, idempotent planning and source claim controls."""
+
+from datetime import date
+
+import pytest
+
+from permits.cli.source_operations import (
+    add_source,
+    get_source,
+    plan_source,
+    set_source_paused,
+    verify_source,
+)
+from permits.core.source_registry import RegistryEntry
+from permits.db.queue import Queue
+
+pytest_plugins = ("test_migrations",)
+
+
+@pytest.fixture
+def source_queue(db):
+    db.execute(
+        "INSERT INTO cells (issuer_id, permit_type) VALUES ('city', 'test_type')"
+    )
+    db.commit()
+    db.autocommit = True
+    return Queue(db, max_claim_seconds=600, backfill_as_of=date(2026, 11, 30))
+
+
+def declaration(**changes):
+    fields = {
+        "issuer_id": "city",
+        "platform": "bulk_file",
+        "url": "https://data.test/permits.csv",
+        "config": {"url": "https://data.test/permits.csv"},
+        "cells": [{"issuer_id": "city", "permit_type": "test_type"}],
+    }
+    return RegistryEntry.model_validate(fields | changes)
+
+
+def test_add_is_idempotent_and_retains_probe_evidence(db, source_queue):
+    entry = declaration()
+    source_id = add_source(db, entry, source_queue)
+    assert add_source(db, entry, source_queue) == source_id
+    assert db.execute("SELECT count(*) FROM candidates").fetchone() == (1,)
+    assert db.execute("SELECT count(*) FROM tasks").fetchone() == (1,)
+    task = source_queue.claim("discovery", "verifier")
+    assert task is not None
+    assert task.params["config"] == entry.config
+    assert task.params["cells"] == [["city", "test_type"]]
+    assert task.params["finder"] == "operator-declaration"
+    assert verify_source(db, source_id) == "running"
+    assert db.execute("SELECT attempts FROM tasks").fetchone() == (1,)
+
+
+def test_repeated_add_rejects_changed_evidence(db, source_queue):
+    entry = declaration()
+    add_source(db, entry, source_queue)
+    with pytest.raises(ValueError, match="different config"):
+        add_source(
+            db, declaration(config=entry.config | {"format": "csv"}), source_queue
+        )
+    assert db.execute("SELECT count(*) FROM tasks").fetchone() == (1,)
+
+
+def test_unknown_cell_rolls_back_declaration(db, source_queue):
+    with pytest.raises(ValueError, match="Unknown or retired cells"):
+        add_source(
+            db,
+            declaration(cells=[{"issuer_id": "city", "permit_type": "unknown"}]),
+            source_queue,
+        )
+    assert db.execute("SELECT count(*) FROM candidates").fetchone() == (0,)
+    assert db.execute("SELECT count(*) FROM tasks").fetchone() == (0,)
+
+
+def test_verify_retries_saved_probe_without_replacing_evidence(db, source_queue):
+    source_id = add_source(db, declaration(), source_queue)
+    original = db.execute("SELECT params FROM tasks").fetchone()[0]
+    db.execute("UPDATE tasks SET status='dead', attempts=8, outcome='broken'")
+    assert verify_source(db, source_id) == "queued"
+    assert db.execute(
+        "SELECT status, attempts, outcome, params FROM tasks"
+    ).fetchone() == ("ready", 0, None, original)
+
+
+def test_plan_is_idempotent_and_preserves_finished_tasks(db, source_queue):
+    db.execute(
+        "UPDATE sources SET platform='bulk_file', config='{\"url\":\"https://data.test/permits.csv\"}', host='data.test' WHERE source_id='portal'"
+    )
+    assert plan_source(db, "portal", source_queue, date(2026, 11, 30)) == 1
+    db.execute("UPDATE tasks SET status='done', saved_count=3")
+    assert plan_source(db, "portal", source_queue, date(2026, 11, 30)) == 0
+    assert db.execute("SELECT status, saved_count FROM tasks").fetchone() == ("done", 3)
+
+
+def test_pause_stops_new_claims_and_resume_restores_them(db, source_queue):
+    db.execute(
+        "UPDATE sources SET platform='bulk_file', config='{\"url\":\"https://data.test/permits.csv\"}', host='data.test' WHERE source_id='portal'"
+    )
+    plan_source(db, "portal", source_queue, date(2026, 11, 30))
+    set_source_paused(db, "portal", paused=True)
+    assert source_queue.claim("http", "worker") is None
+    set_source_paused(db, "portal", paused=False)
+    assert source_queue.claim("http", "worker") is not None
+
+
+def test_resume_does_not_clear_blocked_state(db, source_queue):
+    db.execute("UPDATE sources SET status='blocked' WHERE source_id='portal'")
+    with pytest.raises(ValueError, match="Cannot resume blocked"):
+        set_source_paused(db, "portal", paused=False)
+    assert get_source(db, "portal").status == "blocked"
+
+
+def test_sources_cli_exposes_all_eight_commands():
+    from typer.testing import CliRunner
+
+    from permits.cli.sources import sources_app
+
+    result = CliRunner().invoke(sources_app, ["--help"])
+    assert result.exit_code == 0
+    for command in (
+        "add",
+        "verify",
+        "plan",
+        "replan",
+        "pause",
+        "resume",
+        "show",
+        "replay",
+    ):
+        assert command in result.output
+
+
+def test_cli_add_and_show_pending_declaration(db, source_queue, database_url):
+    import json
+
+    import typer
+    from typer.testing import CliRunner
+
+    from permits.cli.sources import sources_app
+    from permits.core.config import Settings
+
+    app = typer.Typer()
+    app.add_typer(sources_app, name="sources")
+
+    @app.callback()
+    def configure(ctx: typer.Context):
+        ctx.obj = Settings(database_url=database_url)
+
+    runner = CliRunner()
+    result = runner.invoke(
+        app,
+        [
+            "sources",
+            "add",
+            "--issuer",
+            "city",
+            "--platform",
+            "bulk_file",
+            "--config",
+            json.dumps(
+                {
+                    "url": "https://data.test/permits.csv",
+                    "bulk_review": {
+                        "publisher": "Draft publisher",
+                        "evidence_url": "https://data.test/about",
+                        "date_from": "2000-01-01",
+                        "date_to": "2020-01-31",
+                    },
+                }
+            ),
+            "--cells",
+            "test_type",
+            "--publisher",
+            "Test City",
+            "--record-scope",
+            "Building permits, permit_id and issued_date",
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    source_id = result.output.split(":", 1)[0]
+    result = runner.invoke(app, ["sources", "show", source_id])
+    assert result.exit_code == 0, result.output
+    shown = json.loads(result.output)
+    assert shown["verification"]["status"] == "new"
+    assert shown["verification"]["finder"] == "operator-declaration"
+    params = db.execute("SELECT params FROM tasks").fetchone()[0]
+    assert params["config"]["bulk_review"] == {
+        "publisher": "Test City",
+        "evidence_url": "https://data.test/about",
+        "scope": "Building permits, permit_id and issued_date",
+        "date_from": "2000-01-01",
+        "date_to": "2020-01-31",
+    }
+    first_probe = shown["verification_task"]["task_id"]
+    db.execute("UPDATE tasks SET status='done'")
+    db.execute("UPDATE candidates SET status='needs_review'")
+    corrected = declaration(config=params["config"] | {"format": "csv"})
+    assert add_source(db, corrected, source_queue) == source_id
+    result = runner.invoke(app, ["sources", "show", source_id])
+    assert result.exit_code == 0, result.output
+    shown = json.loads(result.output)
+    assert shown["verification_task"]["task_id"] > first_probe
+    assert shown["verification_task"]["params"]["config"] == corrected.config
+    assert len(shown["verification_tasks"]) == 2
+
+
+def test_cli_rejects_nonobject_config_before_connecting():
+    from typer.testing import CliRunner
+
+    from permits.cli.sources import sources_app
+
+    result = CliRunner().invoke(
+        sources_app,
+        [
+            "add",
+            "--issuer",
+            "city",
+            "--platform",
+            "bulk_file",
+            "--config",
+            "[]",
+            "--cells",
+            "building",
+        ],
+    )
+    assert result.exit_code != 0
+    assert "JSON object" in result.output
+
+
+def test_verify_preserves_ready_probe_attempts_and_backoff(db, source_queue):
+    source_id = add_source(db, declaration(), source_queue)
+    db.execute("UPDATE tasks SET attempts=3, next_attempt_at=now()+interval '1 hour'")
+    before = db.execute("SELECT attempts, next_attempt_at FROM tasks").fetchone()
+    assert verify_source(db, source_id) == "queued"
+    assert (
+        db.execute("SELECT attempts, next_attempt_at FROM tasks").fetchone() == before
+    )
+
+
+def test_show_includes_persisted_check_evidence(db, source_queue, database_url):
+    import json
+
+    import typer
+    from typer.testing import CliRunner
+
+    from permits.cli.sources import sources_app
+    from permits.core.config import Settings
+
+    db.execute(
+        "INSERT INTO completeness_checks (source_id, check_name, passed, details) VALUES ('portal', 'task_states', false, '{\"dead\":1}')"
+    )
+    app = typer.Typer()
+    app.add_typer(sources_app, name="sources")
+
+    @app.callback()
+    def configure(ctx: typer.Context):
+        ctx.obj = Settings(database_url=database_url)
+
+    result = CliRunner().invoke(app, ["sources", "show", "portal"])
+    assert result.exit_code == 0, result.output
+    shown = json.loads(result.output)
+    assert shown["checks"][0]["check_name"] == "task_states"
+    assert shown["checks"][0]["details"] == {"dead": 1}
+
+
+@pytest.mark.parametrize("candidate_status", ["rejected", "needs_review"])
+def test_terminal_declaration_can_be_amended_and_latest_probe_retried(
+    db, source_queue, candidate_status
+):
+    entry = declaration()
+    source_id = add_source(db, entry, source_queue)
+    old_id, old_params = db.execute("SELECT task_id, params FROM tasks").fetchone()
+    db.execute("UPDATE tasks SET status='done', outcome='done', finished_at=now()")
+    db.execute(
+        "UPDATE candidates SET status=%s, reject_reason='Missing reviewed evidence'",
+        (candidate_status,),
+    )
+    corrected = declaration(
+        config=entry.config
+        | {
+            "bulk_review": {
+                "publisher": "Test City",
+                "evidence_url": "https://data.test/about",
+                "scope": "Building permits",
+            }
+        }
+    )
+
+    assert add_source(db, corrected, source_queue) == source_id
+    assert add_source(db, corrected, source_queue) == source_id
+    old, latest = db.execute(
+        "SELECT task_id, status, params FROM tasks ORDER BY task_id"
+    ).fetchall()
+    assert old == (old_id, "done", old_params)
+    assert latest[1] == "ready"
+    assert latest[2]["config"] == corrected.config
+    assert latest[2]["declaration_revision"] == old_id
+    assert db.execute("SELECT status, reject_reason FROM candidates").fetchone() == (
+        "new",
+        None,
+    )
+    db.execute(
+        "UPDATE tasks SET status='dead', attempts=8, outcome='broken' WHERE task_id=%s",
+        (latest[0],),
+    )
+    db.execute("UPDATE candidates SET status='needs_review'")
+    assert verify_source(db, source_id) == "queued"
+    assert db.execute(
+        "SELECT task_id, status, attempts FROM tasks ORDER BY task_id"
+    ).fetchall() == [(old_id, "done", 0), (latest[0], "ready", 0)]
+    assert add_source(db, corrected, source_queue) == source_id
+    assert db.execute("SELECT count(*) FROM tasks").fetchone() == (2,)
+
+
+def test_amendment_rejects_candidate_with_materialized_source(db, source_queue):
+    entry = declaration()
+    source_id = add_source(db, entry, source_queue)
+    db.execute("UPDATE tasks SET status='done'")
+    db.execute("UPDATE candidates SET status='needs_review'")
+    db.execute(
+        "INSERT INTO sources (source_id, platform, config) VALUES (%s, 'bulk_file', '{}')",
+        (source_id,),
+    )
+    with pytest.raises(ValueError, match="only terminal unverified"):
+        add_source(
+            db, declaration(config=entry.config | {"format": "csv"}), source_queue
+        )
+    assert db.execute("SELECT count(*) FROM tasks").fetchone() == (1,)
+
+
+@pytest.mark.parametrize("task_status", ["ready", "running"])
+def test_amendment_rejects_active_probe_even_with_terminal_candidate(
+    db, source_queue, task_status
+):
+    entry = declaration()
+    add_source(db, entry, source_queue)
+    db.execute("UPDATE tasks SET status=%s", (task_status,))
+    db.execute("UPDATE candidates SET status='needs_review'")
+    with pytest.raises(ValueError, match="only terminal unverified"):
+        add_source(
+            db, declaration(config=entry.config | {"format": "csv"}), source_queue
+        )
+    assert db.execute("SELECT count(*) FROM tasks").fetchone() == (1,)
+
+
+def test_amendment_back_to_previous_config_gets_new_probe(db, source_queue):
+    original = declaration()
+    source_id = add_source(db, original, source_queue)
+    db.execute("UPDATE tasks SET status='done'")
+    db.execute("UPDATE candidates SET status='needs_review'")
+    corrected = declaration(config=original.config | {"format": "csv"})
+    add_source(db, corrected, source_queue)
+    db.execute("UPDATE tasks SET status='done'")
+    db.execute("UPDATE candidates SET status='rejected'")
+    assert add_source(db, original, source_queue) == source_id
+    assert db.execute("SELECT count(*) FROM tasks").fetchone() == (3,)
+    assert (
+        db.execute(
+            "SELECT params->'config' FROM tasks ORDER BY task_id DESC LIMIT 1"
+        ).fetchone()[0]
+        == original.config
+    )

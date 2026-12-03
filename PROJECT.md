@@ -1481,6 +1481,15 @@ Follow the [Phase 1 runbook](docs/phase1-notes.md) to ingest the seed files, val
 
 `permits sources add --issuer <issuer_id> --platform <platform> --config '<json>' --cells building,electrical`, then `permits sources verify <source_id>`, then `permits sources plan <source_id>`.
 
+Generate the cells before adding the source. For a cell outside the publishing
+issuer, use `issuer_id:permit_type` in `--cells`. Supply `--url` when the
+connector config has no single `url` or `base_url`. The add command prints the
+source ID and queues a probe. A discovery worker performs the probe. Use
+`sources show` to see the verification decision before planning download tasks.
+Repeated plans insert only missing tasks. Pausing stops new claims and lets
+in-flight tasks finish. For the reviewed file declaration format, see the
+[bulk connector reference](docs/connectors/bulk_file.md).
+
 **P11. Adding a connector for a new platform**
 
 Follow the connector checklist in Appendix B: build with fixtures, register it, add its fingerprint rule to discovery, pass the verification suite, run a smoke test, get a review, deploy, then re-run verify on candidates that match the new platform.
@@ -1512,6 +1521,31 @@ Pause the affected hosts and sources immediately. Forward the notice to counsel 
 | `permits requests new` / `file` / `update` / `due` / `ingest` / `list` | Records request tracker (section 13) |
 | `permits fetches --task <id>` / `--source <id>` / `--issuer <id>` / `--origin <origin>` | Lists manifest rows (staged and committed) |
 | `permits report cells` / `sources` / `coverage` / `signoff` | Reports |
+
+**Tier 1 and coverage reports**
+
+Apply migration `0007_task_month_counts` before starting updated workers.
+Dated downloads store counts by issue month with the task outcome. When a
+source has no pending tasks, the worker records four check results in the same
+transaction as the final outcome. Split parents use the counts of their
+completed children. For pre-migration work, a saved count establishes a
+single-month total. A multi-month window without monthly evidence needs review.
+Set `EMPTY_MONTH_NEIGHBOR_THRESHOLD` to change the default of 50.
+
+`permits checks run --tier 1` checks every permit source. Add `--source <id>`
+to check one. The command prints the evidence and exits with status 1 when any
+check fails. `permits sources show <id>` includes the latest results. A passing
+source contributes its reviewed interval to each linked cell. Disjoint intervals
+produce a partial cell with the individual ranges in its evidence.
+
+`permits report sources` groups sources by platform and status and lists their
+task backlogs. `permits report coverage` reports overall coverage and coverage
+by issuer level and state. Plain coverage is the percentage of active,
+applicable cells marked `covered`. Population-weighted coverage weights each
+such cell by its issuer's population. Cells with unknown population count
+toward plain coverage and appear in `missing_population_cells`. A zero
+denominator produces JSON `null`. Use `--permit-type building` for the
+building-permit metric.
 
 ---
 

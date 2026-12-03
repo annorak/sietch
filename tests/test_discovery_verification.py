@@ -696,3 +696,172 @@ def test_self_hosted_portal_redirect_uses_saved_final_page_marker():
     assert result.verification.status == "verified"
     assert result.verification.final_url == final
     assert [url for url, params in fetch.calls] == [short, final]
+
+
+def bulk_task(**overrides):
+    return task(
+        url=BASE + "/records.zip",
+        platform_guess="bulk_file",
+        finder=overrides.pop("finder", "finder-registry"),
+        config=overrides.pop(
+            "config",
+            {
+                "format": "zip",
+                "urls": [BASE + "/records.zip", BASE + "/second.zip"],
+                "bulk_review": {
+                    "publisher": "City of Example",
+                    "evidence_url": BASE + "/documentation",
+                    "scope": "Permit IDs, types and issue dates in the documented archive",
+                    "date_coverage": "Earliest complete year unknown",
+                },
+            },
+        ),
+        **overrides,
+    )
+
+
+def zip_body():
+    from zipfile import ZipFile
+
+    body = io.BytesIO()
+    with ZipFile(body, "w") as archive:
+        archive.writestr("permits.csv", "permit_id,issued_date\nP-1,2020-01-01\n")
+    return body.getvalue()
+
+
+@pytest.mark.parametrize("finder", ["finder-registry", "operator-declaration"])
+def test_reviewed_bulk_validates_one_file_and_preserves_full_inventory(finder):
+    declaration = bulk_task(finder=finder)
+    url = declaration.params["url"]
+    fetch = FixtureFetcher({url: fetched(url, zip_body(), "application/zip")})
+    result = VerifyConnector().run(declaration, fetch)
+    assert result.verification.status == "verified"
+    assert result.verification.config == declaration.params["config"]
+    assert len(result.verification.config["urls"]) == 2
+    assert result.verification.earliest_date is None
+    assert fetch.calls == [(url, None)]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"publisher": "County of Elsewhere"},
+        {"scope": ""},
+        {"evidence_url": "file:///evidence"},
+        {"publisher": None},
+    ],
+)
+def test_bulk_review_requires_identity_scope_and_public_evidence(change):
+    declaration = bulk_task()
+    declaration.params["config"]["bulk_review"].update(change)
+    fetch = FixtureFetcher({})
+    result = VerifyConnector().run(declaration, fetch)
+    assert result.verification.status == "needs_review"
+    assert fetch.calls == []
+
+
+def test_discovered_bulk_cannot_claim_a_review_marker():
+    declaration = bulk_task(finder="finder-socrata-catalog")
+    fetch = FixtureFetcher({})
+    result = VerifyConnector().run(declaration, fetch)
+    assert result.verification.status == "needs_review"
+    assert fetch.calls == []
+
+
+@pytest.mark.parametrize("body", [b"not a ZIP", b"<html>Maintenance</html>"])
+def test_reviewed_bulk_still_rejects_invalid_file_envelope(body):
+    declaration = bulk_task()
+    url = declaration.params["url"]
+    fetch = FixtureFetcher({url: fetched(url, body, "application/zip")})
+    result = VerifyConnector().run(declaration, fetch)
+    assert result.outcome == Outcome.BROKEN
+    assert result.verification.status == "needs_review"
+
+
+def test_bulk_review_is_bound_to_first_declared_url():
+    declaration = bulk_task()
+    declaration.params["config"]["urls"][0] = BASE + "/other.zip"
+    fetch = FixtureFetcher({})
+    assert (
+        VerifyConnector().run(declaration, fetch).verification.status == "needs_review"
+    )
+    assert fetch.calls == []
+
+
+def test_operator_declared_mock_probes_local_host_and_confirms_identity():
+    url = "http://127.0.0.1:8123"
+    fetch = FixtureFetcher(
+        {
+            url + "/search": fetched(
+                url + "/search",
+                {
+                    "platform": "mock",
+                    "total": 1,
+                    "max_results": 10,
+                    "records": [{"permit_id": "P-1", "permit_type": "building"}],
+                    "issuer": "City of Example",
+                    "earliest_date": "2020-01-01",
+                },
+            )
+        }
+    )
+    result = VerifyConnector().run(
+        task(
+            url=url,
+            platform_guess="mock",
+            finder="operator-declaration",
+        ),
+        fetch,
+    )
+    assert result.verification.status == "verified"
+    assert result.verification.config["base_url"] == url
+    assert result.verification.earliest_date == "2020-01-01"
+    assert len(fetch.calls) == 1
+
+
+@pytest.mark.parametrize(
+    "start,end",
+    [
+        ("2020-01-01", None),
+        (None, "2026-11-30"),
+        ("invalid", "2026-11-30"),
+        ("2027-01-01", "2020-01-01"),
+        ("2020-01-01", "2026-11-29"),
+        ("2026-12-01", "2027-01-01"),
+    ],
+)
+def test_reviewed_bulk_rejects_incomplete_or_insufficient_bounds(
+    monkeypatch, start, end
+):
+    monkeypatch.setenv("BACKFILL_AS_OF", "2026-11-30")
+    declaration = bulk_task()
+    declaration.params["config"]["bulk_review"].update(date_from=start, date_to=end)
+    fetch = FixtureFetcher({})
+    result = VerifyConnector().run(declaration, fetch)
+    assert result.verification.status == "needs_review"
+    assert result.verification.earliest_date is None
+    assert fetch.calls == []
+
+
+def test_reviewed_bulk_exposes_only_explicit_coverage_start(monkeypatch):
+    monkeypatch.setenv("BACKFILL_AS_OF", "2024-06-30")
+    declaration = bulk_task()
+    declaration.params["config"]["bulk_review"].update(
+        date_from="2010-01-01",
+        date_to="2024-06-30",
+    )
+    url = declaration.params["url"]
+    fetch = FixtureFetcher({url: fetched(url, zip_body(), "application/zip")})
+    result = VerifyConnector().run(declaration, fetch)
+    assert result.verification.status == "verified"
+    assert result.verification.earliest_date == "2010-01-01"
+
+
+def test_reviewed_bulk_infers_single_file_extension():
+    declaration = bulk_task()
+    declaration.params["config"].pop("format")
+    declaration.params["config"].pop("urls")
+    url = declaration.params["url"]
+    declaration.params["config"]["url"] = url
+    fetch = FixtureFetcher({url: fetched(url, zip_body(), "application/zip")})
+    assert VerifyConnector().run(declaration, fetch).verification.status == "verified"

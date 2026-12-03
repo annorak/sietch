@@ -25,7 +25,12 @@ discover_app = typer.Typer(no_args_is_help=True)
 def discovery_finders(db: psycopg.Connection) -> list[Finder]:
     issuers = load_registry(db)
     codes = [code for (code,) in db.execute("SELECT code FROM permit_types")]
-    finders: list[Finder] = [_registry_finder(db), *catalog_finders(issuers, codes)]
+    # Registry references are checked when scheduling F1. A worker can also
+    # receive a manually declared source before the national seeds are loaded.
+    finders: list[Finder] = [
+        RegistryFinder(load_registry_entries()),
+        *catalog_finders(issuers, codes),
+    ]
     _register_sources(db, finders)
     return finders
 

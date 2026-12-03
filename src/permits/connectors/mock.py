@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+from collections import Counter
 from dataclasses import dataclass
 from datetime import date
 from typing import BinaryIO
@@ -71,13 +72,14 @@ def _search(fetch: Fetcher, base_url: str, params: Params | None = None) -> Para
     return data
 
 
-def _csv_count(body: BinaryIO, window: Window) -> int:
+def _csv_counts(body: BinaryIO, window: Window) -> dict[str, int]:
     wrapper = io.TextIOWrapper(body, encoding="utf-8-sig", newline="")
     try:
         reader = csv.DictReader(wrapper, strict=True)
         if reader.fieldnames != _FIELDS:
             raise ShapeError("Mock export has unexpected CSV columns")
         seen: set[str] = set()
+        months: Counter[str] = Counter()
         for row in reader:
             if None in row or any(not row[name] for name in _FIELDS):
                 raise ShapeError("Mock export has an incomplete CSV row")
@@ -88,7 +90,8 @@ def _csv_count(body: BinaryIO, window: Window) -> int:
             if permit_id in seen:
                 raise ShapeError("Mock export contains duplicate permit IDs")
             seen.add(permit_id)
-        return len(seen)
+            months[issued.isoformat()[:7]] += 1
+        return dict(months)
     except (ValueError, UnicodeError, csv.Error) as error:
         raise ShapeError("Mock export is not valid CSV") from error
     finally:
@@ -128,12 +131,12 @@ class _Portal:
         assert isinstance(total, int)
         return total
 
-    def export(self, fetch: Fetcher, window: Window) -> int:
-        saved_count: int
+    def export(self, fetch: Fetcher, window: Window) -> dict[str, int]:
+        months: dict[str, int]
 
         def validate(body: BinaryIO) -> None:
-            nonlocal saved_count
-            saved_count = _csv_count(body, window)
+            nonlocal months
+            months = _csv_counts(body, window)
 
         fetch.get(
             self.base_url + "/export",
@@ -145,7 +148,7 @@ class _Portal:
             validate=validate,
             expected_content_type="text/csv",
         )
-        return saved_count
+        return months
 
 
 class MockConnector:

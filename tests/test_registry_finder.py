@@ -55,3 +55,40 @@ def test_invalid_source_entry_fails_with_filename(tmp_path, change):
     )
     with pytest.raises(ValueError, match="federal.yaml"):
         load_registry_entries(tmp_path)
+
+
+def test_checked_in_bulk_inventory_uses_existing_taxonomy_and_seed_ids():
+    from permits.discovery.issuers import parse_research
+
+    entries = load_registry_entries(ROOT / "config/sources")
+    assert {entry.issuer_id for entry in entries} == {
+        "us-federal-agency-epa",
+        "us-federal-agency-fcc",
+        "us-ca-agency-swrcb",
+    }
+    types = {
+        permit["code"]
+        for family in yaml.safe_load((ROOT / "config/taxonomy.yaml").read_bytes())[
+            "families"
+        ].values()
+        for permit in family["permit_types"]
+    }
+    researched = {
+        issuer.issuer_id for issuer in parse_research(ROOT / "config/agencies")
+    }
+    for entry in entries:
+        assert entry.platform == "bulk_file"
+        assert (
+            entry.issuer_id == "us-federal-agency-epa" or entry.issuer_id in researched
+        )
+        assert all(cell.permit_type in types for cell in entry.cells)
+        assert entry.url == entry.config.get("url", entry.config.get("urls", [None])[0])
+        review = entry.config["bulk_review"]
+        assert review["publisher"] and review["scope"] and review["evidence_url"]
+    fcc = next(entry for entry in entries if entry.issuer_id == "us-federal-agency-fcc")
+    assert len(fcc.config["urls"]) == 14
+    assert len(set(fcc.config["urls"])) == 14
+    assert all(
+        url.startswith("https://data.fcc.gov/download/pub/uls/complete/l_")
+        for url in fcc.config["urls"]
+    )

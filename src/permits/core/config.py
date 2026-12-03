@@ -8,6 +8,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from permits.core.models import Lane
 
+DEFAULT_EMPTY_MONTH_NEIGHBOR_THRESHOLD = 50
+
 
 class Settings(BaseSettings):
     """Validate environment variables and optional local .env values at startup."""
@@ -33,6 +35,9 @@ class Settings(BaseSettings):
     lane: Lane = "http"
     worker_id: str = Field(default="local", min_length=1)
 
+    empty_month_neighbor_threshold: int = Field(
+        default=DEFAULT_EMPTY_MONTH_NEIGHBOR_THRESHOLD, ge=0
+    )
     max_claim_seconds: int = Field(default=3600, gt=0)
     metrics_port: int = Field(default=9090, ge=0, le=65535)
 

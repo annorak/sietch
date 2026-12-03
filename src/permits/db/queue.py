@@ -2,6 +2,7 @@
 
 import json
 import random
+from collections.abc import Callable
 from datetime import date, datetime, timedelta
 from hashlib import sha256
 from math import inf
@@ -9,6 +10,7 @@ from uuid import uuid4
 
 from psycopg import Connection
 from psycopg.rows import class_row, dict_row
+from psycopg.types.json import Jsonb
 from pydantic import TypeAdapter
 
 from permits.core.models import (
@@ -47,6 +49,7 @@ class Queue:
         *,
         max_claim_seconds: int,
         backfill_as_of: date | None = None,
+        on_source_finished: Callable[[Connection, str], object] | None = None,
     ) -> None:
         """Use a worker-owned connection that is idle between queue operations."""
         if not 0 < max_claim_seconds < inf:
@@ -54,11 +57,12 @@ class Queue:
         self._connection = connection
         self._max_claim_seconds = max_claim_seconds
         self._backfill_as_of = backfill_as_of
+        self._on_source_finished = on_source_finished
 
-    def enqueue(self, source: Source, specs: list[TaskSpec]) -> None:
+    def enqueue(self, source: Source, specs: list[TaskSpec]) -> int:
         """Insert root tasks idempotently by source, kind and canonical params hash."""
         with self._connection.transaction():
-            self._insert_tasks(source, specs, parent_id=None)
+            return self._insert_tasks(source, specs, parent_id=None)
 
     def reconcile_candidates(self) -> int:
         """Schedule pre-upgrade new candidates that have no durable verifier task."""
@@ -81,9 +85,9 @@ class Queue:
 
     def _insert_tasks(
         self, source: Source, specs: list[TaskSpec], parent_id: int | None
-    ) -> None:
+    ) -> int:
         if not specs:
-            return
+            return 0
         hosts = set()
         rows = []
         for spec in specs:
@@ -128,6 +132,7 @@ class Queue:
                 """,
                 rows,
             )
+            return cur.rowcount
 
     def claim(self, lane: Lane, worker_id: str) -> Task | None:
         """Lease one eligible task from an active source and return its joined source."""
@@ -208,10 +213,19 @@ class Queue:
             status = outcome.value
 
         with self._connection.transaction(), self._connection.cursor() as cur:
+            if (
+                self._on_source_finished is not None
+                and task.source.issuer_id is not None
+                and task.source.platform != "discovery-verify"
+            ):
+                cur.execute(
+                    "SELECT source_id FROM sources WHERE source_id = %s FOR NO KEY UPDATE",
+                    (task.source_id,),
+                )
             cur.execute(
                 """
                 UPDATE tasks SET status = %(status)s::task_status, outcome = %(outcome)s,
-                    saved_count = %(saved)s,
+                    saved_count = %(saved)s, month_counts = %(months)s,
                     expected_count = coalesce(%(expected)s, expected_count),
                     last_error = %(error)s,
                     next_attempt_at = coalesce(now() + %(delay)s::interval, next_attempt_at),
@@ -224,6 +238,9 @@ class Queue:
                     "status": status,
                     "outcome": outcome.value,
                     "saved": result.saved_count,
+                    "months": Jsonb(result.month_counts)
+                    if result.month_counts is not None
+                    else None,
                     "expected": result.expected_count,
                     "error": None if outcome is Outcome.DONE else result.note,
                     "delay": delay,
@@ -269,6 +286,8 @@ class Queue:
                     )
                 return True
             if outcome is Outcome.RETRY:
+                if status == "dead":
+                    self._check_finished(task.source_id)
                 return True
             if result.candidates and (
                 outcome in (Outcome.DONE, Outcome.SPLIT)
@@ -282,6 +301,7 @@ class Queue:
             if outcome in (Outcome.BLOCKED, Outcome.GONE, Outcome.BROKEN):
                 if result.failure_scope == "source":
                     self._stop_source(task, result)
+                self._check_finished(task.source_id)
                 return True
             if outcome is Outcome.SPLIT:
                 if not result.next_tasks:
@@ -295,7 +315,20 @@ class Queue:
                     )
 
             self._insert_tasks(task.source, result.next_tasks, parent_id=task.task_id)
+            self._check_finished(task.source_id)
             return True
+
+    def _check_finished(self, source_id: str) -> None:
+        if self._on_source_finished is None:
+            return
+        finished = self._connection.execute(
+            "SELECT 1 FROM sources s WHERE s.source_id = %s AND s.issuer_id IS NOT NULL "
+            "AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.source_id = s.source_id "
+            "AND t.status IN ('ready', 'running'))",
+            (source_id,),
+        ).fetchone()
+        if finished is not None:
+            self._on_source_finished(self._connection, source_id)
 
     def _stop_source(self, task: Task, result: Result) -> None:
         source = task.source
@@ -387,6 +420,16 @@ class Queue:
     def reap(self) -> int:
         """Release expired leases, exhausting tasks at their attempt limit."""
         with self._connection.transaction():
+            sources = (
+                self._connection.execute(
+                    "SELECT source_id FROM sources s WHERE s.issuer_id IS NOT NULL "
+                    "AND EXISTS (SELECT 1 FROM tasks t WHERE t.source_id = s.source_id "
+                    "AND t.status = 'running' AND t.lease_until < now()) "
+                    "ORDER BY source_id FOR NO KEY UPDATE"
+                ).fetchall()
+                if self._on_source_finished is not None
+                else []
+            )
             row = self._connection.execute(
                 """
                 WITH expired AS (
@@ -406,8 +449,11 @@ class Queue:
                       AND c.candidate_id = (e.params->>'candidate_id')::bigint
                       AND c.status = 'new'
                 )
-                SELECT count(*) FROM expired
+                SELECT count(*), array_agg(DISTINCT source_id) FILTER (WHERE status = 'dead') FROM expired
                 """
             ).fetchone()
             assert row is not None
+            for source_id in row[1] or []:
+                if (source_id,) in sources:
+                    self._check_finished(source_id)
             return int(row[0])

@@ -284,6 +284,7 @@ def run(task: Task, fetch: Fetcher) -> Result:
             datetime.combine(window.end + timedelta(days=1), time(), UTC).timestamp()
             * 1000
         )
+    months: dict[str, int] = {}
     saved_count = 0
     previous: int | None = None
     page_ids: list[int] = []
@@ -323,6 +324,14 @@ def run(task: Task, fetch: Fetcher) -> Result:
                     raise ShapeError("ArcGIS feature requires a numeric issue date")
                 if not start_ms <= cast(float, stamp) < end_ms:
                     raise ShapeError("ArcGIS feature lies outside the date window")
+                try:
+                    issued = datetime.fromtimestamp(cast(float, stamp) / 1000, UTC)
+                except (ValueError, OverflowError, OSError) as error:
+                    raise ShapeError(
+                        "ArcGIS issue date is outside the calendar"
+                    ) from error
+                month = issued.date().isoformat()[:7]
+                months[month] = months.get(month, 0) + 1
             page_ids.append(value)
 
     while True:
@@ -364,4 +373,9 @@ def run(task: Task, fetch: Fetcher) -> Result:
             expected_count=total,
             note="ArcGIS saved and reported counts differ",
         )
-    return Result(Outcome.DONE, saved_count=saved_count, expected_count=total)
+    return Result(
+        Outcome.DONE,
+        saved_count=saved_count,
+        expected_count=total,
+        month_counts=months if window is not None else None,
+    )

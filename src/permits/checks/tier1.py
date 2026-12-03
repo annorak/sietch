@@ -1,9 +1,436 @@
-"""Per-source checks of counts, windows, empty months and task states."""
+"""Durable per-source checks and atomic completion from task evidence."""
 
-from permits.core.models import Source
-from permits.db.repositories import Repositories
+from calendar import monthrange
+from collections import Counter
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import date, timedelta
+from functools import cache
+from itertools import pairwise
+from typing import Any, NotRequired, TypedDict, cast
+
+from psycopg import Connection
+from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+from permits.core.config import DEFAULT_EMPTY_MONTH_NEIGHBOR_THRESHOLD
+from permits.core.models import Params
 
 
-def run_checks(source: Source, repositories: Repositories) -> None:
-    """Persist tier 1 results and the evidence for each pass or failure."""
-    raise NotImplementedError
+class TaskEvidence(TypedDict):
+    """The persisted fields consumed by completeness checks."""
+
+    task_id: int
+    parent_task_id: int | None
+    kind: NotRequired[str]
+    params: dict[str, Any]
+    status: str
+    saved_count: int | None
+    expected_count: int | None
+    month_counts: dict[str, int] | None
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    """One named check and the durable evidence supporting its verdict."""
+
+    name: str
+    passed: bool
+    details: Params
+
+
+def evaluate_checks(
+    tasks: list[TaskEvidence],
+    date_from: date | None,
+    date_to: date | None,
+    *,
+    empty_month_neighbor_threshold: int = DEFAULT_EMPTY_MONTH_NEIGHBOR_THRESHOLD,
+) -> list[CheckResult]:
+    """Evaluate successful leaf slices, retaining unresolved work as failures."""
+    if empty_month_neighbor_threshold < 0:
+        raise ValueError("empty month neighbor threshold must be nonnegative")
+    leaves = [task for task in tasks if task["status"] != "split"]
+    children: dict[int, list[TaskEvidence]] = {}
+    by_id = {task["task_id"]: task for task in tasks}
+    for task in tasks:
+        if (parent_id := task["parent_task_id"]) is not None:
+            children.setdefault(parent_id, []).append(task)
+
+    @cache
+    def saved(task_id: int) -> int | None:
+        task = by_id[task_id]
+        if task["status"] != "split":
+            return task["saved_count"] if task["status"] == "done" else None
+        counts = [saved(child["task_id"]) for child in children.get(task_id, [])]
+        if not counts or any(count is None for count in counts):
+            return None
+        return sum(count for count in counts if count is not None)
+
+    mismatches = [
+        task["task_id"]
+        for task in tasks
+        if task["expected_count"] is not None
+        and saved(task["task_id"]) != task["expected_count"]
+    ]
+    unresolved = [
+        task["task_id"]
+        for task in tasks
+        if task["status"] not in {"done", "split"}
+        or task["status"] == "split"
+        and not children.get(task["task_id"])
+    ]
+    coverage_tasks, invalid_partitions = _coverage_tasks(tasks, children, saved)
+    mismatches.extend(invalid_partitions)
+    return [
+        CheckResult(
+            "slice_counts",
+            not mismatches and bool(tasks),
+            {"mismatched_task_ids": [task_id for task_id in mismatches]},
+        ),
+        _check_windows(coverage_tasks, date_from, date_to, invalid_partitions),
+        _check_months(leaves, empty_month_neighbor_threshold),
+        CheckResult(
+            "task_states",
+            not unresolved and bool(tasks),
+            {
+                "unresolved_task_ids": [task_id for task_id in unresolved],
+                "task_count": len(tasks),
+            },
+        ),
+    ]
+
+
+def _coverage_tasks(
+    tasks: list[TaskEvidence],
+    children: dict[int, list[TaskEvidence]],
+    saved: Callable[[int], int | None],
+) -> tuple[list[TaskEvidence], list[int]]:
+    """Visit each partition once, emitting one window for a valid OID root."""
+    coverage: list[TaskEvidence] = []
+    invalid: list[int] = []
+    task_ids = {task["task_id"] for task in tasks}
+
+    def visit(task: TaskEvidence, suppressed: bool) -> bool:
+        branches = children.get(task["task_id"], [])
+        is_oid = task["status"] == "split" and any(
+            "oid_min" in branch["params"] or "oid_max" in branch["params"]
+            for branch in [task, *branches]
+        )
+        complete = (
+            task["status"] == "done" or task["status"] == "split" and bool(branches)
+        )
+        for branch in branches:
+            complete = visit(branch, suppressed or is_oid) and complete
+        if is_oid:
+            complete = _valid_oid_partition(task, branches) and complete
+            complete = (
+                task["expected_count"] is not None
+                and saved(task["task_id"]) == task["expected_count"]
+                and complete
+            )
+            if not complete:
+                invalid.append(task["task_id"])
+            elif not suppressed:
+                replacement = task.copy()
+                replacement["status"] = "done"
+                coverage.append(replacement)
+        elif task["status"] != "split" and not suppressed:
+            coverage.append(task)
+        return complete
+
+    for task in tasks:
+        if task["parent_task_id"] not in task_ids:
+            visit(task, False)
+    return coverage, invalid
+
+
+def _valid_oid_partition(parent: TaskEvidence, children: list[TaskEvidence]) -> bool:
+    """Require unchanged filters and a complete subdivision of a known parent range."""
+    if len(children) < 2:
+        return False
+    filters = {
+        key: value
+        for key, value in parent["params"].items()
+        if key not in {"oid_min", "oid_max"}
+    }
+    for child in children:
+        params = child["params"]
+        if (
+            type(params.get("oid_min")) is not int
+            or type(params.get("oid_max")) is not int
+        ):
+            return False
+        if params["oid_min"] > params["oid_max"] or child.get("kind") != parent.get(
+            "kind"
+        ):
+            return False
+        if {
+            key: value
+            for key, value in params.items()
+            if key not in {"oid_min", "oid_max"}
+        } != filters:
+            return False
+    ordered = sorted(children, key=lambda child: child["params"]["oid_min"])
+    if any(
+        left["params"]["oid_max"] + 1 != right["params"]["oid_min"]
+        for left, right in pairwise(ordered)
+    ):
+        return False
+    params = parent["params"]
+    if "oid_min" in params or "oid_max" in params:
+        return (
+            type(params.get("oid_min")) is int
+            and type(params.get("oid_max")) is int
+            and ordered[0]["params"]["oid_min"] == params["oid_min"]
+            and ordered[-1]["params"]["oid_max"] == params["oid_max"]
+        )
+    return True
+
+
+def _check_windows(
+    tasks: list[TaskEvidence],
+    date_from: date | None,
+    date_to: date | None,
+    invalid_partitions: list[int],
+) -> CheckResult:
+    windows = []
+    invalid = list(invalid_partitions)
+    for task in tasks:
+        params = task["params"]
+        if "from" not in params and "to" not in params and task.get("kind") != "window":
+            continue
+        try:
+            start, end = (
+                date.fromisoformat(params["from"]),
+                date.fromisoformat(params["to"]),
+            )
+            if start > end:
+                raise ValueError("reversed window")
+        except (KeyError, TypeError, ValueError):
+            invalid.append(task["task_id"])
+            continue
+        if task["status"] == "done":
+            windows.append((start, end, task))
+    windows.sort(key=lambda window: (window[0], window[1]))
+    coverage_errors: list[str] = []
+    if date_from is None or date_to is None or date_from > date_to:
+        coverage_errors.append("source coverage bounds require review")
+    if invalid:
+        coverage_errors.append("invalid date windows")
+    if windows and date_from is not None and date_to is not None:
+        cursor = date_from.toordinal()
+        for start, end, _ in windows:
+            if start.toordinal() > cursor:
+                coverage_errors.append(
+                    f"gap from {date.fromordinal(cursor)} to {start - timedelta(days=1)}"
+                )
+            if start.toordinal() < cursor:
+                coverage_errors.append(
+                    f"overlap or out-of-range window starting {start}"
+                )
+            cursor = max(cursor, end.toordinal() + 1)
+        if cursor != date_to.toordinal() + 1:
+            coverage_errors.append("windows do not end at source date_to")
+    elif not windows and any(
+        "from" in task["params"] or "to" in task["params"] for task in tasks
+    ):
+        coverage_errors.append("no finished windows")
+
+    return CheckResult(
+        "window_coverage",
+        not coverage_errors and bool(tasks),
+        {
+            "errors": [error for error in coverage_errors],
+            "invalid_task_ids": [task_id for task_id in invalid],
+            "applicable": bool(windows) or bool(invalid),
+        },
+    )
+
+
+def _check_months(
+    leaves: list[TaskEvidence], empty_month_neighbor_threshold: int
+) -> CheckResult:
+    months: Counter[str] = Counter()
+    covered_days: dict[str, set[int]] = {}
+    missing_months = []
+    for task in leaves:
+        params = task["params"]
+        if "from" not in params or "to" not in params or task["status"] != "done":
+            continue
+        try:
+            start, end = (
+                date.fromisoformat(params["from"]),
+                date.fromisoformat(params["to"]),
+            )
+        except (TypeError, ValueError):
+            continue
+        counts = task.get("month_counts")
+        if counts is None and task["saved_count"] == 0:
+            counts = {}
+        if (
+            counts is None
+            and start.isoformat()[:7] == end.isoformat()[:7]
+            and task["saved_count"] is not None
+        ):
+            counts = {start.isoformat()[:7]: task["saved_count"]}
+        if counts is None:
+            missing_months.append(task["task_id"])
+            continue
+        month = start.replace(day=1)
+        expected_months = set()
+        while month <= end:
+            key = month.isoformat()[:7]
+            expected_months.add(key)
+            last = monthrange(month.year, month.month)[1]
+            first_day = start.day if month == start.replace(day=1) else 1
+            last_day = end.day if month == end.replace(day=1) else last
+            covered_days.setdefault(key, set()).update(range(first_day, last_day + 1))
+            if month.year == 9999 and month.month == 12:
+                break
+            month = (month.replace(day=28) + timedelta(days=4)).replace(day=1)
+        if (
+            not set(counts) <= expected_months
+            or any(type(n) is not int or n < 0 for n in counts.values())
+            or sum(counts.values()) != task["saved_count"]
+        ):
+            missing_months.append(task["task_id"])
+            continue
+        months.update(dict.fromkeys(expected_months, 0))
+        months.update(counts)
+    ordered = sorted(months)
+    complete_months = {
+        key
+        for key, days in covered_days.items()
+        if len(days) == monthrange(int(key[:4]), int(key[5:]))[1]
+    }
+    month_numbers = {key: int(key[:4]) * 12 + int(key[5:]) for key in ordered}
+    flagged = [
+        month
+        for index, month in enumerate(ordered[1:-1], 1)
+        if months[month] == 0
+        and month in complete_months
+        and month_numbers[month] - month_numbers[ordered[index - 1]] == 1
+        and month_numbers[ordered[index + 1]] - month_numbers[month] == 1
+        and (months[ordered[index - 1]] + months[ordered[index + 1]]) / 2
+        >= empty_month_neighbor_threshold
+    ]
+    return CheckResult(
+        "empty_months",
+        not flagged and not missing_months and bool(leaves),
+        {
+            "flagged_months": [month for month in flagged],
+            "missing_evidence_task_ids": [task_id for task_id in missing_months],
+            "month_counts": dict(months),
+            "neighbor_threshold": empty_month_neighbor_threshold,
+            "applicable": any("from" in task["params"] for task in leaves),
+        },
+    )
+
+
+def run_tier1(
+    connection: Connection,
+    source_id: str,
+    *,
+    empty_month_neighbor_threshold: int = DEFAULT_EMPTY_MONTH_NEIGHBOR_THRESHOLD,
+) -> list[CheckResult]:
+    """Persist all four verdicts and complete eligible sources in one transaction."""
+    with connection.transaction(), connection.cursor(row_factory=dict_row) as cursor:
+        source = cursor.execute(
+            "SELECT * FROM sources WHERE source_id = %s FOR NO KEY UPDATE", (source_id,)
+        ).fetchone()
+        if source is None:
+            raise ValueError(f"Unknown source: {source_id}")
+        tasks = cursor.execute(
+            "SELECT task_id, parent_task_id, kind, params, status, expected_count, saved_count, month_counts "
+            "FROM tasks WHERE source_id = %s ORDER BY task_id",
+            (source_id,),
+        ).fetchall()
+        results = evaluate_checks(
+            cast(list[TaskEvidence], tasks),
+            source["date_from"],
+            source["date_to"],
+            empty_month_neighbor_threshold=empty_month_neighbor_threshold,
+        )
+        for result in results:
+            row = cursor.execute(
+                "INSERT INTO completeness_checks (source_id, check_name, passed, details) "
+                "VALUES (%s, %s, %s, %s) RETURNING check_id",
+                (source_id, result.name, result.passed, Jsonb(result.details)),
+            ).fetchone()
+            assert row is not None
+        if source["issuer_id"] is None or source["status"] not in {"active", "done"}:
+            return results
+        passed = all(result.passed for result in results)
+        cursor.execute(
+            "UPDATE sources SET status = %s::source_status WHERE source_id = %s",
+            ("done" if passed else "active", source_id),
+        )
+        refresh_cells(connection, source_id)
+        return results
+
+
+def refresh_cells(connection: Connection, source_id: str) -> None:
+    """Recompute linked coverage from all done sources under ordered cell locks."""
+    with connection.transaction(), connection.cursor(row_factory=dict_row) as cursor:
+        cells = cursor.execute(
+            "SELECT c.* FROM cells c JOIN source_cells sc USING (issuer_id, permit_type) "
+            "WHERE sc.source_id = %s AND c.retired_at IS NULL "
+            "ORDER BY c.issuer_id, c.permit_type FOR UPDATE OF c",
+            (source_id,),
+        ).fetchall()
+        # Read after acquiring cell locks so a concurrent finisher's commit is visible.
+        contributions = cursor.execute(
+            "SELECT sc.issuer_id, sc.permit_type, s.source_id, s.date_from, s.date_to "
+            "FROM source_cells sc JOIN sources s USING (source_id) "
+            "JOIN source_cells affected ON (affected.issuer_id, affected.permit_type) = (sc.issuer_id, sc.permit_type) "
+            "WHERE affected.source_id = %s AND s.status = 'done' "
+            "AND s.date_from IS NOT NULL AND s.date_to IS NOT NULL AND s.date_from <= s.date_to "
+            "ORDER BY sc.issuer_id, sc.permit_type, s.date_from, s.date_to",
+            (source_id,),
+        ).fetchall()
+        groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        for row in contributions:
+            groups.setdefault((row["issuer_id"], row["permit_type"]), []).append(row)
+        for cell in cells:
+            evidence = cell["evidence"]
+            owned = "tier1" in evidence
+            if (
+                cell["status"] in {"received", "not_public", "not_applicable"}
+                or cell["status"] == "covered"
+                and not owned
+            ):
+                continue
+            rows = groups.get((cell["issuer_id"], cell["permit_type"]), [])
+            if not rows and not owned:
+                continue
+            ranges: list[tuple[date, date]] = []
+            for row in rows:
+                start, end = row["date_from"], row["date_to"]
+                if ranges and (start - ranges[-1][1]).days <= 1:
+                    ranges[-1] = (ranges[-1][0], max(end, ranges[-1][1]))
+                else:
+                    ranges.append((start, end))
+            evidence["tier1"] = {
+                "source_ids": [row["source_id"] for row in rows],
+                "covered_ranges": [
+                    [start.isoformat(), end.isoformat()] for start, end in ranges
+                ],
+            }
+            is_covered = len(ranges) == 1
+            cursor.execute(
+                "UPDATE cells SET status = %s::cell_status, covered_from = %s, covered_to = %s, "
+                "reason = %s, evidence = %s, updated_at = now() WHERE issuer_id = %s AND permit_type = %s",
+                (
+                    "covered" if is_covered else "partial",
+                    ranges[0][0] if is_covered else None,
+                    ranges[0][1] if is_covered else None,
+                    None
+                    if is_covered
+                    else "Tier 1 sources leave coverage gaps"
+                    if ranges
+                    else "No completed source provides reviewed coverage",
+                    Jsonb(evidence),
+                    cell["issuer_id"],
+                    cell["permit_type"],
+                ),
+            )

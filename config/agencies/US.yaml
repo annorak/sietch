@@ -1,0 +1,8 @@
+# Supplemental federal agency assignment; canonical FCC ID matches federal seed.
+# https://wireless.fcc.gov/uls/documentation/pa_intro24.pdf
+agencies:
+  - id: fcc
+    name: FCC
+    website: https://www.fcc.gov/
+    permit_types: [wireless_license]
+# TODO: Research remaining federal agencies missing from the federal inventory.

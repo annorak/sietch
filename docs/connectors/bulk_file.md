@@ -20,3 +20,53 @@ reuses the archived representation. A fresh `200` replaces the validators.
 Older workers ignore the table. Dropping it makes the next fetch unconditional.
 
 Run `uv run --locked python tests/verify_connector.py bulk_file` offline.
+
+Reviewed declarations use the same `config` for F1 registry entries and
+`permits sources add --platform bulk_file`. For example:
+
+```yaml
+format: zip
+urls:
+  - https://files.example.gov/permits-archive.zip
+  - https://files.example.gov/permits-supplement.zip
+bulk_review:
+  publisher: Example Department of Permits
+  evidence_url: https://files.example.gov/archive-documentation
+  scope: Permit records with permit IDs, issue dates and permit types.
+  date_coverage: Complete issued permit register for the documented range.
+  date_from: '2000-01-01'
+  date_to: '2026-11-30'
+```
+
+The candidate URL must equal the first configured URL. Verification checks that
+representative file through the Fetcher. Workers validate every remaining file
+when they download it. The reviewed publisher must match the seeded issuer name.
+The evidence URL documents the publisher and record schema or scope. An operator
+can supply this metadata with `--publisher`, `--evidence-url` and `--record-scope`.
+Each flag overrides its corresponding field in `config.bulk_review`. Supply
+reviewed date bounds in the JSON config.
+An unreviewed discovered URL or a legacy registry entry without this metadata
+stays `needs_review` without downloading the body.
+
+`date_coverage` is descriptive text. It does not establish machine-readable years.
+Only supply `date_from` and `date_to` together when the evidence supports complete
+record coverage for that interval. The range must include configured
+`BACKFILL_AS_OF`. Choose the publisher's appropriate dated release for the cutoff.
+Verification returns the reviewed start as `earliest_date`; persistence uses
+`BACKFILL_AS_OF` as the source end. Envelope validation establishes a readable
+file format, not historical completeness. The checked-in federal and California
+examples leave these bounds unset because their earliest complete years remain
+unverified. They can be archived, but cannot pass date-based completion checks
+until reviewed bounds establish coverage.
+
+The registry includes EPA ICIS-NPDES and all 14 FCC ULS complete license archives
+listed on review. Application archives and daily deltas are separate products.
+The California entry names a dated construction stormwater CSV from the state
+catalog. Refresh its declaration if the published resource URL changes. State
+and regional issuer cells require separate reviewed attribution.
+
+To stop new downloads for an active source, run `permits sources pause <id>`.
+Removing its YAML entry affects future discovery. Existing source rows, task
+snapshots, and raw files persist. For an operator declaration marked
+`needs_review` or `rejected`, repeat `sources add` with the corrected evidence
+and run the discovery worker. Use `sources show <id>` to inspect the decision.

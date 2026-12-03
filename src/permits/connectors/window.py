@@ -35,8 +35,8 @@ class WindowPortal(Protocol):
         """Count source records in the inclusive window."""
         raise NotImplementedError
 
-    def export(self, fetch: Fetcher, window: Window) -> int:
-        """Save matching records and return the number actually saved."""
+    def export(self, fetch: Fetcher, window: Window) -> dict[str, int]:
+        """Save matching records and count them by ISO year-month of issue."""
         raise NotImplementedError
 
 
@@ -82,7 +82,8 @@ def run_window(task: Task, fetch: Fetcher, connector: WindowPortal) -> Result:
             note=f"{total} results exceed the cap of {connector.max_results}",
         )
 
-    rows = connector.export(fetch, window)
+    months = connector.export(fetch, window)
+    rows = sum(months.values())
     if rows != total:
         return Result(
             Outcome.RETRY,
@@ -90,4 +91,6 @@ def run_window(task: Task, fetch: Fetcher, connector: WindowPortal) -> Result:
             expected_count=total,
             note=f"Exported {rows} rows, portal reported {total}",
         )
-    return Result(Outcome.DONE, saved_count=rows, expected_count=total)
+    return Result(
+        Outcome.DONE, saved_count=rows, expected_count=total, month_counts=months
+    )

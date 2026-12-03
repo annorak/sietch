@@ -129,6 +129,7 @@ def test_count_then_ordered_pages_save_original_bytes_and_provenance(task, open_
         result = socrata.run(task, fetch)
     assert result.outcome is Outcome.DONE
     assert result.saved_count == result.expected_count == 3
+    assert result.month_counts == {"2020-01": 3}
     assert len(calls) == raw.put.call_count == staging.insert.call_count == 3
     assert calls[0].request.url.params["$select"] == "count(*) AS total"
     for offset, call in zip((0, 2), calls[1:], strict=True):

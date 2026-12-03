@@ -8,15 +8,20 @@ from pydantic import ValidationError
 from pydantic_settings.exceptions import SettingsError
 
 from permits.cli.cells import cells_app, report_cells
+from permits.cli.checks import checks_app
 from permits.cli.discover import discover_app
 from permits.cli.issuers import issuers_app
 from permits.cli.manual import manual_app
+from permits.cli.reports import report_coverage, report_sources
+from permits.cli.sources import sources_app
 
 app = typer.Typer(no_args_is_help=True)
 app.add_typer(manual_app, name="manual")
 app.add_typer(issuers_app, name="issuers")
 app.add_typer(cells_app, name="cells")
 app.add_typer(discover_app, name="discover")
+app.add_typer(checks_app, name="checks")
+app.add_typer(sources_app, name="sources")
 
 
 @app.callback()
@@ -134,52 +139,33 @@ def worker(
 @app.command()
 def reap(ctx: typer.Context) -> None:
     """Release expired task leases once."""
+    from functools import partial
+
     import psycopg
 
+    from permits.checks.tier1 import run_tier1
     from permits.db.queue import Queue
 
     settings = ctx.obj
     with psycopg.connect(
         settings.database_url.get_secret_value(), autocommit=True, connect_timeout=10
     ) as db:
-        count = Queue(db, max_claim_seconds=settings.max_claim_seconds).reap()
+        count = Queue(
+            db,
+            max_claim_seconds=settings.max_claim_seconds,
+            on_source_finished=partial(
+                run_tier1,
+                empty_month_neighbor_threshold=settings.empty_month_neighbor_threshold,
+            ),
+        ).reap()
     typer.echo(f"Reaped {count} expired leases")
 
 
 report_app = typer.Typer()
 app.add_typer(report_app, name="report")
 report_app.command("cells")(report_cells)
-
-
-@report_app.command()
-def coverage(ctx: typer.Context) -> None:
-    """Report queue progress by lane and coverage counts by cell status."""
-    import json
-
-    import psycopg
-
-    with psycopg.connect(
-        ctx.obj.database_url.get_secret_value(), connect_timeout=10
-    ) as db:
-        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        tasks = db.execute(
-            "SELECT lane, status, count(*) FROM tasks GROUP BY lane, status ORDER BY lane, status"
-        ).fetchall()
-        cells = db.execute(
-            "SELECT status, count(*) FROM cells WHERE retired_at IS NULL "
-            "GROUP BY status ORDER BY status"
-        ).fetchall()
-    typer.echo(
-        json.dumps(
-            {
-                "tasks": [
-                    {"lane": lane, "status": status, "count": count}
-                    for lane, status, count in tasks
-                ],
-                "cells": dict(cells),
-            }
-        )
-    )
+report_app.command("sources")(report_sources)
+report_app.command("coverage")(report_coverage)
 
 
 def main() -> None:

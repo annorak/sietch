@@ -372,6 +372,7 @@ def test_date_window_filters_before_count_and_download(task, open_portal):
         result.outcome is Outcome.DONE
         and result.saved_count == result.expected_count == 2
     )
+    assert result.month_counts == {"2020-01": 2}
 
 
 def test_legacy_effective_transfer_cap_splits(task, open_portal):

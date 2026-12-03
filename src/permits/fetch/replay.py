@@ -1,0 +1,136 @@
+"""Replay connector requests from immutable saved responses, without network writes."""
+
+from collections.abc import Callable, Sequence
+from contextlib import ExitStack
+from hashlib import sha256
+from io import BytesIO
+from tempfile import SpooledTemporaryFile
+from typing import TYPE_CHECKING, BinaryIO, cast
+
+from permits.storage.raw import raw_key
+
+if TYPE_CHECKING:
+    from mypy_boto3_s3 import S3Client
+
+from permits.core.models import Fetched, FetchRecord, Params
+from permits.fetch.errors import ShapeError
+from permits.fetch.validators import (
+    Validator,
+    check_content_type,
+    validate_access,
+    validate_bulk_file,
+)
+
+
+class ReplayFetcher:
+    """Match each request to saved provenance and validate the original body again."""
+
+    def __init__(
+        self, records: Sequence[FetchRecord], read: Callable[[str], bytes | BinaryIO]
+    ) -> None:
+        self._records = sorted(
+            records, key=lambda row: (row.fetched_at, str(row.fetch_id))
+        )
+        self._read = read
+        self._bodies = ExitStack()
+        self._used: set[int] = set()
+
+    def close(self) -> None:
+        self._bodies.close()
+
+    def _request(
+        self,
+        method: str,
+        url: str,
+        params: Params | None,
+        validate: Validator | None,
+        expected_content_type: str | tuple[str, ...] | None = None,
+    ) -> Fetched:
+        for index, row in enumerate(self._records):
+            if index in self._used or (
+                row.method,
+                row.url,
+                row.request_params or {},
+            ) != (method, url, params or {}):
+                continue
+            self._used.add(index)
+            saved = self._read(row.sha256)
+            body = self._bodies.enter_context(
+                BytesIO(saved) if isinstance(saved, bytes) else saved
+            )
+            if row.status_code is None or not 200 <= row.status_code < 300:
+                raise ShapeError("Archived response was not a successful full fetch")
+            headers = row.response_headers or {}
+            if row.status_code == 206 or "content-range" in {
+                key.lower() for key in headers
+            }:
+                raise ShapeError("Archived response is partial")
+            content_type = row.content_type
+            if expected_content_type is not None:
+                check_content_type(content_type, expected_content_type)
+            validate_access(body, content_type=content_type)
+            body.seek(0)
+            if validate is not None:
+                validate(body)
+            body.seek(0)
+            return Fetched(
+                fetch_id=row.fetch_id,
+                final_url=row.final_url or url,
+                status_code=row.status_code,
+                headers=headers,
+                body=body,
+                sha256=row.sha256,
+                s3_key=row.s3_key,
+            )
+        raise ShapeError(
+            f"No archived response for {method} {url} with these parameters"
+        )
+
+    def get(
+        self,
+        url: str,
+        *,
+        params: Params | None = None,
+        validate: Validator | None = None,
+        expected_content_type: str | tuple[str, ...] | None = None,
+    ) -> Fetched:
+        return self._request("GET", url, params, validate, expected_content_type)
+
+    def post(
+        self,
+        url: str,
+        *,
+        data: Params,
+        validate: Validator | None = None,
+        expected_content_type: str | tuple[str, ...] | None = None,
+    ) -> Fetched:
+        return self._request("POST", url, data, validate, expected_content_type)
+
+    def browser(self, url: str, *, validate: Validator | None = None) -> Fetched:
+        return self._request("GET", url, None, validate)
+
+    def download_file(self, url: str, *, file_format: str) -> None:
+        self.get(url, validate=validate_bulk_file(file_format))
+
+
+def read_raw_body(client: "S3Client", bucket: str, digest: str) -> BinaryIO:
+    """Spool archived bytes with bounded memory and check their content address."""
+    import re
+
+    if re.fullmatch(r"[0-9a-f]{64}", digest) is None:
+        raise ValueError("Expected a lowercase hexadecimal SHA-256 digest")
+    spool = SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b")  # noqa: SIM115
+    checksum = sha256()
+    try:
+        response = client.get_object(Bucket=bucket, Key=raw_key(digest))
+        with response["Body"] as stream:
+            while chunk := stream.read(1024 * 1024):
+                checksum.update(chunk)
+                spool.write(chunk)
+        if checksum.hexdigest() != digest:
+            raise ValueError(f"Archived object does not match SHA-256: {digest}")
+        spool.seek(0)
+        return cast(BinaryIO, spool)
+    except BaseException:
+        spool.close()
+        raise
