@@ -1,0 +1,323 @@
+{
+  "uid": "permits-hosts",
+  "title": "Hosts",
+  "tags": [
+    "permits",
+    "operations"
+  ],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "refresh": "1m",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "Backfill overview",
+      "type": "link",
+      "url": "/d/permits-overview",
+      "targetBlank": false
+    },
+    {
+      "title": "Coverage",
+      "type": "link",
+      "url": "/d/permits-coverage",
+      "targetBlank": false
+    },
+    {
+      "title": "Sources",
+      "type": "link",
+      "url": "/d/permits-sources",
+      "targetBlank": false
+    },
+    {
+      "title": "Hosts",
+      "type": "link",
+      "url": "/d/permits-hosts",
+      "targetBlank": false
+    },
+    {
+      "title": "Storage",
+      "type": "link",
+      "url": "/d/permits-storage",
+      "targetBlank": false
+    },
+    {
+      "title": "Records requests",
+      "type": "link",
+      "url": "/d/permits-requests",
+      "targetBlank": false
+    }
+  ],
+  "panels": [
+    {
+      "title": "Paused hosts",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "Elapsed time on the current pause. Pauses already active at migration count from the first observation.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT host,paused_seconds,consecutive_failures,min_interval_ms FROM ops_monitor_hosts WHERE paused ORDER BY paused_seconds DESC NULLS FIRST,host",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1
+    },
+    {
+      "title": "Busiest hosts, requests per second",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "permits-prometheus"
+      },
+      "description": "Actual HTTP send attempts. Includes retries, redirects and browser-mediated requests; excludes waiting for a host budget.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "permits-prometheus"
+          },
+          "expr": "topk(20, sum by(host) (rate(permits_http_requests_total[5m])))",
+          "legendFormat": "{{host}} {{result}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": "reqps"
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 8
+      },
+      "id": 2
+    },
+    {
+      "title": "Failure fraction of actual HTTP exchanges",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "permits-prometheus"
+      },
+      "description": "Failures are transport failures or HTTP status >=400. Hosts with no requests have no rate. Validation failures after receiving a successful HTTP response are task outcomes instead.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "permits-prometheus"
+          },
+          "expr": "topk(20, sum by(host) (rate(permits_http_requests_total{result=\"failure\"}[5m])) / sum by(host) (rate(permits_http_requests_total[5m])))",
+          "legendFormat": "{{host}} {{result}}",
+          "range": true,
+          "instant": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": "percentunit"
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      },
+      "id": 3
+    },
+    {
+      "title": "Host budgets and consecutive failures",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT host,min_interval_ms,consecutive_failures,paused FROM ops_monitor_hosts ORDER BY consecutive_failures DESC,host LIMIT 100",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 24
+      },
+      "id": 4
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  }
+}

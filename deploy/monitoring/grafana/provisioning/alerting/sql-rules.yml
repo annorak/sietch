@@ -1,0 +1,220 @@
+apiVersion: 1
+groups:
+- orgId: 1
+  name: permits-sql
+  folder: Permits
+  interval: 1m
+  rules:
+  - uid: permits-committer-lag
+    title: Committer lag over 30 minutes
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: permits-postgres
+      model:
+        refId: A
+        datasource: &id001
+          type: postgres
+          uid: permits-postgres
+        rawSql: SELECT now() AS time,oldest_pending_seconds::double precision AS value
+          FROM ops_monitor_storage
+        format: time_series
+        rawQuery: true
+        editorMode: code
+        intervalMs: 1000
+        maxDataPoints: 43200
+    - refId: B
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings:
+          mode: dropNN
+        datasource:
+          type: __expr__
+          uid: __expr__
+    - refId: C
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - type: query
+          evaluator:
+            type: gt
+            params:
+            - 1800
+          operator:
+            type: and
+          query:
+            params:
+            - C
+          reducer:
+            type: last
+            params: []
+        datasource:
+          type: __expr__
+          uid: __expr__
+    noDataState: Alerting
+    execErrState: Alerting
+    for: 0s
+    annotations:
+      summary: Committer lag over 30 minutes
+      runbook: PROJECT.md section 12.4 P8. Inspect committer logs and advisory lock;
+        recover with permits commit --once.
+    labels:
+      severity: page
+      owner: on-call
+    isPaused: false
+  - uid: permits-dead-task-spike
+    title: More than 500 new dead tasks in one hour
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: permits-postgres
+      model:
+        refId: A
+        datasource: *id001
+        rawSql: SELECT now() AS time,tasks::double precision AS value FROM ops_monitor_dead_tasks_hour
+        format: time_series
+        rawQuery: true
+        editorMode: code
+        intervalMs: 1000
+        maxDataPoints: 43200
+    - refId: B
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings:
+          mode: dropNN
+        datasource:
+          type: __expr__
+          uid: __expr__
+    - refId: C
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - type: query
+          evaluator:
+            type: gt
+            params:
+            - 500
+          operator:
+            type: and
+          query:
+            params:
+            - C
+          reducer:
+            type: last
+            params: []
+        datasource:
+          type: __expr__
+          uid: __expr__
+    noDataState: Alerting
+    execErrState: Alerting
+    for: 0s
+    annotations:
+      summary: More than 500 new dead tasks in one hour
+      runbook: PROJECT.md section 12.4 P1 and P2. Triage task outcome and last error.
+    labels:
+      severity: ticket
+      owner: on-call
+    isPaused: false
+  - uid: permits-host-paused
+    title: Host paused longer than six hours
+    condition: C
+    data:
+    - refId: A
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: permits-postgres
+      model:
+        refId: A
+        datasource: *id001
+        rawSql: SELECT now() AS time,coalesce(max(paused_seconds) FILTER (WHERE paused),0)::double
+          precision AS value FROM ops_monitor_hosts
+        format: time_series
+        rawQuery: true
+        editorMode: code
+        intervalMs: 1000
+        maxDataPoints: 43200
+    - refId: B
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: __expr__
+      model:
+        refId: B
+        type: reduce
+        expression: A
+        reducer: last
+        settings:
+          mode: dropNN
+        datasource:
+          type: __expr__
+          uid: __expr__
+    - refId: C
+      relativeTimeRange:
+        from: 600
+        to: 0
+      datasourceUid: __expr__
+      model:
+        refId: C
+        type: threshold
+        expression: B
+        conditions:
+        - type: query
+          evaluator:
+            type: gt
+            params:
+            - 21600
+          operator:
+            type: and
+          query:
+            params:
+            - C
+          reducer:
+            type: last
+            params: []
+        datasource:
+          type: __expr__
+          uid: __expr__
+    noDataState: Alerting
+    execErrState: Alerting
+    for: 0s
+    annotations:
+      summary: Host paused longer than six hours
+      runbook: PROJECT.md section 12.4 P5. Review pauses and complaints. Resume manual
+        holds only with human authorization.
+    labels:
+      severity: ticket
+      owner: on-call
+    isPaused: false

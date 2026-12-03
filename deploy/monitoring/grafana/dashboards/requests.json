@@ -1,0 +1,583 @@
+{
+  "uid": "permits-requests",
+  "title": "Records requests",
+  "tags": [
+    "permits",
+    "operations"
+  ],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "refresh": "1m",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "Backfill overview",
+      "type": "link",
+      "url": "/d/permits-overview",
+      "targetBlank": false
+    },
+    {
+      "title": "Coverage",
+      "type": "link",
+      "url": "/d/permits-coverage",
+      "targetBlank": false
+    },
+    {
+      "title": "Sources",
+      "type": "link",
+      "url": "/d/permits-sources",
+      "targetBlank": false
+    },
+    {
+      "title": "Hosts",
+      "type": "link",
+      "url": "/d/permits-hosts",
+      "targetBlank": false
+    },
+    {
+      "title": "Storage",
+      "type": "link",
+      "url": "/d/permits-storage",
+      "targetBlank": false
+    },
+    {
+      "title": "Records requests",
+      "type": "link",
+      "url": "/d/permits-requests",
+      "targetBlank": false
+    }
+  ],
+  "panels": [
+    {
+      "title": "Open requests by status",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "Only closed requests leave the operational follow-up queue. Denied and fulfilled requests may still need follow-up.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT status,requests FROM ops_monitor_requests WHERE status<>'closed' ORDER BY status",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1
+    },
+    {
+      "title": "Follow-ups due today",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "UTC day, using next_followup_at. This is the action queue date rather than the statutory response due_at.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT coalesce(sum(due),0) AS requests FROM ops_monitor_requests",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 8
+      },
+      "id": 2
+    },
+    {
+      "title": "Overdue follow-ups",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT coalesce(sum(overdue),0) AS requests FROM ops_monitor_requests",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      },
+      "id": 3
+    },
+    {
+      "title": "Fees paid",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "Cumulative fees recorded as paid across all statuses, including closed requests. Quoted fees are excluded.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT coalesce(sum(fee_paid_usd),0) AS usd FROM ops_monitor_requests",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": "currencyUSD"
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 24
+      },
+      "id": 4
+    },
+    {
+      "title": "Status, due dates and fees summary",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT status,requests,due,overdue,fee_paid_usd FROM ops_monitor_requests ORDER BY status",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 32
+      },
+      "id": 5
+    },
+    {
+      "title": "Statutory responses due today",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "UTC day, using due_at. Follow-up dates are separate action deadlines.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT coalesce(sum(statutory_due),0) AS requests FROM ops_monitor_requests",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 24,
+        "h": 8
+      },
+      "id": 6
+    },
+    {
+      "title": "Overdue statutory responses",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "Open requests with due_at before the current UTC day.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT coalesce(sum(statutory_overdue),0) AS requests FROM ops_monitor_requests",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 48,
+        "w": 24,
+        "h": 8
+      },
+      "id": 7
+    },
+    {
+      "title": "Due and overdue requests requiring action",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "Separate the agency response due date from the next human follow-up date. Requester names, notes and submission credentials are excluded.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT request_id,issuer_id,status,due_at,next_followup_at FROM ops_monitor_request_actions WHERE due_at <= (now() AT TIME ZONE 'UTC')::date OR next_followup_at <= (now() AT TIME ZONE 'UTC')::date ORDER BY least(due_at,next_followup_at),request_id",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 56,
+        "w": 24,
+        "h": 8
+      },
+      "id": 8
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  }
+}

@@ -1,0 +1,388 @@
+{
+  "uid": "permits-sources",
+  "title": "Sources",
+  "tags": [
+    "permits",
+    "operations"
+  ],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "refresh": "1m",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "Backfill overview",
+      "type": "link",
+      "url": "/d/permits-overview",
+      "targetBlank": false
+    },
+    {
+      "title": "Coverage",
+      "type": "link",
+      "url": "/d/permits-coverage",
+      "targetBlank": false
+    },
+    {
+      "title": "Sources",
+      "type": "link",
+      "url": "/d/permits-sources",
+      "targetBlank": false
+    },
+    {
+      "title": "Hosts",
+      "type": "link",
+      "url": "/d/permits-hosts",
+      "targetBlank": false
+    },
+    {
+      "title": "Storage",
+      "type": "link",
+      "url": "/d/permits-storage",
+      "targetBlank": false
+    },
+    {
+      "title": "Records requests",
+      "type": "link",
+      "url": "/d/permits-requests",
+      "targetBlank": false
+    }
+  ],
+  "panels": [
+    {
+      "title": "Sources by platform and status",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT platform,status,sources FROM ops_monitor_sources ORDER BY platform,status",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1
+    },
+    {
+      "title": "Largest remaining backlogs",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT source_id,platform,status,backlog,failed_tasks FROM ops_monitor_source_backlogs ORDER BY backlog DESC,source_id LIMIT 100",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 8
+      },
+      "id": 2
+    },
+    {
+      "title": "Slowest observed successful completion rates",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "Observed done events in the last 24 hours divided by 24. Scheduling and host budgets affect this rate. It does not measure per-source HTTP latency.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT source_id,platform,backlog,successful_terminal_events_24h/24.0 AS successful_tasks_per_hour,last_success_at FROM ops_monitor_source_backlogs WHERE backlog>0 ORDER BY successful_tasks_per_hour,source_id LIMIT 100",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      },
+      "id": 3
+    },
+    {
+      "title": "New broken, blocked and gone sources per hour",
+      "type": "timeseries",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "Durable source status transitions, including insertion into these states. Discovery-only pseudo-sources are excluded.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT time,sum(sources)::double precision AS sources,status AS metric FROM ops_monitor_source_hours WHERE status IN ('broken','blocked','gone') AND $__timeFilter(time) GROUP BY time,status ORDER BY time",
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 24
+      },
+      "id": 4
+    },
+    {
+      "title": "Sources newly broken, blocked or gone",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "Each row identifies the source that needs triage. Default range is the last 24 hours; the time picker changes this range.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT occurred_at,source_id,platform,status FROM ops_monitor_source_changes WHERE $__timeFilter(occurred_at) ORDER BY occurred_at DESC",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 24,
+        "h": 8
+      },
+      "id": 5
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  }
+}

@@ -16,7 +16,7 @@ from psycopg.rows import dict_row
 from pydantic import TypeAdapter
 
 from permits.checks.tier1 import run_tier1
-from permits.cli.sources import _archived_records
+from permits.cli.fetches import read_fetches
 from permits.connectors.registry import build_registry
 from permits.core import OPENGOV_PORTAL_SUFFIXES
 from permits.core.config import load_settings
@@ -118,6 +118,7 @@ def _automatic_windows(db, platform):
             WHERE t.source_id=s.source_id AND t.kind='window'
               AND t.status='ready'
               AND t.attempts<t.max_attempts AND t.next_attempt_at<=now()
+              AND NOT h.manual_hold
               AND (h.paused_until IS NULL OR h.paused_until<=now())
               AND h.next_slot_at<=now()+interval '5 seconds'
               AND h.min_interval_ms>=1000
@@ -381,7 +382,7 @@ def test_saved_vendor_window(platform, slot, vendor_smoke_selection):
                     pending.appendleft(task_id)
                     continue
             if task.saved_count:
-                records = _archived_records(db, settings, task_id)
+                records = read_fetches(db, settings, task=task_id)
                 if fresh:
                     records = _claim_records(records, staging.fetch_ids)
                 evidence = _verify_archived_window(

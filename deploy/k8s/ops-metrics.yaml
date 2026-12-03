@@ -1,0 +1,36 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: permits-ops-metrics
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: permits-ops-metrics
+  template:
+    metadata:
+      labels:
+        app: permits-ops-metrics
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9090"
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: metrics
+          image: permits:phase2
+          args: ["metrics"]
+          envFrom:
+            - configMapRef:
+                name: permits-config
+            - secretRef:
+                name: permits-metrics-database
+          env:
+            - name: METRICS_PORT
+              value: "9090"
+          ports:
+            - name: metrics
+              containerPort: 9090
+          readinessProbe:
+            tcpSocket:
+              port: metrics

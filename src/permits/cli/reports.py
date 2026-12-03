@@ -2,11 +2,17 @@
 
 import json
 from collections import Counter
-from typing import Annotated
+from datetime import timedelta
+from typing import Annotated, Any
 
 import psycopg
 import typer
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
+
+type Report = dict[str, Any]
+type ReportConnection = psycopg.Connection[Report]
+_SOURCE_BACKLOG_LIMIT = 20
 
 
 def report_sources(ctx: typer.Context) -> None:
@@ -16,30 +22,32 @@ def report_sources(ctx: typer.Context) -> None:
         connect_timeout=10,
         row_factory=dict_row,
     ) as db:
-        rows = db.execute(
-            """
-            SELECT s.source_id, s.platform, s.status, s.date_from, s.date_to,
-                   s.last_success_at, count(t.task_id) AS tasks,
-                   count(*) FILTER (WHERE t.status IN ('ready', 'running')) AS backlog,
-                   count(*) FILTER (WHERE t.status IN ('dead', 'blocked')) AS failed_tasks
-            FROM sources s LEFT JOIN tasks t USING (source_id)
-            WHERE s.issuer_id IS NOT NULL
-            GROUP BY s.source_id ORDER BY backlog DESC, s.source_id
-            """
-        ).fetchall()
-    groups = Counter((row["platform"], row["status"]) for row in rows)
-    typer.echo(
-        json.dumps(
-            {
-                "by_platform_status": [
-                    {"platform": platform, "status": status, "count": count}
-                    for (platform, status), count in sorted(groups.items())
-                ],
-                "sources": rows,
-            },
-            default=str,
+        db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        report = _get_sources(db, None)
+    typer.echo(json.dumps(report, default=str))
+
+
+def _get_sources(db: ReportConnection, limit: int | None) -> Report:
+    rows = db.execute(
+        """
+        SELECT source_id, platform, status, date_from, date_to,
+               last_success_at, tasks, backlog, failed_tasks
+        FROM ops_monitor_source_backlogs ORDER BY backlog DESC, source_id LIMIT %s
+        """,
+        (limit,),
+    ).fetchall()
+    groups = db.execute(
+        "SELECT platform,status,sources AS count FROM ops_monitor_sources ORDER BY platform,status"
+    ).fetchall()
+    report: Report = {
+        "by_platform_status": groups,
+        "sources": rows,
+    }
+    if limit is not None:
+        report.update(
+            total_sources=sum(row["count"] for row in groups), listed_sources=len(rows)
         )
-    )
+    return report
 
 
 def report_coverage(
@@ -55,21 +63,29 @@ def report_coverage(
         row_factory=dict_row,
     ) as db:
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        tasks = db.execute(
-            "SELECT lane, status, count(*) AS count FROM tasks "
-            "GROUP BY lane, status ORDER BY lane, status"
-        ).fetchall()
-        rows = db.execute(
-            """
-            SELECT i.level, CASE WHEN i.level='federal' THEN 'US' ELSE i.state_code END AS state,
-                   c.status, count(*) AS cells, count(i.population) AS known_population_cells,
-                   coalesce(sum(i.population), 0) AS population
-            FROM cells c JOIN issuers i USING (issuer_id)
-            WHERE c.retired_at IS NULL AND (%(permit_type)s::text IS NULL OR c.permit_type=%(permit_type)s)
-            GROUP BY i.level, state, c.status ORDER BY i.level, state, c.status
-            """,
-            {"permit_type": permit_type},
-        ).fetchall()
+        report = {"tasks": _get_tasks(db), **_get_coverage(db, permit_type)}
+    typer.echo(json.dumps(report))
+
+
+def _get_tasks(db: ReportConnection) -> list[Report]:
+    return db.execute(
+        "SELECT lane,status,tasks AS count FROM ops_monitor_tasks "
+        "ORDER BY lane,status::task_status"
+    ).fetchall()
+
+
+def _get_coverage(db: ReportConnection, permit_type: str | None) -> Report:
+    rows = db.execute(
+        """
+        SELECT level, state, status, sum(cells)::bigint AS cells,
+               sum(known_population_cells)::bigint AS known_population_cells,
+               sum(population)::bigint AS population
+        FROM ops_monitor_coverage
+        WHERE %(permit_type)s::text IS NULL OR permit_type=%(permit_type)s
+        GROUP BY level, state, status ORDER BY level::issuer_level, state, status::cell_status
+        """,
+        {"permit_type": permit_type},
+    ).fetchall()
 
     cells: Counter[str] = Counter()
     groups: dict[tuple[str, str | None], Counter[str]] = {}
@@ -108,16 +124,125 @@ def report_coverage(
             "missing_population_cells": counts["missing_population_cells"],
         }
 
-    typer.echo(
-        json.dumps(
+    return {
+        "cells": cells,
+        "coverage": coverage(total),
+        "by_level_state": [
+            {"level": level, "state": state, **coverage(counts)}
+            for (level, state), counts in groups.items()
+        ],
+    }
+
+
+def report_progress(ctx: typer.Context) -> None:
+    """Publish one durable progress and coverage snapshot per UTC hour."""
+    with psycopg.connect(
+        ctx.obj.database_url.get_secret_value(),
+        connect_timeout=10,
+        row_factory=dict_row,
+        autocommit=True,
+    ) as db:
+        db.execute("SET statement_timeout = '30s'")
+        db.execute("SET TIME ZONE 'UTC'")
+        # Acquire before opening the snapshot transaction so a competing reporter's
+        # committed snapshot is visible. Closing this dedicated connection unlocks.
+        db.execute("SELECT pg_advisory_lock(hashtext('permits.report_progress'))")
+        with db.transaction():
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+            clock = db.execute(
+                "SELECT transaction_timestamp() AS generated_at, "
+                "date_trunc('hour', transaction_timestamp() AT TIME ZONE 'UTC') "
+                "AT TIME ZONE 'UTC' AS report_hour"
+            ).fetchone()
+            assert clock is not None
+            existing = db.execute(
+                "SELECT payload FROM ops_report_snapshots WHERE report_hour=%s",
+                (clock["report_hour"],),
+            ).fetchone()
+            if existing is not None:
+                report = existing["payload"]
+            else:
+                report = _get_progress(db, clock, ctx.obj.backfill_as_of.isoformat())
+                db.execute(
+                    "INSERT INTO ops_report_snapshots(report_hour,generated_at,payload) "
+                    "VALUES (%s,%s,%s)",
+                    (clock["report_hour"], clock["generated_at"], Jsonb(report)),
+                )
+    typer.echo(json.dumps(report))
+
+
+def _get_progress(db: ReportConnection, clock: Report, backfill_as_of: str) -> Report:
+    hour = clock["report_hour"]
+    history = db.execute("SELECT started_at FROM ops_monitor_history").fetchone()
+    assert history is not None
+    windows = []
+    for name, start, end in (
+        ("last_hour", hour - timedelta(hours=1), hour),
+        ("yesterday_hour", hour - timedelta(hours=25), hour - timedelta(hours=24)),
+        ("last_24_hours", hour - timedelta(hours=24), hour),
+    ):
+        counts = db.execute(
+            "SELECT lane,status,sum(tasks)::bigint AS count FROM ops_monitor_task_hours "
+            "WHERE time >= %s AND time < %s "
+            "GROUP BY lane,status ORDER BY lane,status",
+            (start, end),
+        ).fetchall()
+        windows.append(
             {
-                "tasks": tasks,
-                "cells": cells,
-                "coverage": coverage(total),
-                "by_level_state": [
-                    {"level": level, "state": state, **coverage(counts)}
-                    for (level, state), counts in groups.items()
-                ],
+                "name": name,
+                "from": start,
+                "to": end,
+                "history_complete": history["started_at"] <= start,
+                "terminal_events": counts,
             }
         )
-    )
+    tasks = _get_tasks(db)
+    report = {
+        "schema_version": 1,
+        **clock,
+        "backfill_as_of": backfill_as_of,
+        "event_history_started_at": history["started_at"],
+        "windows": windows,
+        "tasks": tasks,
+        "phase_etas": db.execute(
+            "SELECT * FROM ops_monitor_phase_etas ORDER BY phase"
+        ).fetchall(),
+        "eta_scope": "Currently known ready/running tasks at the last 24-hour completion rate; excludes unresolved failed tasks and future discovery or splits.",
+        "coverage": _get_coverage(db, None),
+        "building_coverage": _get_coverage(db, "building"),
+        "sources": _get_sources(db, _SOURCE_BACKLOG_LIMIT),
+        "source_changes_today": db.execute(
+            "SELECT platform,status,sum(sources)::bigint AS count FROM ops_monitor_source_hours "
+            "WHERE time >= %s AND time < %s "
+            "GROUP BY platform,status ORDER BY platform,status",
+            (hour.replace(hour=0), clock["generated_at"]),
+        ).fetchall(),
+        "source_changes_today_history_complete": history["started_at"]
+        <= hour.replace(hour=0),
+        "source_actions": db.execute(
+            "SELECT * FROM ops_monitor_source_changes WHERE occurred_at >= %s "
+            "ORDER BY occurred_at,source_id",
+            (hour.replace(hour=0),),
+        ).fetchall(),
+        "hosts": db.execute(
+            "SELECT * FROM ops_monitor_hosts WHERE paused ORDER BY host"
+        ).fetchall(),
+        "storage": db.execute("SELECT * FROM ops_monitor_storage").fetchone(),
+        "records_requests": db.execute(
+            "SELECT * FROM ops_monitor_requests ORDER BY status"
+        ).fetchall(),
+        "records_request_actions": db.execute(
+            "SELECT * FROM ops_monitor_request_actions WHERE "
+            "next_followup_at <= %s OR due_at <= %s "
+            "ORDER BY next_followup_at NULLS LAST,request_id",
+            (clock["generated_at"].date(), clock["generated_at"].date()),
+        ).fetchall(),
+        "checks": db.execute(
+            "SELECT * FROM ops_monitor_checks ORDER BY check_name"
+        ).fetchall(),
+        "reconciliation": db.execute(
+            "SELECT * FROM ops_monitor_reconciliation"
+        ).fetchone(),
+    }
+    # Normalize timestamps and exact SQL numerics once, before storing or echoing.
+    return json.loads(json.dumps(report, default=str))  # type: ignore[no-any-return]

@@ -10,11 +10,14 @@ from pydantic_settings.exceptions import SettingsError
 from permits.cli.cells import cells_app, report_cells
 from permits.cli.checks import checks_app
 from permits.cli.discover import discover_app
+from permits.cli.fetches import fetches
+from permits.cli.hosts import hosts_app
 from permits.cli.issuers import issuers_app
 from permits.cli.manual import manual_app
-from permits.cli.reports import report_coverage, report_sources
+from permits.cli.reports import report_coverage, report_progress, report_sources
 from permits.cli.requests import requests_app
 from permits.cli.sources import sources_app
+from permits.cli.tasks import tasks_app
 
 app = typer.Typer(no_args_is_help=True)
 app.add_typer(manual_app, name="manual")
@@ -24,6 +27,9 @@ app.add_typer(cells_app, name="cells")
 app.add_typer(discover_app, name="discover")
 app.add_typer(checks_app, name="checks")
 app.add_typer(sources_app, name="sources")
+app.add_typer(tasks_app, name="tasks")
+app.add_typer(hosts_app, name="hosts")
+app.command("fetches")(fetches)
 
 
 @app.callback()
@@ -74,6 +80,12 @@ def commit(
         bool,
         typer.Option("--once", help="Recover pending batches and claim one new batch."),
     ] = False,
+    verbose: Annotated[
+        bool,
+        typer.Option(
+            "--verbose", help="Print the committer session ID for lock diagnosis."
+        ),
+    ] = False,
 ) -> None:
     """Publish staged fetches to raw.fetches until staging is empty."""
     from functools import partial
@@ -89,6 +101,10 @@ def commit(
     with psycopg.connect(
         settings.database_url.get_secret_value(), autocommit=True, connect_timeout=10
     ) as connection:
+        if verbose:
+            typer.echo(
+                f"Committer Postgres PID: {connection.info.backend_pid}", err=True
+            )
         open_manifest = partial(Catalog.from_settings, settings)
         staging = Staging(connection)
         repositories = Repositories(connection)
@@ -102,16 +118,27 @@ def commit(
 
 
 @app.command()
-def reconcile(ctx: typer.Context) -> None:
+def reconcile(
+    ctx: typer.Context,
+    publish: Annotated[
+        bool,
+        typer.Option(help="Publish inventory totals and discrepancies for monitoring."),
+    ] = False,
+) -> None:
     """Report missing raw objects and orphans. Exit 1 when objects are missing."""
     from contextlib import closing
+    from datetime import UTC, datetime
 
+    from permits.cli.metrics import publish_reconciliation
     from permits.iceberg.reconcile import reconcile as compare_objects
     from permits.storage.client import create_s3_client
 
     settings = ctx.obj
+    started = datetime.now(UTC)
     with closing(create_s3_client(settings)) as client:
-        report = compare_objects(settings, client)
+        report = compare_objects(settings, client, include_storage=publish)
+    if publish:
+        publish_reconciliation(settings, started, report)
     for key in report.missing_keys:
         typer.echo(f"missing {key}")
     for key in report.orphan_keys:
@@ -123,6 +150,14 @@ def reconcile(ctx: typer.Context) -> None:
         typer.echo(f"Report: {report.report_uri}")
     if report.missing_objects:
         raise typer.Exit(1)
+
+
+@app.command()
+def metrics(ctx: typer.Context) -> None:
+    """Serve Prometheus queue and reconciliation metrics on METRICS_PORT."""
+    from permits.cli.metrics import serve
+
+    serve(ctx.obj)
 
 
 @app.command()
@@ -168,6 +203,7 @@ app.add_typer(report_app, name="report")
 report_app.command("cells")(report_cells)
 report_app.command("sources")(report_sources)
 report_app.command("coverage")(report_coverage)
+report_app.command("progress")(report_progress)
 
 
 def main() -> None:

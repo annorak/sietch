@@ -189,7 +189,17 @@ def test_metrics_count_each_request_and_only_staged_bytes(fetch, staging):
     def saved_bytes():
         return REGISTRY.get_sample_value("permits_fetch_staged_bytes_total") or 0
 
+    def successes():
+        return (
+            REGISTRY.get_sample_value(
+                "permits_http_requests_total",
+                {"host": "city.example", "result": "success"},
+            )
+            or 0
+        )
+
     before_requests, before_bytes = requests(), saved_bytes()
+    before_success = successes()
     payload = b"permit export"
     with respx.mock() as router:
         router.get(URL).respond(302, headers={"Location": "/export"})
@@ -200,6 +210,7 @@ def test_metrics_count_each_request_and_only_staged_bytes(fetch, staging):
             fetch.get(URL)
 
     assert requests() - before_requests == 4
+    assert successes() - before_success == 4
     assert saved_bytes() - before_bytes == len(payload)
 
 

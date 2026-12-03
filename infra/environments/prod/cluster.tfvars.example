@@ -11,4 +11,5 @@ foundation = {
   vpc_id          = "vpc-0123456789abcdef0"
   data_bucket_arn = "arn:aws:s3:::permits-prod-222222222222-us-east-1-data"
   glue_database   = "permits"
+  reconciliation_policy_arn = "arn:aws:iam::222222222222:policy/permits-prod-reconcile"
 }

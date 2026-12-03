@@ -5,6 +5,7 @@ from contextlib import ExitStack, contextmanager
 from datetime import datetime, timedelta
 from time import monotonic
 from typing import cast
+from urllib.parse import urlsplit
 
 from psycopg import Connection, errors
 from psycopg.pq import TransactionStatus
@@ -18,7 +19,9 @@ _RESERVE_SLOT = """
     SET next_slot_at = greatest(next_slot_at, paused_until, now())
                        + make_interval(secs => min_interval_ms / 1000.0)
     WHERE host = %s
-    RETURNING next_slot_at - make_interval(secs => min_interval_ms / 1000.0) AS send_at
+    RETURNING CASE WHEN manual_hold THEN clock_timestamp() + interval '1 hour'
+                   ELSE next_slot_at - make_interval(secs => min_interval_ms / 1000.0)
+              END AS send_at, manual_hold
 """
 
 _BEGIN_SEND = """
@@ -26,13 +29,14 @@ _BEGIN_SEND = """
         SELECT host, request_in_flight FROM hosts WHERE host = %s FOR UPDATE
     )
     UPDATE hosts h SET next_slot_at = greatest(
-        next_slot_at, paused_until, clock_timestamp() + CASE
+        next_slot_at, clock_timestamp() + CASE
             WHEN prior.request_in_flight
             THEN make_interval(secs => min_interval_ms / 1000.0)
             ELSE interval '0 seconds' END
     ), request_in_flight = true
-    FROM prior WHERE h.host = prior.host
-    RETURNING next_slot_at, next_slot_at - clock_timestamp(),
+    FROM prior WHERE h.host = prior.host AND NOT h.manual_hold
+    RETURNING greatest(next_slot_at, paused_until),
+              greatest(next_slot_at, paused_until) - clock_timestamp(),
               min_interval_ms, prior.request_in_flight
 """
 
@@ -85,6 +89,8 @@ class Hosts:
                     (host,),
                 )
                 row = next(cur.execute(_RESERVE_SLOT, (host,)))
+            if row[1]:
+                raise HostBusyError(row[0])
             return cast(datetime, row[0])
 
     @contextmanager
@@ -94,7 +100,8 @@ class Hosts:
             raise RuntimeError("Host sends require a connection outside a transaction")
         with self._connection.transaction():
             row = self._connection.execute(
-                "SELECT greatest(next_slot_at, paused_until), clock_timestamp() "
+                "SELECT greatest(next_slot_at, paused_until, CASE WHEN manual_hold "
+                "THEN clock_timestamp() + interval '1 hour' END), clock_timestamp() "
                 "FROM hosts WHERE host = %s",
                 (host,),
             ).fetchone()
@@ -124,9 +131,17 @@ class Hosts:
             cooling = False
             try:
                 with self._connection.transaction():
-                    send_at, remaining, interval_ms, abandoned = next(
-                        self._connection.execute(_BEGIN_SEND, (host,))
-                    )
+                    row = self._connection.execute(_BEGIN_SEND, (host,)).fetchone()
+                    if row is None:
+                        held = self._connection.execute(
+                            "SELECT clock_timestamp() + interval '1 hour' FROM hosts "
+                            "WHERE host=%s AND manual_hold",
+                            (host,),
+                        ).fetchone()
+                        if held is None:
+                            raise ValueError(f"No host budget registered for {host!r}")
+                        raise HostBusyError(held[0])
+                    send_at, remaining, interval_ms, abandoned = row
                 if abandoned:
                     # The prior session disappeared before its monotonic timer elapsed.
                     gates.cool(host, interval_ms / 1000)
@@ -160,7 +175,7 @@ class Hosts:
                 self._connection.execute(
                     """
                     UPDATE hosts SET next_slot_at = greatest(
-                        next_slot_at, paused_until, clock_timestamp()
+                        next_slot_at, clock_timestamp()
                           + make_interval(secs => min_interval_ms / 1000.0)
                     ) WHERE host = %s RETURNING min_interval_ms
                     """,
@@ -244,3 +259,57 @@ class Hosts:
             )
             if updated.rowcount != 1:
                 raise ValueError(f"No host budget registered for {host!r}")
+
+    def set_rate(self, host: str, *, min_interval_ms: int) -> None:
+        """Adjust a registered budget without shortening a reserved cooldown."""
+        host = self._validate_host(host)
+        if min_interval_ms <= 0:
+            raise ValueError("min_interval_ms must be positive")
+        with self._connection.transaction():
+            self._connection.execute(
+                "INSERT INTO hosts (host) VALUES (%s) ON CONFLICT DO NOTHING", (host,)
+            )
+            self._connection.execute(
+                "UPDATE hosts SET min_interval_ms=%s, next_slot_at=greatest("
+                "next_slot_at, now() + make_interval(secs => %s / 1000.0)) WHERE host=%s",
+                (min_interval_ms, min_interval_ms, host),
+            )
+
+    def pause(self, host: str, *, hours: int | None, reason: str | None) -> None:
+        """Keep indefinite incident holds separate from automatic timed pauses."""
+        host = self._validate_host(host)
+        if hours is not None and not 0 < hours <= 8760:
+            raise ValueError("hours must be between 1 and 8760")
+        with self._connection.transaction():
+            self._connection.execute(
+                "INSERT INTO hosts (host) VALUES (%s) ON CONFLICT DO NOTHING", (host,)
+            )
+            self._connection.execute(
+                "UPDATE hosts SET manual_hold=manual_hold OR %s, paused_until=CASE WHEN %s::int IS NULL "
+                "THEN paused_until ELSE greatest(paused_until, now() + make_interval(hours => %s)) END, "
+                "notes=CASE WHEN %s::text IS NULL THEN notes ELSE concat_ws(E'\\n', notes, %s::text) END "
+                "WHERE host=%s",
+                (hours is None, hours, hours, reason, reason, host),
+            )
+
+    def resume(self, host: str, *, reason: str | None) -> None:
+        """Explicitly release incident holds without bypassing the send cooldown."""
+        host = self._validate_host(host)
+        with self._connection.transaction():
+            updated = self._connection.execute(
+                "UPDATE hosts SET manual_hold=false, paused_until=NULL, "
+                "notes=CASE WHEN %s::text IS NULL THEN notes ELSE concat_ws(E'\\n', notes, %s::text) END "
+                "WHERE host=%s",
+                (reason, reason, host),
+            )
+            if updated.rowcount != 1:
+                raise ValueError(f"Unknown host {host}")
+
+    @staticmethod
+    def _validate_host(host: str) -> str:
+        target = urlsplit("//" + host)
+        if target.hostname != host.lower() or target.port is not None or target.path:
+            raise ValueError("Expected a hostname without scheme, port or path")
+        if not host or any(char.isspace() for char in host):
+            raise ValueError("Expected a hostname")
+        return host.lower()

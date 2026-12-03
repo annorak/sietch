@@ -4,11 +4,11 @@
 
 | TLC rule | SQL that enforces it in §9.7 |
 |---|---|
-| `TerminalOnlyByReopen` | Claim selects `t.status = 'ready'`. Finish, postpone and reap require `status = 'running'`. Only the operator update sets terminal rows to ready, with `status IN ('done', 'dead', 'blocked', 'split')`. |
+| `TerminalOnlyByReopen`, `RecoveryScope` | Only operator recovery can reset a terminal task to ready. Retry selects dead tasks. Reopen selects done, dead and blocked tasks, retains split parents, and rejects blocked or gone sources. |
 | `AttemptsBound` | Claim checks `t.attempts < t.max_attempts` before incrementing. Postpone refunds one attempt on an owned running row. Reopen sets `attempts = 0`. |
 | `OneFinishPerClaim`, `OwnedFinish` | Finish requires `worker_id = %(worker_id)s AND status = 'running'`, clears ownership and changes status in the same update. Zero returned rows rolls back the transaction. |
 | `RunningEventuallyEnds` (liveness) | Claim fixes `claim_deadline`; heartbeat caps `lease_until` with `LEAST(..., claim_deadline)`. A recurring reaper releases running rows where `lease_until < now()`. The model assumes time advances and a continuously eligible row is eventually reaped. |
-| `ActiveSourceAtClaim` | Claim joins the source and requires `s.status = 'active'`. Reopen leaves the source status alone. |
+| `ActiveSourceAtClaim` | Claim requires an active source. Recovery reactivates a completed source and preserves a paused or broken source's status. |
 
 ```mermaid
 stateDiagram-v2
@@ -24,9 +24,8 @@ stateDiagram-v2
     running --> dead : RETRY or reap at attempt limit
     running --> ready : postpone until due and refund attempt
     done --> ready : reopen
-    split --> ready : reopen
     blocked --> ready : reopen
-    dead --> ready : reopen
+    dead --> ready : retry or reopen
 ```
 
 The model tracks one task and two distinct, serial workers as in §9.8. Each can resubmit its last finish until it claims again. Reaping keeps the old worker's request available. If A expires and B claims the task, A's finish must affect zero rows. The finish count resets only when that worker starts its next claim. Reuse of a worker ID while an older request with that ID is still in flight requires a separate ownership guarantee.

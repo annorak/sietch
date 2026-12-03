@@ -1,0 +1,26 @@
+global:
+  resolve_timeout: 5m
+route:
+  receiver: local-ticket
+  group_by: [alertname, dbinstance_identifier]
+  group_wait: 5s
+  group_interval: 1m
+  repeat_interval: 4h
+  routes:
+    - receiver: local-page
+      matchers: ['severity="page"']
+    - receiver: local-ticket
+      matchers: ['severity="ticket"']
+receivers:
+  - name: local-page
+    webhook_configs:
+      - url: http://alert-receiver:9095/page
+        send_resolved: true
+  - name: local-ticket
+    webhook_configs:
+      - url: http://alert-receiver:9095/ticket
+        send_resolved: true
+inhibit_rules:
+  - source_matchers: ['alertname="PermitsPostgresPressure"']
+    target_matchers: ['alertname=~"PermitsPostgresCPU|PermitsPostgresStorage"']
+    equal: [dbinstance_identifier]

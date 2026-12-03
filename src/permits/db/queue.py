@@ -32,6 +32,19 @@ from permits.db.discovery import (
 _TASK = TypeAdapter(Task)
 _BACKOFF_MINUTES = (1, 5, 30, 2 * 60, 6 * 60, 12 * 60, 24 * 60)
 
+# Shared with the operations snapshot. Parameters are the disabled platform list twice.
+CLAIMABLE_TASK_SQL = """
+    t.status = 'ready'
+    AND t.attempts < t.max_attempts AND t.next_attempt_at <= now()
+    AND s.status = 'active'
+    AND NOT (s.platform = ANY(%s::text[]))
+    AND NOT (s.platform = 'discovery-verify'
+             AND coalesce(t.params->>'platform_guess', '') = ANY(%s::text[]))
+    AND NOT h.manual_hold
+    AND (h.paused_until IS NULL OR h.paused_until <= now())
+    AND h.next_slot_at <= now() + interval '5 seconds'
+"""
+
 
 def _retry_delay(attempt: int, retry_after_s: int | None) -> timedelta:
     if retry_after_s is not None:
@@ -152,15 +165,11 @@ class Queue:
                     FROM tasks t
                     JOIN sources s ON s.source_id = t.source_id
                     JOIN hosts h ON h.host = t.host
-                    WHERE t.lane = %s AND t.status = 'ready'
+                    WHERE t.lane = %s
                       AND (%s::bigint IS NULL OR t.task_id = %s)
-                      AND t.attempts < t.max_attempts AND t.next_attempt_at <= now()
-                      AND s.status = 'active'
-                      AND NOT (s.platform = ANY(%s::text[]))
-                      AND NOT (s.platform = 'discovery-verify'
-                               AND coalesce(t.params->>'platform_guess', '') = ANY(%s::text[]))
-                      AND (h.paused_until IS NULL OR h.paused_until <= now())
-                      AND h.next_slot_at <= now() + interval '5 seconds'
+                      AND """
+                + CLAIMABLE_TASK_SQL
+                + """
                     ORDER BY t.priority, t.next_attempt_at
                     LIMIT 1 FOR UPDATE OF t SKIP LOCKED
                 )

@@ -1,0 +1,28 @@
+apiVersion: 1
+contactPoints:
+  - orgId: 1
+    name: local-page
+    receivers:
+      - uid: permits-local-page
+        type: webhook
+        settings:
+          url: http://alert-receiver:9095/page
+  - orgId: 1
+    name: local-ticket
+    receivers:
+      - uid: permits-local-ticket
+        type: webhook
+        settings:
+          url: http://alert-receiver:9095/ticket
+policies:
+  - orgId: 1
+    receiver: local-ticket
+    group_by: [alertname]
+    group_wait: 5s
+    group_interval: 1m
+    repeat_interval: 4h
+    routes:
+      - receiver: local-page
+        object_matchers: [[severity, '=', page]]
+      - receiver: local-ticket
+        object_matchers: [[severity, '=', ticket]]

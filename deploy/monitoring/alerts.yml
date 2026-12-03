@@ -1,0 +1,73 @@
+groups:
+  - name: permits-operations
+    rules:
+      - alert: PermitsThroughputStopped
+        expr: >-
+          (permits_ready_tasks == 1)
+          and (time() - permits_last_done_timestamp_seconds > 900)
+          and (min_over_time(permits_ready_tasks[15m]) == 1)
+          and (permits_ready_tasks offset 15m == 1)
+        labels:
+          severity: page
+          owner: on-call
+        annotations:
+          summary: No successful tasks for 15 minutes while work remains claimable
+          description: Check worker availability and logs. The alert requires claimable work now and throughout the preceding 15 minutes.
+          runbook: PROJECT.md section 12.3; inspect workers, hosts and ready tasks.
+      - alert: PermitsMissingRawObjects
+        expr: permits_missing_raw_objects > 0
+        labels:
+          severity: page
+          priority: "1"
+          owner: on-call
+        annotations:
+          summary: Manifest references missing raw objects
+          description: Severity 1. Inspect reconciliation evidence and the selected inventory cutoff. Preserve raw objects.
+          runbook: PROJECT.md sections 9.10 and 12.3.
+      - alert: PermitsWorkerCrashLoop
+        expr: >-
+          sum by (namespace, pod, container) (
+            increase(kube_pod_container_status_restarts_total{
+              namespace=~"permits-(staging|prod)",
+              pod=~"permits-worker-(http|browser|discovery)-.*",container="worker"}[15m])
+          ) >= 3
+        for: 1m
+        labels:
+          severity: page
+          owner: on-call
+        annotations:
+          summary: A worker restarted at least three times in 15 minutes
+          description: Inspect the named pod's previous container logs and termination reason.
+          runbook: PROJECT.md section 12.3.
+      - alert: PermitsPostgresCPU
+        expr: aws_rds_cpuutilization_average{dbinstance_identifier=~"permits-(staging|prod)"} > 80
+        for: 15m
+        labels:
+          severity: ticket
+          owner: on-call
+        annotations:
+          summary: Postgres CPU above 80 percent for 15 minutes
+          description: Inspect active queries, connections and database load.
+      - alert: PermitsPostgresStorage
+        expr: >-
+          (1 - aws_rds_free_storage_space_average{dbinstance_identifier=~"permits-(staging|prod)"}
+          / (100 * 1024 * 1024 * 1024)) > 0.8
+        labels:
+          severity: ticket
+          owner: on-call
+        annotations:
+          summary: Postgres allocated storage is over 80 percent used
+          description: FreeStorageSpace is below 20 percent of the 100 GiB allocated in infra/foundation/database.tf. Update this denominator when allocated storage changes.
+      - alert: PermitsPostgresPressure
+        expr: >-
+          sum by(dbinstance_identifier) (ALERTS{
+            alertname="PermitsPostgresCPU",alertstate="firing"})
+          and on(dbinstance_identifier)
+          ((1 - aws_rds_free_storage_space_average{dbinstance_identifier=~"permits-(staging|prod)"}
+          / (100 * 1024 * 1024 * 1024)) > 0.8)
+        labels:
+          severity: page
+          owner: on-call
+        annotations:
+          summary: Postgres CPU and storage pressure coincide
+          description: CPU remained above 80 percent for 15 minutes with storage over 80 percent used. Escalate the pressure tickets to a page.

@@ -63,6 +63,11 @@ _STAGED_BYTES = Counter(
     "permits_fetch_staged_bytes",
     "Validated response bytes uploaded and staged",
 )
+_HTTP_REQUESTS = Counter(
+    "permits_http_requests",
+    "Outbound HTTP exchanges by destination host and transport/HTTP result",
+    ["host", "result"],
+)
 
 
 BROWSER_INTERNAL_GET_NOTE = "Browser hydration GET resource"
@@ -724,6 +729,8 @@ class _HttpFetcher(Fetcher):
         self, request: httpx.Request, body: BinaryIO, deadline: float
     ) -> httpx.Response:
         timeout = asyncio.timeout(deadline - time.monotonic())
+        sent = False
+        result = "failure"
         try:
             async with timeout, AsyncExitStack() as receiving:
                 with self._hosts.send_slot(request.url.host) as wait:
@@ -740,6 +747,7 @@ class _HttpFetcher(Fetcher):
                     receiving.enter_context(
                         _REQUEST_SECONDS.labels(request.method).time()
                     )
+                    sent = True
                     response = await self._client.send(request, stream=True)
                     await receiving.enter_async_context(aclosing(response))
                 if response.next_request is None:
@@ -747,6 +755,7 @@ class _HttpFetcher(Fetcher):
                         "If-None-Match" in request.headers
                         or "If-Modified-Since" in request.headers
                     ):
+                        result = "success"
                         return response
                     _classify(response)
                     async for chunk in decoded_chunks(
@@ -754,11 +763,15 @@ class _HttpFetcher(Fetcher):
                     ):
                         body.write(chunk)
                 _check_deadline(deadline, self._lease_lost)
+                result = "success"
                 return response
         except TimeoutError as exc:
             if not timeout.expired():
                 raise
             raise TemporaryError("Download exceeded the 30-minute limit") from exc
+        finally:
+            if sent:
+                _HTTP_REQUESTS.labels(request.url.host, result).inc()
 
 
 @contextmanager

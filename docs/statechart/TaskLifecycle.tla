@@ -70,9 +70,11 @@ Reap ==
     /\ UNCHANGED <<source, finishes>>
 
 Reopen ==
-    /\ task.status \in Final
+    /\ task.status \in {"done", "dead", "blocked"}
+    /\ source \notin {"blocked", "gone"}
     /\ Write(Released("ready", 0, FALSE), TRUE)
-    /\ UNCHANGED <<source, finishes>>
+    /\ source' = IF source = "done" THEN "active" ELSE source
+    /\ UNCHANGED finishes
 
 SourceChange(s) ==
     /\ s # source /\ source' = s
@@ -83,13 +85,15 @@ Next == \/ \E w \in Workers : Claim(w)
         \/ \E w \in Workers, o \in Outcomes : Finish(w, o)
         \/ \E w \in Workers : Postpone(w)
         \/ Tick \/ Reap \/ Reopen
-        \/ \E s \in Paused \cup {"active"} : SourceChange(s)
+        \/ \E s \in Paused \cup {"active", "paused", "done"} : SourceChange(s)
 
 Spec == Init /\ [][Next]_vars /\ WF_vars(Tick) /\ WF_vars(Reap)
 TerminalOnlyByReopen == ~badExit
 AttemptsBound == task.attempts \in 0..MaxAttempts
 OneFinishPerClaim == \A w \in Workers : finishes[w] <= 1
 ActiveSourceAtClaim == ~badClaim
+RecoveryScope == [][(task.status \in Final /\ task'.status = "ready") =>
+    (task.status # "split" /\ source \notin {"blocked", "gone"})]_vars
 OwnedFinish == [][\A w \in Workers :
     (finishes[w] >= 0 /\ finishes'[w] > finishes[w]) => Owns(w)]_vars
 RunningEventuallyEnds == (task.status = "running") ~> (task.status # "running")

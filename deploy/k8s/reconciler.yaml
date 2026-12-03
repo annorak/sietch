@@ -1,0 +1,25 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: permits-reconciler
+spec:
+  schedule: "15 4 * * 0"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 1200
+      template:
+        spec:
+          serviceAccountName: reconciler
+          restartPolicy: Never
+          containers:
+            - name: reconciler
+              image: permits:phase2
+              args: ["reconcile", "--publish"]
+              envFrom:
+                - configMapRef:
+                    name: permits-config
+                - secretRef:
+                    name: permits-reconciliation-database

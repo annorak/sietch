@@ -1,0 +1,388 @@
+{
+  "uid": "permits-coverage",
+  "title": "Coverage",
+  "tags": [
+    "permits",
+    "operations"
+  ],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "refresh": "1m",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "Backfill overview",
+      "type": "link",
+      "url": "/d/permits-overview",
+      "targetBlank": false
+    },
+    {
+      "title": "Coverage",
+      "type": "link",
+      "url": "/d/permits-coverage",
+      "targetBlank": false
+    },
+    {
+      "title": "Sources",
+      "type": "link",
+      "url": "/d/permits-sources",
+      "targetBlank": false
+    },
+    {
+      "title": "Hosts",
+      "type": "link",
+      "url": "/d/permits-hosts",
+      "targetBlank": false
+    },
+    {
+      "title": "Storage",
+      "type": "link",
+      "url": "/d/permits-storage",
+      "targetBlank": false
+    },
+    {
+      "title": "Records requests",
+      "type": "link",
+      "url": "/d/permits-requests",
+      "targetBlank": false
+    }
+  ],
+  "panels": [
+    {
+      "title": "Applicable cells covered",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "Covered applicable issuer/permit cells. Retired cells and not_applicable cells are excluded from the denominator.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT 100.0*coalesce(sum(cells) FILTER (WHERE status='covered'),0)/nullif(sum(cells) FILTER (WHERE status<>'not_applicable'),0) AS percent FROM ops_monitor_coverage",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": "percent"
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1
+    },
+    {
+      "title": "Population-weighted coverage",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "Population weights each applicable issuer/permit cell. This is not a share of unique US residents; issuer jurisdictions may overlap.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT 100.0*coalesce(sum(population) FILTER (WHERE status='covered'),0)/nullif(sum(population) FILTER (WHERE status<>'not_applicable'),0) AS percent FROM ops_monitor_coverage",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": "percent"
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 8
+      },
+      "id": 2
+    },
+    {
+      "title": "Cells by level, state, permit type and status",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT level,state,permit_type,status,cells,population FROM ops_monitor_coverage ORDER BY level,state,permit_type,status",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      },
+      "id": 3
+    },
+    {
+      "title": "Coverage by level and state",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT level,state,coalesce(sum(cells) FILTER (WHERE status='covered'),0) AS covered,sum(cells) FILTER (WHERE status<>'not_applicable') AS applicable,100.0*coalesce(sum(cells) FILTER (WHERE status='covered'),0)/nullif(sum(cells) FILTER (WHERE status<>'not_applicable'),0) AS covered_percent FROM ops_monitor_coverage GROUP BY level,state ORDER BY covered_percent NULLS FIRST,level,state",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 24
+      },
+      "id": 4
+    },
+    {
+      "title": "Applicable cells missing population",
+      "type": "stat",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT coalesce(sum(cells-known_population_cells) FILTER (WHERE status<>'not_applicable'),0) AS cells FROM ops_monitor_coverage",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 32
+      },
+      "id": 5
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  }
+}

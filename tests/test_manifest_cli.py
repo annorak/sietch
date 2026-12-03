@@ -110,16 +110,35 @@ def test_commit_and_reconcile_local_stack(db, database_url, monkeypatch, tmp_pat
         rows = catalog.load_table("raw.fetches").scan().to_arrow().to_pylist()
         assert len(rows) == 1
         assert rows[0]["sha256"] == digest
-    assert "Finalized 0 staged fetches" in permits("commit", "--once")
+    verbose = subprocess.run(
+        [Path(sys.executable).with_name("permits"), "commit", "--once", "--verbose"],
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert "Finalized 0 staged fetches" in verbose.stdout
+    assert int(verbose.stderr.split("Committer Postgres PID: ")[1].strip()) > 0
     healthy = permits("reconcile")
     assert f"orphan {orphan.s3_key}" in healthy
     assert "Missing objects: 0. Orphans: 1." in healthy
+    assert db.execute("SELECT count(*) FROM ops_reconciliations").fetchone() == (0,)
 
     missing = sha256(b"deliberately absent").hexdigest()
     missing_key = f"raw/sha256/{missing[:2]}/{missing}"
     stage(missing, missing_key, len(b"deliberately absent"))
     permits("commit", "--once")
-    report = permits("reconcile", expected_status=1)
+    report = permits("reconcile", "--publish", expected_status=1)
     assert f"missing {missing_key}" in report
     assert f"orphan {orphan.s3_key}" in report
     assert "Missing objects: 1. Orphans: 1." in report
+    assert db.execute(
+        "SELECT missing_objects, orphan_objects FROM ops_monitor_reconciliation "
+        "WHERE inventory_at=checked_at"
+    ).fetchall() == [(1, 1)]
+    assert db.execute(
+        "SELECT sum(objects), sum(bytes) FROM ops_storage_daily"
+    ).fetchone() == (
+        2,
+        len(body) + len(b"manifest CLI orphan"),
+    )

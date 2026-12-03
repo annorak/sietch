@@ -63,12 +63,13 @@ variable "cluster_name" {
 variable "foundation" {
   description = "Value of the cluster_inputs output from this environment's foundation state."
   type = object({
-    environment     = string
-    account_id      = string
-    region          = string
-    data_bucket_arn = string
-    glue_database   = string
-    vpc_id          = string
+    environment               = string
+    account_id                = string
+    region                    = string
+    data_bucket_arn           = string
+    glue_database             = string
+    reconciliation_policy_arn = string
+    vpc_id                    = string
   })
 
   validation {
@@ -105,7 +106,7 @@ resource "kubernetes_namespace_v1" "permits" {
 }
 
 resource "kubernetes_service_account_v1" "workload" {
-  for_each = toset(["worker", "committer"])
+  for_each = toset(["worker", "committer", "reconciler"])
   metadata {
     name      = each.key
     namespace = kubernetes_namespace_v1.permits.metadata[0].name

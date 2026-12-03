@@ -1,0 +1,453 @@
+{
+  "uid": "permits-overview",
+  "title": "Backfill overview",
+  "tags": [
+    "permits",
+    "operations"
+  ],
+  "timezone": "utc",
+  "schemaVersion": 39,
+  "version": 1,
+  "editable": false,
+  "refresh": "1m",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "Backfill overview",
+      "type": "link",
+      "url": "/d/permits-overview",
+      "targetBlank": false
+    },
+    {
+      "title": "Coverage",
+      "type": "link",
+      "url": "/d/permits-coverage",
+      "targetBlank": false
+    },
+    {
+      "title": "Sources",
+      "type": "link",
+      "url": "/d/permits-sources",
+      "targetBlank": false
+    },
+    {
+      "title": "Hosts",
+      "type": "link",
+      "url": "/d/permits-hosts",
+      "targetBlank": false
+    },
+    {
+      "title": "Storage",
+      "type": "link",
+      "url": "/d/permits-storage",
+      "targetBlank": false
+    },
+    {
+      "title": "Records requests",
+      "type": "link",
+      "url": "/d/permits-requests",
+      "targetBlank": false
+    }
+  ],
+  "panels": [
+    {
+      "title": "Tasks by lane and status",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT lane,status,tasks FROM ops_monitor_tasks ORDER BY lane,status",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1
+    },
+    {
+      "title": "Successful tasks per hour, compared with yesterday",
+      "type": "timeseries",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "Durable successful completion events. Repeated successful runs count again; missing hours contain no events. Event history begins at migration 0009.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT time, sum(tasks)::double precision AS tasks, 'today'::text AS metric FROM ops_monitor_task_hours WHERE status='done' AND $__timeFilter(time) GROUP BY time\nUNION ALL SELECT time+interval '1 day', sum(tasks)::double precision, 'yesterday'::text FROM ops_monitor_task_hours WHERE status='done' AND $__timeFilter(time+interval '1 day') GROUP BY time ORDER BY 1",
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 8
+      },
+      "id": 2
+    },
+    {
+      "title": "ETA for currently known tasks by phase",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "Discovery is the discovery lane; download is HTTP plus browser. Seconds = 86400 \u00d7 current ready/running backlog \u00f7 successful done events in the 24-hour window ending at the preceding completed UTC hour. Unknown until a full day of event history and a positive rate exist. Excludes future splits, undiscovered work and dead/blocked resolution.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT phase, ready_running_tasks,successful_terminal_events_24h,history_complete,estimated_seconds FROM ops_monitor_phase_etas ORDER BY phase",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      },
+      "id": 3
+    },
+    {
+      "title": "Claimable work is present",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "permits-prometheus"
+      },
+      "description": "1 means at least one immediately eligible task exists; 0 means none. This is a presence gauge, not a backlog count.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "permits-prometheus"
+          },
+          "expr": "permits_ready_tasks",
+          "legendFormat": "{{host}} {{result}}",
+          "range": false,
+          "instant": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 24
+      },
+      "id": 4
+    },
+    {
+      "title": "New dead tasks per hour",
+      "type": "timeseries",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT time, sum(tasks)::double precision AS tasks FROM ops_monitor_task_hours WHERE status='dead' AND $__timeFilter(time) GROUP BY time ORDER BY time",
+          "format": "time_series",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 32
+      },
+      "id": 5
+    },
+    {
+      "title": "Durable completion history starts",
+      "type": "table",
+      "datasource": {
+        "type": "postgres",
+        "uid": "permits-postgres"
+      },
+      "description": "Historical panels contain only transitions observed since this timestamp. No historical events were invented during migration.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "postgres",
+            "uid": "permits-postgres"
+          },
+          "rawSql": "SELECT started_at FROM ops_monitor_history",
+          "format": "table",
+          "rawQuery": true,
+          "editorMode": "code"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "min": 0,
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "axisLabel": ""
+          },
+          "noValue": "Unknown"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 40
+      },
+      "id": 6
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "annotations": {
+    "list": []
+  }
+}

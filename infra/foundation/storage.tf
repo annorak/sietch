@@ -221,6 +221,14 @@ resource "aws_glue_catalog_table" "raw_inventory" {
       name = "key"
       type = "string"
     }
+    columns {
+      name = "size"
+      type = "bigint"
+    }
+    columns {
+      name = "last_modified_date"
+      type = "timestamp"
+    }
   }
 }
 

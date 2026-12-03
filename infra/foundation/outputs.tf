@@ -1,12 +1,13 @@
 output "cluster_inputs" {
   description = "Pass this object to the cluster root as the foundation variable."
   value = {
-    environment     = var.environment
-    account_id      = var.account_id
-    region          = var.region
-    vpc_id          = aws_vpc.permits.id
-    data_bucket_arn = aws_s3_bucket.data.arn
-    glue_database   = aws_glue_catalog_database.permits.name
+    environment               = var.environment
+    account_id                = var.account_id
+    region                    = var.region
+    vpc_id                    = aws_vpc.permits.id
+    data_bucket_arn           = aws_s3_bucket.data.arn
+    glue_database             = aws_glue_catalog_database.permits.name
+    reconciliation_policy_arn = aws_iam_policy.reconciliation.arn
   }
 }
 

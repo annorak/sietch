@@ -43,6 +43,144 @@ services:
       MC_HOST_stack: http://permits-local:permits-local-secret@minio:9000
     entrypoint: ["mc", "mb", "--ignore-existing", "stack/${S3_BUCKET:-permits-local}"]
 
+  ops-migrate:
+    profiles: [monitoring]
+    image: permits:monitoring
+    build:
+      context: .
+      target: worker
+    entrypoint: ["/app/.venv/bin/alembic", "-c", "/app/alembic.ini"]
+    command: ["upgrade", "head"]
+    environment:
+      DATABASE_URL: postgresql://permits:permits@postgres:5432/permits
+    volumes:
+      - ./alembic.ini:/app/alembic.ini:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  ops-readers:
+    profiles: [monitoring]
+    image: postgres:16
+    entrypoint: [psql]
+    command: ["-v", "ON_ERROR_STOP=1", "-h", "postgres", "-U", "permits", "-d", "permits", "-f", "/monitoring/provision-readers.sql", "-f", "/monitoring/local-logins.sql"]
+    environment:
+      PGPASSWORD: permits
+    volumes:
+      - ./deploy/monitoring:/monitoring:ro
+    depends_on:
+      ops-migrate:
+        condition: service_completed_successfully
+
+  ops-metrics:
+    profiles: [monitoring]
+    image: permits:monitoring
+    command: [metrics]
+    environment:
+      DATABASE_URL: postgresql://permits_metrics:metrics-local-only@postgres:5432/permits
+      METRICS_PORT: "9090"
+    depends_on:
+      ops-readers:
+        condition: service_completed_successfully
+
+  worker-http:
+    profiles: [monitoring-workers]
+    image: permits:monitoring
+    command: [worker, --lane, http]
+    environment: &monitoring-worker-env
+      DATABASE_URL: postgresql://permits:permits@postgres:5432/permits
+      S3_ENDPOINT: http://minio:9000
+      S3_BUCKET: ${S3_BUCKET:-permits-local}
+      AWS_ACCESS_KEY_ID: permits-local
+      AWS_SECRET_ACCESS_KEY: permits-local-secret
+      AWS_DEFAULT_REGION: us-east-1
+      METRICS_PORT: "9090"
+    depends_on:
+      ops-readers:
+        condition: service_completed_successfully
+      create-bucket:
+        condition: service_completed_successfully
+
+  worker-discovery:
+    profiles: [monitoring-workers]
+    image: permits:monitoring
+    command: [worker, --lane, discovery]
+    environment: *monitoring-worker-env
+    depends_on:
+      ops-readers:
+        condition: service_completed_successfully
+      create-bucket:
+        condition: service_completed_successfully
+
+  prometheus:
+    profiles: [monitoring]
+    image: prom/prometheus:v3.2.1
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=30d"]
+    ports:
+      - "127.0.0.1:9091:9090"
+    volumes:
+      - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - ${PROMETHEUS_WORKER_TARGETS:-./deploy/monitoring/worker-targets.json}:/etc/prometheus/workers.json:ro
+      - prometheus-data:/prometheus
+    depends_on:
+      ops-metrics:
+        condition: service_started
+      alertmanager:
+        condition: service_started
+
+  alertmanager:
+    profiles: [monitoring]
+    image: prom/alertmanager:v0.28.1
+    command: ["--config.file=/etc/alertmanager/alertmanager.yml"]
+    ports:
+      - "127.0.0.1:9093:9093"
+    volumes:
+      - ./deploy/monitoring/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    depends_on:
+      alert-receiver:
+        condition: service_started
+
+  alert-receiver:
+    profiles: [monitoring]
+    image: python:3.12-slim
+    command: [python, -u, /receiver.py]
+    ports:
+      - "127.0.0.1:9095:9095"
+    volumes:
+      - ./deploy/monitoring/local-receiver.py:/receiver.py:ro
+    logging:
+      options:
+        max-size: 5m
+        max-file: "2"
+
+  grafana:
+    profiles: [monitoring]
+    image: grafana/grafana:11.6.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: monitoring-local-only
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GRAFANA_DATABASE_PASSWORD: grafana-local-only
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ./deploy/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      ops-readers:
+        condition: service_completed_successfully
+      prometheus:
+        condition: service_started
+      alert-receiver:
+        condition: service_started
+
 volumes:
   postgres-data:
   minio-data:
+  prometheus-data:
+  grafana-data:
+  alertmanager-data:

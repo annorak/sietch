@@ -10,6 +10,7 @@ import typer
 from psycopg.rows import dict_row
 from pydantic import TypeAdapter
 
+from permits.cli.fetches import read_fetches
 from permits.cli.source_operations import (
     add_source,
     get_source,
@@ -22,8 +23,7 @@ from permits.connectors.registry import (
     build_registry,
     parse_listing_config,
 )
-from permits.core.config import Settings
-from permits.core.models import FetchRecord, Task
+from permits.core.models import Task
 from permits.core.source_registry import RegistryEntry
 from permits.db.queue import Queue
 from permits.fetch.errors import ShapeError
@@ -239,50 +239,6 @@ def show(ctx: typer.Context, source_id: str) -> None:
         raise typer.BadParameter(str(error)) from error
 
 
-def _archived_records(
-    db: psycopg.Connection, settings: Settings, task_id: int
-) -> list[FetchRecord]:
-    from pyiceberg.exceptions import NoSuchTableError
-    from pyiceberg.expressions import EqualTo, Reference
-    from pyiceberg.expressions.literals import literal
-
-    from permits.iceberg.catalog import load_iceberg_catalog
-
-    adapter = TypeAdapter(FetchRecord)
-    with db.cursor(row_factory=dict_row) as cursor:
-        staging = cursor.execute(
-            "SELECT * FROM fetch_staging WHERE task_id=%s", (task_id,)
-        ).fetchall()
-    records = {str(row["fetch_id"]): adapter.validate_python(row) for row in staging}
-    if settings.iceberg_catalog == "sql":
-        catalog_table = db.execute("SELECT to_regclass('iceberg_tables')").fetchone()
-        assert catalog_table is not None
-        if catalog_table[0] is None:
-            return list(records.values())
-    with load_iceberg_catalog(settings, initialize=False) as catalog:
-        try:
-            table = catalog.load_table(("raw", "fetches"))
-        except NoSuchTableError:
-            rows = []
-        else:
-            rows = (
-                table.scan(
-                    row_filter=EqualTo(
-                        term=Reference(name="task_id"), value=literal(task_id)
-                    )
-                )
-                .to_arrow()
-                .to_pylist()
-            )
-    for row in rows:
-        for field in ("task_params", "request_params", "response_headers"):
-            if row[field] is not None:
-                row[field] = json.loads(row[field])
-        record = adapter.validate_python(row)
-        records[str(record.fetch_id)] = record
-    return list(records.values())
-
-
 @sources_app.command("replay")
 def replay(
     ctx: typer.Context, source_id: str, task: Annotated[int, typer.Option(min=1)]
@@ -297,7 +253,7 @@ def replay(
             if row is None:
                 raise ValueError("Task does not belong to this source")
             saved_task = TypeAdapter(Task).validate_python(row)
-            records = _archived_records(db, ctx.obj, task)
+            records = read_fetches(db, ctx.obj, task=task)
         connector = build_registry().get(saved_task.source.platform)
         if connector is None:
             raise ValueError(f"Unsupported platform {saved_task.source.platform}")

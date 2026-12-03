@@ -63,7 +63,8 @@ class Athena:
         self.database = sqlite3.connect(":memory:")
         self.database.execute("ATTACH DATABASE ':memory:' AS raw")
         self.database.executescript("""
-            CREATE TABLE raw.raw_inventory (key TEXT, bucket TEXT, dt TEXT);
+            CREATE TABLE raw.raw_inventory (key TEXT, bucket TEXT, dt TEXT,
+                                             size INTEGER, last_modified_date TEXT);
             CREATE TABLE raw.fetches (sha256 TEXT, committed_at TEXT);
         """)
         self.database.create_function("concat", -1, lambda *parts: "".join(parts))
@@ -71,14 +72,20 @@ class Athena:
         self.query = None
         self.workgroup = None
         self.rows = []
+        self.results = []
+        self.pages_read = []
 
     def start_query_execution(self, QueryString, QueryExecutionContext, WorkGroup):
         assert QueryExecutionContext == {"Database": "raw"}
         self.query = QueryString
         self.workgroup = WorkGroup
         self.rows = self.database.execute(
-            QueryString.replace("TIMESTAMP '", "'")
+            QueryString.replace("TIMESTAMP '", "'").replace(
+                "CAST(last_modified_date AS date)", "date(last_modified_date)"
+            )
         ).fetchall()
+        self.results.append(self.rows)
+        self.pages_read.append(0)
         return {"QueryExecutionId": "query-1"}
 
     def get_query_execution(self, QueryExecutionId):
@@ -91,14 +98,23 @@ class Athena:
 
     def get_paginator(self, name):
         def row(cells):
-            return {"Data": [{"VarCharValue": cell} for cell in cells]}
+            return {"Data": [{"VarCharValue": str(cell)} for cell in cells]}
 
-        return SimpleNamespace(
-            paginate=lambda **kwargs: [
-                {"ResultSet": {"Rows": [row(("kind", "key"))]}},
-                {"ResultSet": {"Rows": [row(value) for value in self.rows]}},
-            ]
-        )
+        def paginate(**kwargs):
+            size = min(25, kwargs.get("PaginationConfig", {}).get("PageSize", 1000))
+            self.pages_read[-1] += 1
+            yield {"ResultSet": {"Rows": [row(("kind", "key"))]}}
+            for offset in range(0, len(self.rows), size):
+                self.pages_read[-1] += 1
+                yield {
+                    "ResultSet": {
+                        "Rows": [
+                            row(value) for value in self.rows[offset : offset + size]
+                        ]
+                    }
+                }
+
+        return SimpleNamespace(paginate=paginate)
 
 
 @pytest.fixture
@@ -122,7 +138,7 @@ def test_production_single_completed_delivery_consistent_missing_scope(productio
         ],
     )
     athena.database.executemany(
-        "INSERT INTO raw.raw_inventory VALUES (?, ?, ?)",
+        "INSERT INTO raw.raw_inventory(key,bucket,dt) VALUES (?, ?, ?)",
         [
             (key(present), "raw-bucket", "2026-11-30-00-00"),
             (key(late), "raw-bucket", "2026-11-30-00-00"),
@@ -132,6 +148,9 @@ def test_production_single_completed_delivery_consistent_missing_scope(productio
             (key(missing), "other-bucket", "2026-11-30-00-00"),
         ],
     )
+    athena.database.execute(
+        "UPDATE raw.raw_inventory SET size=10, last_modified_date='2026-11-20'"
+    )
     prefix = "inventory/raw-bucket/raw-daily/hive/"
     client = s3_pages(
         prefix + "dt=2026-11-29-00-00/symlink.txt",
@@ -139,11 +158,12 @@ def test_production_single_completed_delivery_consistent_missing_scope(productio
         prefix + "dt=2026-12-01-00-00/incomplete.parquet",
     )
 
-    result = reconcile_inventory(production, client, athena)
+    result = reconcile_inventory(production, client, athena, include_storage=True)
 
     assert result.missing_keys == (key(missing),)
     assert result.orphan_keys == (key(orphan),)
     assert result.report_uri == "s3://results/query-1.csv"
+    assert result.storage_daily == (("2026-11-20", 3, 30),)
     assert athena.workgroup == "permits-prod"
     client.get_paginator.return_value.paginate.assert_called_once_with(
         Bucket="reports", Prefix=prefix
@@ -162,6 +182,60 @@ def test_empty_completed_inventory_still_reports_missing(production):
     )
     result = reconcile_inventory(production, client, athena)
     assert result.missing_keys == (key(digest),)
+    athena.database.close()
+
+
+@pytest.mark.parametrize(
+    "missing_count,orphan_count", [(140, 160), (140, 0), (0, 160), (0, 0)]
+)
+@pytest.mark.parametrize("include_storage", [False, True])
+def test_published_inventory_bounds_samples_but_retains_exact_report(
+    production, missing_count, orphan_count, include_storage
+):
+    athena = Athena()
+    athena.database.executemany(
+        "INSERT INTO raw.fetches VALUES (?, ?)",
+        [(f"{n:064x}", "2026-11-01") for n in range(missing_count)],
+    )
+    athena.database.executemany(
+        "INSERT INTO raw.raw_inventory VALUES (?, ?, ?, ?, ?)",
+        [
+            (
+                key(f"{1000 + n:064x}"),
+                "raw-bucket",
+                "2026-11-30-00-00",
+                10,
+                "2026-11-20",
+            )
+            for n in range(orphan_count)
+        ],
+    )
+    client = s3_pages(
+        "inventory/raw-bucket/raw-daily/hive/dt=2026-11-30-00-00/symlink.txt"
+    )
+
+    result = reconcile_inventory(
+        production, client, athena, include_storage=include_storage
+    )
+
+    assert result.missing_objects == missing_count
+    assert result.orphan_objects == orphan_count
+    total = missing_count + orphan_count
+    assert len(result.missing_keys) + len(result.orphan_keys) == (
+        min(total, 100) if include_storage else total
+    )
+    assert bool(result.missing_keys) == bool(missing_count)
+    assert bool(result.orphan_keys) == bool(orphan_count)
+    assert len(athena.results[0]) == total
+    assert result.report_uri == "s3://results/query-1.csv"
+    assert result.inventory_at.isoformat() == "2026-11-30T00:00:00+00:00"
+    if include_storage:
+        assert athena.pages_read[0] <= 5
+        assert result.storage_daily == (
+            (("2026-11-20", orphan_count, orphan_count * 10),) if orphan_count else ()
+        )
+    else:
+        assert result.storage_daily == ()
     athena.database.close()
 
 

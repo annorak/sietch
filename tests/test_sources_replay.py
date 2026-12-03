@@ -141,7 +141,7 @@ def test_staging_only_replay_does_not_initialize_absent_sql_catalog(monkeypatch)
     from dataclasses import asdict
     from unittest.mock import MagicMock
 
-    from permits.cli.sources import _archived_records
+    from permits.cli.fetches import read_fetches
     from permits.core.config import Settings
 
     row = record()
@@ -154,7 +154,7 @@ def test_staging_only_replay_does_not_initialize_absent_sql_catalog(monkeypatch)
         "permits.iceberg.catalog.load_iceberg_catalog",
         lambda *args, **kwargs: pytest.fail("Absent catalog must not be initialized"),
     )
-    assert _archived_records(db, Settings(), row.task_id) == [row]
+    assert read_fetches(db, Settings(), task=row.task_id) == [row]
     db.execute.assert_called_once_with("SELECT to_regclass('iceberg_tables')")
 
 
@@ -163,7 +163,7 @@ def test_committed_replay_merges_manifest_and_staging_by_fetch_id(monkeypatch):
     from dataclasses import asdict
     from unittest.mock import MagicMock
 
-    from permits.cli.sources import _archived_records
+    from permits.cli.fetches import read_fetches
     from permits.core.config import Settings
 
     staged = record()
@@ -175,8 +175,10 @@ def test_committed_replay_merges_manifest_and_staging_by_fetch_id(monkeypatch):
     archived["fetch_id"] = str(committed.fetch_id)
     archived["batch_id"] = str(committed.batch_id)
     catalog = MagicMock()
-    catalog.load_table.return_value.scan.return_value.to_arrow.return_value.to_pylist.return_value = [
-        archived
+    batch = MagicMock()
+    batch.to_pylist.return_value = [archived]
+    catalog.load_table.return_value.scan.return_value.to_arrow_batch_reader.return_value.__enter__.return_value = [
+        batch
     ]
     opened = MagicMock()
     opened.__enter__.return_value = catalog
@@ -188,8 +190,59 @@ def test_committed_replay_merges_manifest_and_staging_by_fetch_id(monkeypatch):
     ]
     db.execute.return_value.fetchone.return_value = ("iceberg_tables",)
     settings = Settings()
-    assert {row.fetch_id for row in _archived_records(db, settings, 1)} == {
+    assert {row.fetch_id for row in read_fetches(db, settings, task=1)} == {
         staged.fetch_id,
         committed.fetch_id,
     }
     load_catalog.assert_called_once_with(settings, initialize=False)
+
+
+def test_fetches_limit_returns_latest_across_staging_and_unordered_manifest(
+    monkeypatch,
+):
+    import json
+    from dataclasses import asdict
+    from datetime import timedelta
+    from unittest.mock import MagicMock
+
+    from permits.cli.fetches import read_fetches
+    from permits.core.config import Settings
+
+    oldest = record()
+    middle = replace(
+        oldest, fetch_id=uuid4(), fetched_at=oldest.fetched_at + timedelta(seconds=1)
+    )
+    latest = replace(
+        oldest, fetch_id=uuid4(), fetched_at=oldest.fetched_at + timedelta(seconds=2)
+    )
+    committed = []
+    for row in (oldest, latest, middle):
+        archived = asdict(row)
+        for field in ("task_params", "request_params", "response_headers"):
+            if archived[field] is not None:
+                archived[field] = json.dumps(archived[field])
+        committed.append(archived)
+    batches = []
+    for row in committed:
+        batch = MagicMock()
+        batch.to_pylist.return_value = [row]
+        batches.append(batch)
+    catalog = MagicMock()
+    scan = catalog.load_table.return_value.scan
+    scan.return_value.to_arrow_batch_reader.return_value.__enter__.return_value = (
+        batches
+    )
+    opened = MagicMock()
+    opened.__enter__.return_value = catalog
+    monkeypatch.setattr(
+        "permits.iceberg.catalog.load_iceberg_catalog", lambda *args, **kwargs: opened
+    )
+    db = MagicMock()
+    db.cursor.return_value.__enter__.return_value.execute.return_value.fetchall.return_value = [
+        asdict(latest),
+        asdict(middle),
+    ]
+    db.execute.return_value.fetchone.return_value = ("iceberg_tables",)
+    rows = read_fetches(db, Settings(), source="source", limit=2)
+    assert [row.fetch_id for row in rows] == [latest.fetch_id, middle.fetch_id]
+    assert "limit" not in scan.call_args.kwargs

@@ -67,7 +67,7 @@ not public tenant evidence.
 Plan reviewed sources with `uv run permits sources plan <source_id>`. The query
 below lists only ready windows matching `Queue.claim` eligibility and the default
 or slower host budget. It excludes exhausted attempts, future retry times, paused
-hosts, missing host rows, and inactive sources.
+hosts, indefinite incident holds, missing host rows, and inactive sources.
 
 ```sql
 SELECT s.platform, s.source_id, t.task_id, t.params, t.lane
@@ -77,6 +77,7 @@ JOIN hosts h ON h.host = t.host
 WHERE s.platform IN ('accela', 'energov', 'opengov')
   AND s.status = 'active' AND t.status = 'ready' AND t.kind = 'window'
   AND t.attempts < t.max_attempts AND t.next_attempt_at <= now()
+  AND NOT h.manual_hold
   AND (h.paused_until IS NULL OR h.paused_until <= now())
   AND h.next_slot_at <= now() + interval '5 seconds'
   AND h.min_interval_ms >= 1000
@@ -171,4 +172,6 @@ uv run permits report coverage
 
 The worker heartbeats every five minutes. SIGTERM stops new claims and drains the active task. Shutdown leaves unfinished host cooldown markers set so replacement workers wait a fresh full interval. An expired claim returns to the queue when the reaper runs. `MAX_CLAIM_SECONDS` defaults to 3600. Allow enough Kubernetes termination grace for the claim, its next heartbeat, and cleanup.
 
-Build with `docker build -t permits:phase2 .`. Render the six workload manifests with `kubectl kustomize deploy/k8s`. Set the image to the published build in a Kustomize overlay. In the target namespace, provide a `permits-config` ConfigMap with the deployment settings in `.env.example` and a `permits-database` Secret with `DATABASE_URL`. Terraform provisions the worker and committer service accounts. Each worker uses three database connections: queue operations, fetching and staging, and host gates. The reaper and reporter use only the database. Drain workers using an older send protocol before deploying the monotonic cooldown version; drain the new workers before rolling back.
+Build with `docker build -t permits:phase2 .`. Render the workloads with `kubectl kustomize deploy/k8s`. Set the published image in a Kustomize overlay. Provide the deployment settings in the `permits-config` ConfigMap and the worker database URL in the `permits-database` Secret. Provision the separate metrics, reporter and reconciliation logins as described in the [operations runbook](../docs/RUNBOOK.md#production-setup).
+
+Each worker uses three database connections for queue operations, fetching and staging, and host gates. Drain workers using an older send protocol before deploying the monotonic cooldown version. Drain the newer workers before rolling back.

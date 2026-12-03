@@ -4,9 +4,12 @@ metadata:
   name: permits-reporter
 spec:
   schedule: "0 * * * *"
+  timeZone: "Etc/UTC"
   concurrencyPolicy: Forbid
   jobTemplate:
     spec:
+      activeDeadlineSeconds: 300
+      backoffLimit: 2
       template:
         spec:
           automountServiceAccountToken: false
@@ -14,9 +17,16 @@ spec:
           containers:
             - name: reporter
               image: permits:phase2
-              args: ["report", "coverage"]
+              args: ["report", "progress"]
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  cpu: "1"
+                  memory: 512Mi
               envFrom:
                 - configMapRef:
                     name: permits-config
                 - secretRef:
-                    name: permits-database
+                    name: permits-reporting-database

@@ -932,7 +932,8 @@ WHERE task_id = %(task_id)s AND worker_id = %(worker_id)s AND status = 'running'
 **Retry backoff.** After failed attempt 1: 1 minute. Then 5 minutes, 30 minutes, 2 hours, 6 hours, 12 hours, 24 hours. After attempt 8: `dead`. Add plus or minus 20% random jitter so retries don't arrive in waves.
 
 **Operator reopen.** Reopen gives the selected terminal tasks a fresh attempt
-budget and makes them due immediately. Claim still requires an active source.
+budget and makes them due immediately. The source-scoped commands in P7 and P9
+retain split parents and reopen their eligible children. Claim still requires an active source.
 
 ```sql
 UPDATE tasks
@@ -1381,6 +1382,9 @@ staging portals and all nine saved counts match the counts reported by the porta
 
 ## 12. Operations runbook
 
+Use the [operator runbook](docs/RUNBOOK.md) for dashboard setup, alert routing,
+task and host recovery, and the commands for P1–P12.
+
 ### 12.1 Daily routine (on-call, about 20 minutes)
 
 1. Open the **Backfill overview** dashboard.
@@ -1519,12 +1523,12 @@ Pause the affected hosts and sources immediately. Forward the notice to counsel 
 | `permits worker --lane <http\|browser\|discovery>` | Runs a worker |
 | `permits reap` | Frees tasks with expired leases (cron) |
 | `permits commit [--once]` | Moves staged rows into Iceberg (cron) |
-| `permits reconcile` | Compares S3 Inventory with the manifest |
+| `permits reconcile [--publish]` | Compares S3 Inventory with the manifest. The scheduled job publishes discrepancy counts and daily object totals. |
 | `permits checks run [--source <id>] [--tier 1\|2]` | Runs completeness checks |
 | `permits manual ingest ...` | Stores a hand-downloaded or received file (section 14) |
 | `permits requests new` / `file` / `update` / `due` / `ingest` / `list` | Records request tracker (section 13) |
 | `permits fetches --task <id>` / `--source <id>` / `--issuer <id>` / `--origin <origin>` | Lists manifest rows (staged and committed) |
-| `permits report cells` / `sources` / `coverage` / `signoff` | Reports |
+| `permits report cells` / `sources` / `coverage` / `progress` / `signoff` | Reports. The reporter stores one progress snapshot per UTC hour. |
 
 **Tier 1 and coverage reports**
 

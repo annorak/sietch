@@ -27,6 +27,11 @@ resource "aws_eks_pod_identity_association" "workload" {
   role_arn        = aws_iam_role.workload[each.key].arn
 }
 
+resource "aws_iam_role_policy_attachment" "reconciler" {
+  role       = aws_iam_role.workload["reconciler"].name
+  policy_arn = var.foundation.reconciliation_policy_arn
+}
+
 resource "aws_iam_role_policy" "worker" {
   name = "conditional-raw-upload"
   role = aws_iam_role.workload["worker"].id
