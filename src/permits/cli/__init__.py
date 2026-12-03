@@ -13,10 +13,12 @@ from permits.cli.discover import discover_app
 from permits.cli.issuers import issuers_app
 from permits.cli.manual import manual_app
 from permits.cli.reports import report_coverage, report_sources
+from permits.cli.requests import requests_app
 from permits.cli.sources import sources_app
 
 app = typer.Typer(no_args_is_help=True)
 app.add_typer(manual_app, name="manual")
+app.add_typer(requests_app, name="requests")
 app.add_typer(issuers_app, name="issuers")
 app.add_typer(cells_app, name="cells")
 app.add_typer(discover_app, name="discover")

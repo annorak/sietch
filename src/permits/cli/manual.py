@@ -1,20 +1,17 @@
 """Ingest files obtained by an operator or through a records request."""
 
 from contextlib import closing
-from datetime import UTC, datetime
+from datetime import datetime
 from getpass import getuser
-from mimetypes import guess_type
 from pathlib import Path
 from typing import Annotated
-from uuid import uuid4
 
 import psycopg
 import typer
 
-from permits.core.models import FetchRecord
 from permits.storage.client import create_s3_client
+from permits.storage.manual import stage_file
 from permits.storage.raw import RawStore
-from permits.storage.staging import Staging
 
 manual_app = typer.Typer(no_args_is_help=True)
 
@@ -98,39 +95,17 @@ def ingest(
         db.transaction(),
     ):
         _validate_target(db, issuer, permit_type, request)
-        content_type = guess_type(file.name)[0]
-        with closing(create_s3_client(settings)) as client, file.open("rb") as body:
-            raw = RawStore(client, settings.s3_bucket).put(
-                body, content_type=content_type
-            )
-        Staging(db).insert(
-            FetchRecord(
-                fetch_id=uuid4(),
+        with closing(create_s3_client(settings)) as client:
+            digest = stage_file(
+                db,
+                RawStore(client, settings.s3_bucket),
+                file,
                 origin="manual" if request is None else "records_request",
                 operator=operator,
                 note=how,
                 issuer_id=issuer,
                 request_id=request,
-                content_type=content_type,
-                bytes=raw.size,
-                sha256=raw.sha256,
-                s3_key=raw.s3_key,
-                fetched_at=datetime.now(UTC),
-                task_id=None,
-                task_kind=None,
-                task_params=None,
-                source_id=None,
-                url=None,
-                final_url=None,
-                method=None,
-                request_params=None,
-                status_code=None,
-                response_headers=None,
-                connector=None,
-                connector_version=None,
-                batch_id=None,
             )
-        )
         if covers_from is not None and covers_to is not None:
             db.execute(
                 "UPDATE cells SET covered_from = LEAST(covered_from, %s), "
@@ -138,4 +113,4 @@ def ingest(
                 "WHERE issuer_id = %s AND permit_type = %s",
                 (covers_from.date(), covers_to.date(), issuer, permit_type),
             )
-    typer.echo(raw.sha256)
+    typer.echo(digest)

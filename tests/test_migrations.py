@@ -21,6 +21,8 @@ TABLES = {
     "hosts",
     "fetch_staging",
     "records_requests",
+    "records_request_events",
+    "records_request_receipts",
     "completeness_checks",
 }
 
@@ -145,6 +147,30 @@ def test_migrations_round_trip(database_url):
     assert tables() == set()
     migrate(database_url, "upgrade", "head")
     assert tables() == TABLES
+
+
+def test_request_migration_preserves_discovery_drafts_and_cancelled_requests(
+    database_url,
+):
+    migrate(database_url, "upgrade", "0007_task_month_counts")
+    with psycopg.connect(database_url) as db:
+        db.execute(
+            "INSERT INTO issuers(issuer_id,level,kind,name,seed_source) VALUES ('city','local','municipality','City','fixture')"
+        )
+        db.execute(
+            "INSERT INTO records_requests(issuer_id,permit_types,updated_at) VALUES ('city', ARRAY['building'], '2026-02-06 12:00+00')"
+        )
+    migrate(database_url, "upgrade", "head")
+    with psycopg.connect(database_url) as db:
+        assert db.execute(
+            "SELECT next_followup_at::text FROM records_requests"
+        ).fetchone() == ("2026-02-13",)
+        db.execute("UPDATE records_requests SET status='closed',next_followup_at=NULL")
+    migrate(database_url, "downgrade", "0007_task_month_counts")
+    with psycopg.connect(database_url) as db:
+        assert db.execute(
+            "SELECT status, filed_at FROM records_requests"
+        ).fetchone() == ("closed", None)
 
 
 def test_doctor_requires_current_migrations(database_url):

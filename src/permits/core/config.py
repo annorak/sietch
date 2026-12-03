@@ -26,6 +26,9 @@ class Settings(BaseSettings):
         "postgresql://permits:permits@127.0.0.1:5432/permits"
     )
     data_gov_api_key: SecretStr | None = None
+    muckrock_enabled: bool = False
+    muckrock_access_token: SecretStr | None = None
+    muckrock_organization_id: int | None = Field(default=None, gt=0)
     s3_bucket: str = Field(default="permits-local", min_length=1)
     s3_endpoint: HttpUrl | None = HttpUrl("http://127.0.0.1:9000")
     s3_inventory_bucket: str | None = Field(default=None, min_length=1)

@@ -1,0 +1,73 @@
+# Replace a jurisdiction's TODO with its reviewed law, using the US entry's fields.
+# Use response_day_type: none only when the reviewed law sets no fixed deadline.
+AL: TODO
+AK: TODO
+AZ: TODO
+AR: TODO
+CA: TODO
+CO: TODO
+CT: TODO
+DE: TODO
+FL: TODO
+GA: TODO
+HI: TODO
+ID: TODO
+IL: TODO
+IN: TODO
+IA: TODO
+KS: TODO
+KY: TODO
+LA: TODO
+ME: TODO
+MD: TODO
+MA: TODO
+MI: TODO
+MN: TODO
+MS: TODO
+MO: TODO
+MT: TODO
+NE: TODO
+NV: TODO
+NH: TODO
+NJ: TODO
+NM: TODO
+NY: TODO
+NC: TODO
+ND: TODO
+OH: TODO
+OK: TODO
+OR: TODO
+PA: TODO
+RI: TODO
+SC: TODO
+SD: TODO
+TN: TODO
+TX: TODO
+UT: TODO
+VT: TODO
+VA: TODO
+WA: TODO
+WV: TODO
+WI: TODO
+WY: TODO
+DC: TODO
+AS: TODO
+GU: TODO
+MP: TODO
+PR: TODO
+VI: TODO
+
+US:
+  statute_name: Freedom of Information Act
+  citation: 5 U.S.C. 552
+  review_status: reviewed
+  response_days: 20
+  business_day_calendar: us_federal
+  response_day_type: business
+  appeal_path: "Record the agency response's appeal deadline when received; do not assume 90 days."
+  residency_rule: Anyone may file, regardless of citizenship.
+  fee_notes: "Commercial use fees may include search, review and copying. Request an itemized estimate; coordinator limit $100."
+  source_url: "https://uscode.house.gov/view.xhtml?req=granuleid:USC-prelim-title5-section552&num=0&edition=prelim"
+# US baseline: PROJECT.md section 13.5, 5 USC 552(a)(6)(A)(i).
+# Holiday rules: https://www.opm.gov/policy-data-oversight/pay-leave/federal-holidays/
+# Verify receipt date, unusual-circumstances extensions and special agency closures.

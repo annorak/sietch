@@ -1599,6 +1599,53 @@ File a request when a cell is `blocked`, `no_online_source` or `partial`, or whe
 7. **Denied?** Read the reason. If the cited exemption doesn't fit, appeal through the state's process or the federal appeal path. If the records really are confidential, mark the cell `not_public` with the citation as the reason.
 8. **Close.** `permits requests update <request_id> --status closed --note "<why>"`.
 
+Run `uv sync --locked` and `uv run alembic upgrade head` before using the tracker.
+Redirect the output of `new` to a file for review. The command prints the request ID
+on stderr. If discovery already created a draft, render it with
+`permits requests new --request <id> --from <date>`. The end date defaults to
+`BACKFILL_AS_OF`. Use `--template bulk_export` for the informal letter, or
+use `--request <id> --template follow_up` for a filed request.
+
+Replace the legal TODOs in the jurisdiction's entry in `config/records_laws.yaml`
+with counsel-reviewed values before filing. Set `review_status` to `reviewed`.
+For a fixed deadline, set `response_days` and use `business` or `calendar`
+for `response_day_type`. For a reviewed law with no fixed deadline, set
+`response_day_type: none` and `response_days: null`. A TODO law permits drafting
+and blocks filing. The US entry uses nationwide observed federal holidays for
+the statutory clock. State business-day calculations and coordinator service
+levels count weekdays. Record any applicable holiday, extension, or promised
+date adjustment with `update --due-at YYYY-MM-DD --note "..."`.
+
+Use `--requester` to name the actual filer and `--operator` to identify the
+person recording an action. Both can differ. Run `requests due --as-of YYYY-MM-DD`
+to inspect the follow-up queue. After contacting an agency, use
+`update <id> --followed-up --note "..."` to schedule another contact in a week.
+Record a denial's appeal deadline with `--appeal-deadline YYYY-MM-DD`.
+
+Enter `--fee-paid` as the **total paid to date** for the request, in USD.
+For example, recording a total of $100.01 requires
+`update <id> --fee-paid 100.01 --approved-by "<owner name>"`.
+Quotes, payments, approvals, notes, and status changes are recorded in
+`records_request_events`.
+
+By default, `requests ingest` confirms full delivery for every type and date
+on the request. Use `--types building,electrical` to limit the delivery and
+`--covers-from` with `--covers-to` to identify the dates delivered.
+Use `--partial` when files omit records within that selection or the extent
+of the delivery is unknown. Repeat `--file` to archive several files together.
+The command stages their manifest rows and records the receipt in one
+Postgres transaction after the immutable uploads succeed.
+
+For optional public submission through MuckRock, set `MUCKROCK_ENABLED=true`,
+`MUCKROCK_ACCESS_TOKEN`, and `MUCKROCK_ORGANIZATION_ID`. Use
+`requests file <id> --channel muckrock --letter reviewed.txt --submit-muckrock --agency-id <number>`.
+This action sends the reviewed UTF-8 letter publicly and may spend an account credit.
+Use `requests update <id> --poll-muckrock` to read the remote status.
+If the submission outcome is unclear, check the organization's MuckRock account.
+If MuckRock saved a draft, complete it there using the archived letter.
+After confirming the filing there, record the remote request ID with
+`requests file <id> --channel muckrock --tracking <number> --letter reviewed.txt --filed-at YYYY-MM-DD`.
+
 ### 13.7 Request statuses and service levels
 
 | Status | Our service level |
