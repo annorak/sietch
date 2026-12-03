@@ -1,4 +1,99 @@
-# Phase 2 exit tests
+# Connector and infrastructure tests
+
+## Phase 5 vendor smoke tests in staging
+
+Run the gate with the actual staging database, raw bucket, Iceberg catalog,
+crawler contact, user agent, and `BACKFILL_AS_OF`. Set `PERMITS_ENV=staging`.
+Missing staging configuration is a failure. The gate never substitutes local
+fixtures for staging or skips a selected vendor because task IDs are absent.
+
+```sh
+uv run --locked pytest -m live -q -s -rs tests/connectors/test_vendor_live.py
+```
+
+The command requires three distinct eligible agency portals for each vendor.
+With no task-ID variables set for a vendor, selection is automatic and cached for
+that pytest invocation. It selects only claim-eligible ready windows, preferring
+positive expected counts and then recent windows. It never substitutes existing
+completed tasks for a fresh automatic live run. Selection reads at most three
+candidates per source and 300 candidates per vendor. Each
+slot may inspect at most 32 candidates and split children before failing.
+
+Use `-k accela`, `-k energov`, or `-k opengov` to select one vendor. The ordinary
+`-m 'not live'` suite deselects these tests. Run the staging gate serially, without
+xdist, and keep selected ready windows available to this runner.
+
+Every positive result is verified by replaying this connector version against
+its ordinary fetch ledger and immutable raw objects. The reader checks SHA-256
+and byte length. Replay must reproduce the persisted positive saved, reported,
+and monthly counts. Output lists the source and window, filter bounds, counts,
+evidence fetch IDs, capture time, and connector version. Freshly fetched evidence
+prints `mode=fresh_live` and `fresh_live_acceptance=true`. The fresh receipt uses
+only fetch IDs acknowledged by staging during that claim, selected again from
+the durable ledger. Earlier attempts cannot supply its response bodies. A replay,
+checksum, provenance, or count failure fails that slot immediately and is never
+hidden by trying a different candidate.
+
+Explicit IDs may also select completed positive windows for a repeatable,
+read-only archive recheck without portal requests, queue resets, new tasks, or raw
+writes. Those responses must have been saved by the current connector version.
+Rechecks print `mode=archive_recheck` and `fresh_live_acceptance=false`; they do not
+satisfy a fresh live-acceptance requirement. General replay of older compatible
+versions remains available through `permits sources replay`. Incompatible,
+incomplete, or older-version gate evidence fails without a network fallback.
+
+For ready windows, the runner claims work normally, heartbeats the lease through
+the ordinary worker path, and uses separate queue and fetch database connections.
+Host postponement, bounded retry, browser handoff, and failure transitions remain
+owned by the worker and queue. A failed live smoke preserves those transitions
+and fails the gate. It does not force a postponed or failed task back to ready.
+A fresh live pass proves one newly saved nonempty reconciled window per portal. Sibling windows and
+required detail tasks remain queued for workers and source sign-off.
+
+Operators can override automatic selection with three positive decimal task IDs.
+All three variables for that vendor must be present, distinct, and identify
+windows on three different registered sources and agency portals. Partial or
+repeated IDs fail. Known aliases of the same Accela or OpenGov tenant count as one
+portal. Native OpenGov public hosts are `<tenant>.viewpointcloud.com` and
+`<tenant>.portal.opengov.com`. Employee hosts under `*.workflow.opengov.com` are
+not public tenant evidence.
+
+| Platform | Optional task ID overrides |
+| --- | --- |
+| Accela | `PERMITS_LIVE_ACCELA_TASK_1`, `PERMITS_LIVE_ACCELA_TASK_2`, `PERMITS_LIVE_ACCELA_TASK_3` |
+| EnerGov | `PERMITS_LIVE_ENERGOV_TASK_1`, `PERMITS_LIVE_ENERGOV_TASK_2`, `PERMITS_LIVE_ENERGOV_TASK_3` |
+| OpenGov | `PERMITS_LIVE_OPENGOV_TASK_1`, `PERMITS_LIVE_OPENGOV_TASK_2`, `PERMITS_LIVE_OPENGOV_TASK_3` |
+
+Plan reviewed sources with `uv run permits sources plan <source_id>`. The query
+below lists only ready windows matching `Queue.claim` eligibility and the default
+or slower host budget. It excludes exhausted attempts, future retry times, paused
+hosts, missing host rows, and inactive sources.
+
+```sql
+SELECT s.platform, s.source_id, t.task_id, t.params, t.lane
+FROM tasks t
+JOIN sources s USING (source_id)
+JOIN hosts h ON h.host = t.host
+WHERE s.platform IN ('accela', 'energov', 'opengov')
+  AND s.status = 'active' AND t.status = 'ready' AND t.kind = 'window'
+  AND t.attempts < t.max_attempts AND t.next_attempt_at <= now()
+  AND (h.paused_until IS NULL OR h.paused_until <= now())
+  AND h.next_slot_at <= now() + interval '5 seconds'
+  AND h.min_interval_ms >= 1000
+ORDER BY s.platform, s.source_id, t.task_id;
+```
+
+Use publisher evidence to choose populated modules and months. Manteca Building
+in November 2026 and Richmond permits in June 2024 are recorded examples, not
+proof that other modules or months are populated and not hard-coded selections.
+Three successful cases per vendor remain required. Sources must have reviewed
+public access and terms. Excluded portals remain blocked; provide permitted
+sources or agency-furnished records instead of bypassing restrictions.
+
+For JavaScript-only pages, install Chromium on the smoke runner with
+`uv run --locked playwright install --with-deps --only-shell chromium`.
+Build the browser worker with
+`docker build --target browser-worker -t permits:browser .`.
 
 ## Connector smoke tests in staging
 

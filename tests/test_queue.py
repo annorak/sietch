@@ -641,3 +641,14 @@ def test_finish_rolls_back_on_candidate_failure(queue, db):
         ("example.test", 3)
     ]
     assert db.execute("SELECT last_success_at FROM sources").fetchone() == (None,)
+
+
+def test_browser_handoff_preserves_task_and_refunds_first_claim(queue, db):
+    http = queue.claim("http", "plain")
+    assert queue.move_to_browser(http)
+    assert not queue.move_to_browser(http)
+    browser = queue.claim("browser", "renderer")
+    assert browser.task_id == http.task_id
+    assert browser.params == http.params
+    assert browser.attempts == 1
+    assert not queue.move_to_browser(browser)

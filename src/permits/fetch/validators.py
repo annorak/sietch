@@ -73,7 +73,7 @@ class _AccessPage(HTMLParser):
             ):
                 raise BlockedError("Login page contains a password input")
             if tag == "script" and _is_captcha_script(attributes.get("src") or ""):
-                raise BlockedError("Page contains a CAPTCHA script")
+                raise BlockedError("Page contains a CAPTCHA script", "captcha")
 
     def handle_data(self, data: str) -> None:
         if self.hidden:

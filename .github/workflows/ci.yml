@@ -17,6 +17,7 @@ jobs:
       - run: uv sync --locked
       - run: docker compose up -d --wait postgres minio
       - run: docker compose run --rm create-bucket
+      - run: uv run --locked playwright install --with-deps --only-shell chromium
       - run: uv run --locked pre-commit run --all-files
       - name: Phase 2 chaos and politeness exit tests
         env:

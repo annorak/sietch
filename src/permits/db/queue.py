@@ -134,7 +134,9 @@ class Queue:
             )
             return cur.rowcount
 
-    def claim(self, lane: Lane, worker_id: str) -> Task | None:
+    def claim(
+        self, lane: Lane, worker_id: str, *, task_id: int | None = None
+    ) -> Task | None:
         """Lease one eligible task from an active source and return its joined source."""
         with (
             self._connection.transaction(),
@@ -149,6 +151,7 @@ class Queue:
                     JOIN sources s ON s.source_id = t.source_id
                     JOIN hosts h ON h.host = t.host
                     WHERE t.lane = %s AND t.status = 'ready'
+                      AND (%s::bigint IS NULL OR t.task_id = %s)
                       AND t.attempts < t.max_attempts AND t.next_attempt_at <= now()
                       AND s.status = 'active'
                       AND (h.paused_until IS NULL OR h.paused_until <= now())
@@ -165,7 +168,7 @@ class Queue:
                 FROM next_task WHERE t.task_id = next_task.task_id
                 RETURNING t.*, next_task.source
                 """,
-                (self._max_claim_seconds, lane, worker_id),
+                (self._max_claim_seconds, lane, task_id, task_id, worker_id),
             )
             row = cur.fetchone()
             return _TASK.validate_python(row) if row is not None else None
@@ -195,6 +198,21 @@ class Queue:
                 WHERE task_id = %s AND worker_id = %s AND status = 'running'
                 """,
                 (until, task.task_id, task.worker_id),
+            )
+            return updated.rowcount == 1
+
+    def move_to_browser(self, task: Task) -> bool:
+        """Return this same owned task to the queue for the browser worker."""
+        with self._connection.transaction():
+            updated = self._connection.execute(
+                """
+                UPDATE tasks SET lane = 'browser', status = 'ready', attempts = attempts - 1,
+                    worker_id = NULL, lease_until = NULL, claim_deadline = NULL,
+                    next_attempt_at = now()
+                WHERE task_id = %s AND worker_id = %s AND status = 'running'
+                  AND lane <> 'browser' AND now() < claim_deadline
+                """,
+                (task.task_id, task.worker_id),
             )
             return updated.rowcount == 1
 

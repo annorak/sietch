@@ -54,7 +54,7 @@ class ProbeResult:
     ok: bool
     platform: str
     config: Params
-    access: Literal["public", "login_required", "captcha"]
+    access: Literal["public", "login_required", "captcha", "blocked"]
     issuer_hint: str | None
     earliest_date: str | None
     reported_total: int | None

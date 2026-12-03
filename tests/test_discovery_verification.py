@@ -2,6 +2,7 @@
 
 import io
 import json
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -45,6 +46,9 @@ class FixtureFetcher:
     def __init__(self, responses):
         self.responses = responses
         self.calls = []
+
+    def form_session(self):
+        return nullcontext()
 
     def get(self, url, *, params=None, validate=None, expected_content_type=None):
         self.calls.append((url, params))
@@ -98,6 +102,8 @@ def task(**params):
     ("url", "expected"),
     [
         ("https://bournema.viewpointcloud.com/", "opengov"),
+        ("https://countyoflakeca.portal.opengov.com/", "opengov"),
+        ("https://townofwarrenton.portal.opengov.com/search", "opengov"),
         ("https://tulsaok-energovweb.tylerhost.net/apps/selfservice/", "energov"),
         ("https://aca-prod.accela.com/MANTECA/", "accela"),
         ("https://aca.accela.com/agency/", "accela"),
@@ -113,6 +119,8 @@ def task(**params):
         ("https://catalog.data.gov/api/3/action/package_search?q=permits", "ckan"),
         ("http://portal.test/", "mock"),
         ("https://bournema.viewpointcloud.com.attacker.test/", None),
+        ("https://example.portal.opengov.com.attacker.test/", None),
+        ("https://example.workflow.opengov.com/", None),
         ("https://aca-prod.accela.com.attacker.test/MANTECA", None),
         ("https://example.gov/resource/anything.json", None),
     ],
@@ -413,13 +421,12 @@ def test_arcgis_ambiguous_layers_require_review():
     "records,expected",
     [
         ("", False),
-        ("<tr><td>P-001</td><td>123 Example Street</td></tr>", True),
+        ("<tr><td>P-001</td><td>2020-03-31</td></tr>", True),
     ],
 )
-def test_vendor_table_requires_actual_record_rows(records, expected):
-    url = "https://bournema.viewpointcloud.com/"
-    body = f"<html><title>Town of Bourne</title><table><tr><th>Permit number</th><th>Address</th></tr>{records}</table></html>".encode()
-    fetch = FixtureFetcher({url: fetched(url, body, "text/html")})
+def test_vendor_table_requires_actual_record_rows(records, expected, monkeypatch):
+    monkeypatch.setenv("BACKFILL_AS_OF", "2020-03-31")
+    url, fetch = opengov_search(records)
     assert opengov.probe(url, fetch).ok is expected
 
 
@@ -557,10 +564,21 @@ def test_ckan_datastore_public_record_sample_reports_total():
     assert probe.config["resource_id"] == "resource-1"
 
 
-def test_html_publisher_uses_one_complete_heading_not_duplicate_title_fragments():
-    url = "https://bournema.viewpointcloud.com/"
-    body = b"<html><title>Town of Bourne | Building permits</title><h1>Town of <span>Bourne</span></h1><table><tr><th>Permit number</th><th>Address</th></tr><tr><td>P-1</td><td>123 Example Street</td></tr></table></html>"
-    fetch = FixtureFetcher({url: fetched(url, body, "text/html")})
+def opengov_search(records):
+    url = "https://synthetic.viewpointcloud.com/"
+    body = f"""<html><title>Town of Bourne | Building permits</title>
+        <h1>Town of <span>Bourne</span></h1>
+        <form><input type="date" name="from_date"><input type="date" name="to_date"></form>
+        <p>1 record</p><table><tr><th>Permit number</th><th>Issue date</th></tr>
+        {records}</table></html>""".encode()
+    return url, FixtureFetcher({url: fetched(url, body, "text/html")})
+
+
+def test_html_publisher_uses_one_complete_heading_not_duplicate_title_fragments(
+    monkeypatch,
+):
+    monkeypatch.setenv("BACKFILL_AS_OF", "2020-03-31")
+    url, fetch = opengov_search("<tr><td>P-1</td><td>2020-03-31</td></tr>")
     probe = opengov.probe(url, fetch)
     assert probe.ok
     assert probe.issuer_hint == "Town of Bourne"
@@ -684,16 +702,27 @@ def test_short_link_probes_observed_final_dataset_url():
 
 def test_self_hosted_portal_redirect_uses_saved_final_page_marker():
     short = "https://short.example.gov/portal"
-    final = "https://permits.example.gov/citizen/"
-    body = b"<html><title>City of Example Building Permits</title><h1>City of Example</h1><p>Accela Citizen Access</p><table><tr><th>Permit number</th><th>Address</th></tr><tr><td>P-1</td><td>123 Example Street</td></tr></table></html>"
-    fetch = FixtureFetcher(
+    final = "https://permits.example.gov/citizen/Cap/CapHome.aspx?module=Building"
+    search = b"""<html><title>City of Example Building Permits</title><h1>City of Example</h1>
+        <p>Accela Citizen Access</p><form><input name="txtGSStartDate"><input name="txtGSEndDate">
+        <a href="javascript:__doPostBack('btnNewSearch','')">Search</a></form></html>"""
+
+    class PortalFetcher(FixtureFetcher):
+        def post(self, url, *, data, validate, expected_content_type):
+            assert url == final and data["__EVENTTARGET"] == "btnNewSearch"
+            # No reported history on this form. Verification still identifies the public search.
+            result = fetched(url, b"<html>No records found</html>", "text/html")
+            validate(result.body)
+            return result
+
+    fetch = PortalFetcher(
         {
-            short: fetched(final, body, "text/html"),
-            final: fetched(final, body, "text/html"),
+            short: fetched(final, search, "text/html"),
+            final: fetched(final, search, "text/html"),
         }
     )
     result = VerifyConnector().run(task(url=short, platform_guess="accela"), fetch)
-    assert result.verification.status == "verified"
+    assert result.verification.status == "verified", result.verification.reason
     assert result.verification.final_url == final
     assert [url for url, params in fetch.calls] == [short, final]
 

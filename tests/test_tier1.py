@@ -281,3 +281,103 @@ def test_date_max_window_is_safe():
     tasks = [task(start="9999-12-01", end="9999-12-31", month_counts=None)]
     results = evaluate_checks(tasks, date(9999, 12, 1), date.max)
     assert all(result.passed for result in results)
+
+
+def test_each_module_must_cover_its_own_window():
+    bounds = {"Building": date(2020, 1, 1), "Planning": date(2020, 1, 1)}
+    one = task()
+    one["params"]["module"] = "Building"
+    two = task(task_id=2)
+    two["params"]["module"] = "Planning"
+    assert checks([one, two], module_bounds=bounds)["window_coverage"].passed
+    assert not checks([one], module_bounds=bounds)["window_coverage"].passed
+    two["params"]["from"] = "2020-01-03"
+    assert not checks([one, two], module_bounds=bounds)["window_coverage"].passed
+
+
+def test_one_module_cannot_hide_another_modules_empty_month():
+    permits = task(
+        kind="window",
+        params={"module": "permit", "from": "2020-01-01", "to": "2020-03-31"},
+        count=200,
+        month_counts={"2020-01": 100, "2020-03": 100},
+    )
+    plans = task(
+        task_id=2,
+        kind="window",
+        params={"module": "plan", "from": "2020-01-01", "to": "2020-03-31"},
+        count=3,
+        month_counts={"2020-01": 1, "2020-02": 1, "2020-03": 1},
+    )
+    result = checks([permits, plans])["empty_months"]
+    assert not result.passed
+    assert result.details["modules"]["permit"]["flagged_months"] == ["2020-02"]
+    assert result.details["modules"]["plan"]["flagged_months"] == []
+
+
+def test_quiet_modules_do_not_combine_into_a_false_empty_month_alarm():
+    tasks = [
+        task(
+            task_id=identity,
+            kind="window",
+            params={"module": module, "from": "2020-01-01", "to": "2020-03-31"},
+            count=80,
+            month_counts={"2020-01": 40, "2020-03": 40},
+        )
+        for identity, module in enumerate(("permit", "plan"), 1)
+    ]
+    assert checks(tasks)["empty_months"].passed
+
+
+@pytest.mark.parametrize(
+    "evidence_cutoff,expected_pass",
+    [("2020-01-31", True), ("2019-12-31", False), (None, False)],
+)
+def test_only_current_cutoff_zero_evidence_waives_empty_module_windows(
+    db, monkeypatch, evidence_cutoff, expected_pass
+):
+    from psycopg.types.json import Jsonb
+
+    monkeypatch.setenv("BACKFILL_AS_OF", "2020-01-31")
+    config = {
+        "modules": ["permit", "plan"],
+        "module_earliest": {"permit": "2020-01-01"},
+        "module_reported_total": {"permit": 1, "plan": 0},
+        "module_counts_as_of": evidence_cutoff,
+    }
+    db.execute(
+        "UPDATE sources SET platform='energov',host='example.test',date_from='2020-01-01',date_to='2020-01-31',config=%s",
+        (Jsonb(config),),
+    )
+    with db.cursor(row_factory=class_row(Source)) as cursor:
+        source = cursor.execute("SELECT * FROM sources").fetchone()
+    queue = Queue(db, max_claim_seconds=3600)
+    queue.enqueue(
+        source,
+        [
+            TaskSpec(
+                "window", {"from": "2020-01-01", "to": "2020-01-31", "module": "permit"}
+            )
+        ],
+    )
+    work = queue.claim("http", "worker")
+    assert work is not None
+    assert queue.finish(
+        work,
+        Result(
+            Outcome.DONE, saved_count=1, expected_count=1, month_counts={"2020-01": 1}
+        ),
+    )
+    results = {result.name: result for result in run_tier1(db, "portal")}
+    assert results["window_coverage"].passed is expected_pass
+
+
+def test_zero_total_evidence_cannot_override_saved_module_records():
+    work = task(
+        kind="window",
+        params={"from": "2020-01-01", "to": "2020-03-31", "module": "permit"},
+    )
+    result = checks(
+        [work], module_bounds={"permit": date(2020, 1, 1)}, empty_modules={"permit"}
+    )
+    assert not result["window_coverage"].passed

@@ -87,11 +87,12 @@ def serve(settings: Settings, lane: Lane) -> None:
             metrics_port=server.server_port,
         )
         connectors = build_registry()
-        if lane == "discovery":
+        if lane in {"discovery", "browser"}:
             from permits.discovery.verify import VerifyConnector
 
-            connectors.update(
-                build_registry([*discovery_finders(fetch_db), VerifyConnector()])
-            )
+            verifier = VerifyConnector()
+            connectors[verifier.platform] = verifier
+        if lane == "discovery":
+            connectors.update(build_registry(discovery_finders(fetch_db)))
         run_worker(lane, worker_id, queue, connectors, fetcher_for, stopping)
         log.info("worker_drained", lane=lane, worker_id=worker_id)

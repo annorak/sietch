@@ -70,6 +70,7 @@ def task(monkeypatch):
     return Mock(
         spec=Task,
         task_id=37,
+        lane="http",
         source=source,
         source_id=source.source_id,
         host="catalog.example",
@@ -631,3 +632,161 @@ def test_large_stream_is_on_disk_before_upload_and_closes_at_scope_exit(
         result.body.seek(-len(chunk), 2)
         assert result.body.read() == chunk
     assert result.body.closed
+
+
+def test_json_search_records_public_tenant_and_replays(fetch, staging):
+    from permits.fetch.replay import ReplayFetcher
+
+    data = {"nested": {"page": 2}}
+    headers = {"tenantId": "7"}
+    with respx.mock() as router:
+        route = router.post(URL).respond(json={"TotalFound": 0})
+        saved = fetch.post_json(URL, data=data, headers=headers)
+    assert route.calls.last.request.headers["tenantId"] == "7"
+    assert route.calls.last.request.headers["content-type"] == "application/json"
+    record = staging.insert.call_args.args[0]
+    replay = ReplayFetcher([record], lambda _: saved.body.read())
+    try:
+        assert replay.post_json(URL, data=data, headers=headers).sha256 == saved.sha256
+    finally:
+        replay.close()
+
+
+def test_get_replay_distinguishes_public_tenants(fetch, staging):
+    from permits.fetch.replay import ReplayFetcher
+
+    query = {"status": "issued"}
+    with respx.mock() as router:
+        route = router.get(URL, params=query).respond(json={"PermitId": "example"})
+        saved = fetch.get(URL, params=query, headers={"tenantId": "2"})
+    assert route.calls.last.request.headers["tenantid"] == "2"
+    record = staging.insert.call_args.args[0]
+    replay = ReplayFetcher([record], lambda _: saved.body.read())
+    try:
+        with pytest.raises(ShapeError, match="No archived response"):
+            replay.get(URL, params=query, headers={"tenantid": "3"})
+        assert (
+            replay.get(URL, params=query, headers={"tenantid": "2"}).sha256
+            == saved.sha256
+        )
+    finally:
+        replay.close()
+
+
+def test_browser_request_on_http_lane_needs_handoff(fetch):
+    from permits.fetch.errors import BrowserRequired
+
+    with pytest.raises(BrowserRequired):
+        fetch.browser(URL)
+
+
+def test_native_opengov_host_checks_policy_with_incorrect_discovery_guess(
+    task, hosts, raw, staging
+):
+    task.source.platform = "discovery-verify"
+    task.params = {"platform_guess": "ckan"}
+    origin = "https://countyoflakeca.portal.opengov.com"
+    with open_fetcher(task, "1", hosts, raw, staging) as fetch, respx.mock() as router:
+        policy = router.get(origin + "/robots.txt").respond(
+            text="User-agent: *\nDisallow: /\n"
+        )
+        with pytest.raises(BlockedError, match="robots.txt disallows"):
+            fetch.get(origin + "/search")
+        assert policy.call_count == len(router.calls) == 1
+
+
+def test_vendor_redirect_checks_the_destination_policy_before_fetching(
+    task, hosts, raw, staging
+):
+    task.source.platform = "accela"
+    target = "https://publisher.example/permits"
+    with open_fetcher(task, "1", hosts, raw, staging) as fetch, respx.mock() as router:
+        router.get("https://city.example/robots.txt").respond(404)
+        router.get(URL).respond(302, headers={"Location": target})
+        router.get("https://publisher.example/robots.txt").respond(
+            text="User-agent: *\nDisallow: /permits\n"
+        )
+        with pytest.raises(BlockedError, match="robots.txt disallows"):
+            fetch.get(URL)
+    assert hosts.send_slot.call_args_list == [
+        call(HOST),
+        call(HOST),
+        call("publisher.example"),
+    ]
+    assert staging.insert.call_count == raw.put.call_count == 1
+    assert (
+        staging.insert.call_args.args[0].url == "https://publisher.example/robots.txt"
+    )
+
+
+def test_browser_hydrates_through_metered_fetches(task, hosts, raw, staging):
+    from permits.fetch.fetcher import BROWSER_INTERNAL_GET_NOTE
+    from permits.fetch.replay import ReplayFetcher
+
+    task.lane = "browser"
+    bodies = {}
+
+    def store(body, **kwargs):
+        data = body.read()
+        digest = hashlib.sha256(data).hexdigest()
+        bodies[digest] = data
+        return RawObject(digest, f"raw/{digest}", len(data))
+
+    raw.put.side_effect = store
+
+    def validate(body):
+        assert b"<main>Permit 42</main>" in body.read()
+
+    with respx.mock() as router, open_fetcher(task, "1", hosts, raw, staging) as fetch:
+        router.get(URL).mock(
+            side_effect=[
+                httpx.Response(
+                    200,
+                    html='<html><body><main></main><script src="/load.js"></script></body></html>',
+                    headers={"Set-Cookie": "session=fixture; Path=/"},
+                ),
+                httpx.Response(200, html="<main>Latest connector response</main>"),
+            ]
+        )
+        router.get("https://city.example/load.js").respond(
+            text='document.querySelector("main").textContent = "Permit 42";',
+            content_type="application/javascript",
+        )
+        postback = router.post(URL).respond(html="<main>Search complete</main>")
+        with fetch.form_session():
+            result = fetch.browser(URL, validate=validate)
+            assert b"<main>Permit 42</main>" in result.body.read()
+            fetch.post(URL, data={"query": "permits"})
+            latest = fetch.get(URL)
+            assert latest.body.read() == b"<main>Latest connector response</main>"
+        assert postback.calls.last.request.headers["referer"] == URL
+        assert postback.calls.last.request.headers["cookie"] == "session=fixture"
+    records = [c.args[0] for c in staging.insert.call_args_list]
+    assert [r.method for r in records] == ["GET", "GET", "BROWSER", "POST", "GET"]
+    assert hosts.send_slot.call_args_list == [call(HOST)] * 4
+    assert [record.note for record in records] == [
+        BROWSER_INTERNAL_GET_NOTE,
+        BROWSER_INTERNAL_GET_NOTE,
+        "Rendered DOM snapshot",
+        None,
+        None,
+    ]
+    assert bodies[records[0].sha256] != bodies[records[4].sha256]
+    assert (
+        bodies[records[0].sha256]
+        == b'<html><body><main></main><script src="/load.js"></script></body></html>'
+    )
+    assert (
+        bodies[records[1].sha256]
+        == b'document.querySelector("main").textContent = "Permit 42";'
+    )
+    replay = ReplayFetcher(records, bodies.__getitem__)
+    try:
+        assert replay.browser(URL, validate=validate).sha256 == result.sha256
+        assert (
+            replay.post(URL, data={"query": "permits"}).body.read()
+            == b"<main>Search complete</main>"
+        )
+        assert replay.get(URL).sha256 == latest.sha256
+    finally:
+        replay.close()

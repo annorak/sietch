@@ -7,7 +7,13 @@ import socket
 import time
 from collections.abc import Iterator
 from concurrent.futures import CancelledError
-from contextlib import AsyncExitStack, ExitStack, aclosing, contextmanager
+from contextlib import (
+    AbstractContextManager,
+    AsyncExitStack,
+    ExitStack,
+    aclosing,
+    contextmanager,
+)
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from math import ceil
@@ -18,13 +24,16 @@ from uuid import uuid4
 
 import httpx
 from prometheus_client import Counter, Histogram
+from protego import Protego
 
+from permits.core import OPENGOV_PORTAL_SUFFIXES
 from permits.core.config import load_settings
 from permits.core.models import Fetched, FetchRecord, Params, Task
 from permits.db.hosts import Hosts
 from permits.fetch._body import ACCEPT_ENCODING, decoded_chunks
 from permits.fetch.errors import (
     BlockedError,
+    BrowserRequired,
     GoneError,
     RateLimitedError,
     ShapeError,
@@ -56,6 +65,9 @@ _STAGED_BYTES = Counter(
 )
 
 
+BROWSER_INTERNAL_GET_NOTE = "Browser hydration GET resource"
+
+
 class Fetcher(Protocol):
     """Use the global host budget and return only after upload and staging succeed."""
 
@@ -68,6 +80,7 @@ class Fetcher(Protocol):
         url: str,
         *,
         params: Params | None = None,
+        headers: dict[str, str] | None = None,
         validate: Validator | None = None,
         expected_content_type: str | tuple[str, ...] | None = None,
     ) -> Fetched:
@@ -85,9 +98,51 @@ class Fetcher(Protocol):
         """POST platform parameters and save the validated response."""
         raise NotImplementedError
 
+    def form_session(self) -> AbstractContextManager[None]:
+        """Keep anonymous form state for one portal interaction."""
+        ...
+
+    def post_json(
+        self,
+        url: str,
+        *,
+        data: Params,
+        headers: dict[str, str] | None = None,
+        validate: Validator | None = None,
+        expected_content_type: str | tuple[str, ...] | None = "application/json",
+    ) -> Fetched:
+        """Submit a public search as JSON and retain its request for replay."""
+        ...
+
     def browser(self, url: str, *, validate: Validator | None = None) -> Fetched:
         """Fetch a browser-lane resource under the same request and persistence rules."""
         raise NotImplementedError
+
+
+PUBLIC_SEARCH_HEADERS = {
+    "tenantid",
+    "tenantname",
+    "tyler-tenancy",
+    "tyler-tenanturl",
+    "tyler-tenant-culture",
+}
+
+
+def public_search_headers(headers: dict[str, str] | None) -> dict[str, str]:
+    public = {name.lower(): value for name, value in (headers or {}).items()}
+    if not public.keys() <= PUBLIC_SEARCH_HEADERS:
+        raise ShapeError("Unsupported public portal search header")
+    return public
+
+
+def json_params(data: Params, headers: dict[str, str]) -> Params:
+    return {"json": data, "headers": {key: value for key, value in headers.items()}}
+
+
+def get_params(params: Params | None, headers: dict[str, str]) -> Params | None:
+    if not headers:
+        return params
+    return {"query": params, "headers": {key: value for key, value in headers.items()}}
 
 
 def _form_params(params: Params) -> httpx.QueryParams:
@@ -119,10 +174,12 @@ def _classify(response: httpx.Response) -> None:
     if response.is_success:
         return
     message = f"HTTP {status} from {response.url.host}"
-    if status in (401, 403):
+    if status == 401:
         raise BlockedError(message)
+    if status == 403:
+        raise BlockedError(message, "blocked")
     if status in (404, 410):
-        raise GoneError(message)
+        raise GoneError(message, status)
     if status in (429, 503):
         raise RateLimitedError(
             message, _retry_after(response.headers.get("Retry-After"))
@@ -216,6 +273,17 @@ class _HttpFetcher(Fetcher):
         scope: ExitStack,
         lease_lost: Event | None,
     ) -> None:
+        self._form_session = False
+        self._form_page: httpx.URL | None = None
+        self._robots: dict[tuple[str, bytes], Protego] = {}
+        vendors = {"accela", "energov", "opengov"}
+        self._portal_task = task.source.platform in vendors or (
+            task.source.platform == "discovery-verify"
+            and (
+                not task.params.get("platform_guess")
+                or task.params.get("platform_guess") in vendors
+            )
+        )
         self._task = task
         self._version = version
         self._hosts = hosts
@@ -255,14 +323,18 @@ class _HttpFetcher(Fetcher):
         url: str,
         *,
         params: Params | None = None,
+        headers: dict[str, str] | None = None,
         validate: Validator | None = None,
         expected_content_type: str | tuple[str, ...] | None = None,
     ) -> Fetched:
         target = httpx.URL(url)
         if params:
             target = target.copy_merge_params(_form_params(params))
-        request = self._client.build_request("GET", target)
-        result = self._fetch(request, url, params, validate, expected_content_type)
+        public = public_search_headers(headers)
+        request = self._client.build_request("GET", target, headers=public)
+        result = self._fetch(
+            request, url, get_params(params, public), validate, expected_content_type
+        )
         assert result is not None
         return result
 
@@ -280,12 +352,91 @@ class _HttpFetcher(Fetcher):
             content=str(_form_params(data)),
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
+        page = self._form_page
+        if self._form_session and page is not None:
+            if (page.scheme, page.netloc) != (request.url.scheme, request.url.netloc):
+                raise ShapeError("Public form action changed origin")
+            request.headers.update(
+                {
+                    "Referer": str(page),
+                    "Origin": f"{page.scheme}://{page.netloc.decode()}",
+                }
+            )
         result = self._fetch(request, url, data, validate, expected_content_type)
         assert result is not None
         return result
 
+    @contextmanager
+    def form_session(self) -> Iterator[None]:
+        self._form_session = True
+        try:
+            yield
+        finally:
+            self._form_session = False
+            self._form_page = None
+            self._client.cookies.clear()
+
+    def post_json(
+        self,
+        url: str,
+        *,
+        data: Params,
+        headers: dict[str, str] | None = None,
+        validate: Validator | None = None,
+        expected_content_type: str | tuple[str, ...] | None = "application/json",
+    ) -> Fetched:
+        public = public_search_headers(headers)
+        request = self._client.build_request("POST", url, json=data, headers=public)
+        result = self._fetch(
+            request, url, json_params(data, public), validate, expected_content_type
+        )
+        assert result is not None
+        return result
+
     def browser(self, url: str, *, validate: Validator | None = None) -> Fetched:
-        raise NotImplementedError("Browser-lane fetching is not implemented")
+        from io import BytesIO
+
+        from permits.fetch.browser import render_page
+
+        if self._task.lane != "browser":
+            raise BrowserRequired(
+                "Public portal requires JavaScript to render its search controls"
+            )
+        document = self._fetch(
+            self._client.build_request("GET", url),
+            url,
+            None,
+            None,
+            "text/html",
+            browser_resource=True,
+        )
+        assert document is not None
+
+        async def get_resource(resource_url: str) -> Fetched:
+            request = self._client.build_request("GET", resource_url)
+            resource = await self._async_fetch(
+                request, resource_url, None, None, None, browser_resource=True
+            )
+            assert resource is not None
+            return resource
+
+        try:
+            snapshot = self._runner.run(
+                render_page(document, self._client.headers["User-Agent"], get_resource)
+            )
+        finally:
+            if self._form_session:
+                self._form_page = httpx.URL(document.final_url)
+        body = self._scope.enter_context(BytesIO(snapshot))
+        request = httpx.Request("BROWSER", document.final_url)
+        response = httpx.Response(
+            200, headers={"Content-Type": "text/html; charset=utf-8"}, request=request
+        )
+        _validate_body(response, body, validate, "text/html")
+        _check_lease(self._lease_lost)
+        saved = self._store_response(body, request.method, url, None, response, None)
+        assert saved is not None
+        return saved
 
     def _fetch(
         self,
@@ -297,6 +448,33 @@ class _HttpFetcher(Fetcher):
         *,
         file_format: str | None = None,
         previous: FileValidators | None = None,
+        browser_resource: bool = False,
+    ) -> Fetched | None:
+        return self._runner.run(
+            self._async_fetch(
+                request,
+                url,
+                params,
+                validate,
+                expected_content_type,
+                file_format=file_format,
+                previous=previous,
+                browser_resource=browser_resource,
+            )
+        )
+
+    async def _async_fetch(
+        self,
+        request: httpx.Request,
+        url: str,
+        params: Params | None,
+        validate: Validator | None,
+        expected_content_type: str | tuple[str, ...] | None,
+        *,
+        file_format: str | None = None,
+        previous: FileValidators | None = None,
+        robots_request: bool = False,
+        browser_resource: bool = False,
     ) -> Fetched | None:
         with ExitStack() as pending:
             spool = pending.enter_context(
@@ -304,73 +482,143 @@ class _HttpFetcher(Fetcher):
             )
             body = cast(BinaryIO, spool)
             try:
-                response = self._download(
+                response = await self._download(
                     request,
                     body,
                     validate,
                     expected_content_type,
                     file_format is not None,
                     previous,
+                    robots_request,
                 )
+                if self._form_session:
+                    self._form_page = response.url
             finally:
-                self._client.cookies.clear()
+                if not self._form_session:
+                    self._client.cookies.clear()
             _check_lease(self._lease_lost)
             if response.status_code == 304:
                 self._hosts.record_response(response.url.host, succeeded=True)
                 return None
-            content_type = response.headers.get("Content-Type")
-            fetched_at = datetime.now(UTC)
-            stored = self._raw.put(body, content_type=content_type)
-            fetch_id = uuid4()
-            final_url = str(response.url)
-            headers = dict(response.headers)
-            record = FetchRecord(
-                fetch_id=fetch_id,
-                origin="crawler",
-                task_id=self._task.task_id,
-                task_kind=self._task.kind,
-                task_params=self._task.params,
-                source_id=self._task.source_id,
-                issuer_id=self._task.source.issuer_id,
-                request_id=None,
-                url=url,
-                final_url=final_url,
-                method=request.method,
-                request_params=params,
-                status_code=response.status_code,
-                response_headers=headers,
-                content_type=content_type,
-                bytes=stored.size,
-                sha256=stored.sha256,
-                s3_key=stored.s3_key,
-                fetched_at=fetched_at,
-                connector=self._task.source.platform,
-                connector_version=self._version,
-                operator=None,
-                note=None,
-                batch_id=None,
+            result = self._store_response(
+                body,
+                request.method,
+                url,
+                params,
+                response,
+                file_format,
+                browser_resource=browser_resource,
             )
-            if file_format is not None:
-                self._staging.insert(record, file_format=file_format)
-            else:
-                self._staging.insert(record)
-            _STAGED_BYTES.inc(stored.size)
             self._hosts.record_response(response.url.host, succeeded=True)
-            if file_format is not None:
-                return None
-            body.seek(0)
-            self._scope.callback(pending.pop_all().close)
-            return Fetched(
-                fetch_id=fetch_id,
-                final_url=final_url,
-                status_code=response.status_code,
-                headers=headers,
-                body=body,
-                sha256=stored.sha256,
-                s3_key=stored.s3_key,
+            if result is not None:
+                self._scope.callback(pending.pop_all().close)
+            return result
+
+    def _store_response(
+        self,
+        body: BinaryIO,
+        method: str,
+        url: str,
+        params: Params | None,
+        response: httpx.Response,
+        file_format: str | None,
+        *,
+        browser_resource: bool = False,
+    ) -> Fetched | None:
+        content_type = response.headers.get("Content-Type")
+        fetched_at = datetime.now(UTC)
+        stored = self._raw.put(body, content_type=content_type)
+        fetch_id = uuid4()
+        final_url = str(response.url)
+        headers = {
+            key: value for key, value in response.headers.items() if key != "set-cookie"
+        }
+        record = FetchRecord(
+            fetch_id=fetch_id,
+            origin="crawler",
+            task_id=self._task.task_id,
+            task_kind=self._task.kind,
+            task_params=self._task.params,
+            source_id=self._task.source_id,
+            issuer_id=self._task.source.issuer_id,
+            request_id=None,
+            url=url,
+            final_url=final_url,
+            method=method,
+            request_params=params,
+            status_code=response.status_code,
+            response_headers=headers,
+            content_type=content_type,
+            bytes=stored.size,
+            sha256=stored.sha256,
+            s3_key=stored.s3_key,
+            fetched_at=fetched_at,
+            connector=self._task.source.platform,
+            connector_version=self._version,
+            operator=None,
+            note=BROWSER_INTERNAL_GET_NOTE
+            if browser_resource and method == "GET"
+            else "Rendered DOM snapshot"
+            if method == "BROWSER"
+            else None,
+            batch_id=None,
+        )
+        if file_format is not None:
+            self._staging.insert(record, file_format=file_format)
+        else:
+            self._staging.insert(record)
+        _STAGED_BYTES.inc(stored.size)
+        if file_format is not None:
+            return None
+        body.seek(0)
+        return Fetched(
+            fetch_id=fetch_id,
+            final_url=final_url,
+            status_code=response.status_code,
+            headers=headers,
+            body=body,
+            sha256=stored.sha256,
+            s3_key=stored.s3_key,
+        )
+
+    async def _check_robots(self, target: httpx.URL) -> None:
+        origin = (target.scheme, target.netloc)
+        if origin not in self._robots:
+            url = target.copy_with(path="/robots.txt", query=None, fragment=None)
+            policy: Protego
+
+            def parse(body: BinaryIO) -> None:
+                nonlocal policy
+                contents = body.read(512 * 1024 + 1)
+                if len(contents) > 512 * 1024 or contents.lstrip().startswith(b"<"):
+                    raise ShapeError("Invalid or oversized portal robots policy")
+                policy = Protego.parse(contents.decode("utf-8-sig", errors="replace"))
+
+            previous_page = self._form_page
+            try:
+                await self._async_fetch(
+                    self._client.build_request("GET", url),
+                    str(url),
+                    None,
+                    parse,
+                    None,
+                    robots_request=True,
+                )
+            except GoneError as error:
+                if error.status_code not in (404, 410):
+                    raise
+                policy = Protego.parse("")
+            finally:
+                self._form_page = previous_page
+            self._robots[origin] = policy
+        if not self._robots[origin].can_fetch(
+            str(target), self._client.headers["User-Agent"]
+        ):
+            raise BlockedError(
+                f"robots.txt disallows {target.host}{target.path}", "blocked"
             )
 
-    def _download(
+    async def _download(
         self,
         request: httpx.Request,
         body: BinaryIO,
@@ -378,6 +626,7 @@ class _HttpFetcher(Fetcher):
         expected_content_type: str | tuple[str, ...] | None,
         whole_file: bool,
         previous: FileValidators | None,
+        robots_request: bool,
     ) -> httpx.Response:
         deadline = time.monotonic() + _DOWNLOAD_SECONDS
         retries = redirects = 0
@@ -388,6 +637,10 @@ class _HttpFetcher(Fetcher):
                 raise ShapeError("Expected an absolute HTTP or HTTPS URL")
             if request.url.userinfo:
                 raise BlockedError("Public fetches cannot use URL credentials")
+            if not robots_request and (
+                self._portal_task or host.endswith(OPENGOV_PORTAL_SUFFIXES)
+            ):
+                await self._check_robots(request.url)
             if previous is not None:
                 _set_file_conditions(request, previous)
             if self._task.source.platform == "finder-data-gov":
@@ -408,7 +661,7 @@ class _HttpFetcher(Fetcher):
                         self._data_gov_api_key.get_secret_value()
                     )
             try:
-                response = self._runner.run(self._receive(request, body, deadline))
+                response = await self._receive(request, body, deadline)
                 if response.next_request is None:
                     if response.status_code == 304:
                         sent = request.headers.get("If-None-Match")
@@ -428,7 +681,20 @@ class _HttpFetcher(Fetcher):
                     return response
                 if redirects == _MAX_REDIRECTS:
                     raise ShapeError("Exceeded the five-redirect limit")
-                request = response.next_request
+                following = response.next_request
+                if (
+                    following.url.netloc != request.url.netloc
+                    or following.url.scheme != request.url.scheme
+                ):
+                    for key in ("origin", "referer", *PUBLIC_SEARCH_HEADERS):
+                        following.headers.pop(key, None)
+                    if (
+                        self._form_session or self._portal_task
+                    ) and following.method not in {"GET", "HEAD"}:
+                        raise ShapeError(
+                            "Public form post redirected to another origin"
+                        )
+                request = following
                 redirects += 1
                 self._hosts.record_response(host, succeeded=True)
             except httpx.TransportError as exc:
@@ -445,8 +711,13 @@ class _HttpFetcher(Fetcher):
             except (httpx.DecodingError, httpx.InvalidURL) as exc:
                 self._hosts.record_response(host, succeeded=False)
                 raise TemporaryError(f"Invalid HTTP response from {host}") from exc
-            except (TemporaryError, BlockedError, GoneError, ShapeError):
-                self._hosts.record_response(host, succeeded=False)
+            except (TemporaryError, BlockedError, GoneError, ShapeError) as error:
+                missing_policy = (
+                    robots_request
+                    and isinstance(error, GoneError)
+                    and error.status_code in (404, 410)
+                )
+                self._hosts.record_response(host, succeeded=missing_policy)
                 raise
 
     async def _receive(

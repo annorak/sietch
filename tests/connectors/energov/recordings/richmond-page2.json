@@ -1,0 +1,213 @@
+{
+  "Result": {
+    "EntityResults": [
+      {
+        "CaseId": "00000000-0000-0000-0000-000000000065",
+        "CaseNumber": "SAMPLE-0101",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-03T00:00:00",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-000000000066",
+        "CaseNumber": "SAMPLE-0102",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-04T00:00:00",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-000000000067",
+        "CaseNumber": "SAMPLE-0103",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-04T00:00:00",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-000000000068",
+        "CaseNumber": "SAMPLE-0104",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-04T00:00:00",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-000000000069",
+        "CaseNumber": "SAMPLE-0105",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-04T00:00:00",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-00000000006a",
+        "CaseNumber": "SAMPLE-0106",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-04T00:00:00",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-00000000006b",
+        "CaseNumber": "SAMPLE-0107",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-03T14:19:59",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-00000000006c",
+        "CaseNumber": "SAMPLE-0108",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-04T00:00:00",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-00000000006d",
+        "CaseNumber": "SAMPLE-0109",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-04T00:00:00",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-00000000006e",
+        "CaseNumber": "SAMPLE-0110",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-03T00:00:00",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-00000000006f",
+        "CaseNumber": "SAMPLE-0111",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-04T00:00:00",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-000000000070",
+        "CaseNumber": "SAMPLE-0112",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-04T00:00:00",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-000000000071",
+        "CaseNumber": "SAMPLE-0113",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-03T00:00:00",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-000000000072",
+        "CaseNumber": "SAMPLE-0114",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-03T12:03:06",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-000000000073",
+        "CaseNumber": "SAMPLE-0115",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-04T00:00:00",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-000000000074",
+        "CaseNumber": "SAMPLE-0116",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-03T14:18:22",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-000000000075",
+        "CaseNumber": "SAMPLE-0117",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-03T14:34:41",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-000000000076",
+        "CaseNumber": "SAMPLE-0118",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-04T00:00:00",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-000000000077",
+        "CaseNumber": "SAMPLE-0119",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-04T00:00:00",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-000000000078",
+        "CaseNumber": "SAMPLE-0120",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-04T00:00:00",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      },
+      {
+        "CaseId": "00000000-0000-0000-0000-000000000079",
+        "CaseNumber": "SAMPLE-0121",
+        "CaseType": "Example permit",
+        "CaseStatus": "Issued",
+        "IssueDate": "2024-06-03T12:01:35",
+        "Address": "123 Example Street",
+        "ModuleName": 2
+      }
+    ],
+    "TotalPages": 2,
+    "PermitsFound": 0,
+    "PlansFound": 0,
+    "InspectionsFound": 0,
+    "CodeCasesFound": 0,
+    "RequestsFound": 0,
+    "BusinessLicensesFound": 0,
+    "ProfessionalLicensesFound": 0,
+    "LicensesFound": 0,
+    "ProjectsFound": 0,
+    "OperationalPermitsFound": 0,
+    "TotalFound": 121
+  },
+  "Success": true,
+  "ErrorMessage": "",
+  "ValidationErrorMessage": "",
+  "ConcurrencyErrorMessage": "",
+  "StatusCode": 200,
+  "BrokenRules": []
+}

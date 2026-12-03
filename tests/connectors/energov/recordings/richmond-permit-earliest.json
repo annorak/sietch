@@ -1,0 +1,15 @@
+{
+  "Success": true,
+  "Result": {
+    "TotalFound": 511741,
+    "TotalPages": 511741,
+    "EntityResults": [
+      {
+        "CaseId": "fixture-permit",
+        "CaseNumber": "EXAMPLE-0001",
+        "IssueDate": "1920-04-04T00:00:00",
+        "ModuleName": 2
+      }
+    ]
+  }
+}

@@ -1,5 +1,6 @@
 """Shared count, split and export contract for date-limited portals."""
 
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Protocol
@@ -15,6 +16,19 @@ class Window:
     start: date
     end: date
 
+    def months(self) -> Iterator["Window"]:
+        """Yield consecutive calendar months clipped to both inclusive bounds."""
+        start = self.start
+        while start <= self.end:
+            stop = self.end
+            if (start.year, start.month) != (stop.year, stop.month):
+                following = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
+                stop = following - timedelta(days=1)
+            yield Window(start, stop)
+            if stop == self.end:
+                break
+            start = stop + timedelta(days=1)
+
     @classmethod
     def from_params(cls, params: Params) -> "Window":
         start, end = params.get("from"), params.get("to")
@@ -26,13 +40,20 @@ class Window:
         return window
 
 
+@dataclass(frozen=True)
+class TruncatedCount:
+    """The portal displayed a limit instead of an exact match count."""
+
+    lower_bound: int
+
+
 class WindowPortal(Protocol):
     """Vendor-specific operations used by the common window helper."""
 
     max_results: int
 
-    def count(self, fetch: Fetcher, window: Window) -> int:
-        """Count source records in the inclusive window."""
+    def count(self, fetch: Fetcher, window: Window) -> int | TruncatedCount:
+        """Report an exact count or a lower bound when the portal truncates."""
         raise NotImplementedError
 
     def export(self, fetch: Fetcher, window: Window) -> dict[str, int]:
@@ -47,15 +68,25 @@ def run_window(task: Task, fetch: Fetcher, connector: WindowPortal) -> Result:
     except (TypeError, ValueError) as error:
         return Result(Outcome.BROKEN, note=f"Invalid date window: {error}")
 
-    total = connector.count(fetch, window)
+    count = connector.count(fetch, window)
+    if isinstance(count, TruncatedCount):
+        total = count.lower_bound
+        expected: int | None = None
+    else:
+        total = expected = count
     if total < 0:
         return Result(Outcome.BROKEN, note=f"Portal reported a negative count: {total}")
-    if total > connector.max_results:
+    if expected is None or total > connector.max_results:
+        reason = (
+            f"Portal truncated its count at {total}+"
+            if expected is None
+            else f"{total} results exceed the cap of {connector.max_results}"
+        )
         if window.start == window.end:
             return Result(
                 Outcome.BROKEN,
-                expected_count=total,
-                note=f"Single day {window.start} exceeds the cap of {connector.max_results}",
+                expected_count=expected,
+                note=f"Single day {window.start}: {reason}",
             )
         midpoint = window.start + timedelta(days=(window.end - window.start).days // 2)
         children = [
@@ -78,8 +109,8 @@ def run_window(task: Task, fetch: Fetcher, connector: WindowPortal) -> Result:
         return Result(
             Outcome.SPLIT,
             next_tasks=children,
-            expected_count=total,
-            note=f"{total} results exceed the cap of {connector.max_results}",
+            expected_count=expected,
+            note=reason,
         )
 
     months = connector.export(fetch, window)
