@@ -65,6 +65,8 @@ def test_checked_in_bulk_inventory_uses_existing_taxonomy_and_seed_ids():
         "us-federal-agency-epa",
         "us-federal-agency-fcc",
         "us-ca-agency-swrcb",
+        "us-ca-agency-abc",
+        "us-ca-agency-calgem",
     }
     types = {
         permit["code"]

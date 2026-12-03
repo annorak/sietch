@@ -2,9 +2,30 @@
 # Use response_day_type: none only when the reviewed law sets no fixed deadline.
 AL: TODO
 AK: TODO
-AZ: TODO
+AZ:
+  statute_name: Arizona Public Records Law
+  citation: A.R.S. §§ 39-121 through 39-121.03
+  review_status: todo
+  response_days: null
+  response_day_type: unknown
+  appeal_path: Section 39-121.02 provides for a special action in superior court.
+  residency_rule: Section 39-121.01(D) permits requests by any person.
+  fee_notes: Confirm intended use before filing. Section 39-121.03 requires a commercial-purpose statement and provides for commercial-use fees.
+  source_url: https://www.azleg.gov/ars/39/00121-01.htm
+  # Section 39-121.01(D) requires a prompt response. Counsel review is pending.
 AR: TODO
-CA: TODO
+CA:
+  statute_name: California Public Records Act
+  citation: California Government Code §§ 7920.000 et seq.
+  review_status: todo
+  response_days: null
+  response_day_type: unknown
+  appeal_path: Section 7923.100 provides for judicial enforcement in a court of competent jurisdiction.
+  residency_rule: Section 7922.530 permits requests by any person.
+  fee_notes: Ask for a fee estimate. Section 7922.530 addresses direct duplication costs or applicable statutory fees. Section 7922.575 covers certain electronic record production costs.
+  source_url: https://leginfo.legislature.ca.gov/faces/codes_displaySection.xhtml?sectionNum=7922.535.&lawCode=GOV
+  # The 10-day determination period can extend by up to 14 days in unusual circumstances.
+  # Keep automated filing deadlines disabled until counsel reviews this entry.
 CO: TODO
 CT: TODO
 DE: TODO

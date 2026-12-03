@@ -1,0 +1,95 @@
+{
+  "weekly_files": {
+    "l_LMbcast.zip": {
+      "directory_modified": "2026-11-29 09:28:45",
+      "directory_size": 7772558,
+      "sha256": "7d5028ff530cd32c513c2336ae7bc80dbafc0592e5b3b7d15ae6e5b6be21b1af"
+    },
+    "l_LMcomm.zip": {
+      "directory_modified": "2026-11-29 09:27:27",
+      "directory_size": 81694771,
+      "sha256": "c40059bcd73e65daef60ff6f509026ae0768b51c98565c6e38531ae90d272a18"
+    },
+    "l_LMpriv.zip": {
+      "directory_modified": "2026-11-29 09:21:38",
+      "directory_size": 426416045,
+      "sha256": "1b186bdcbdd6a3f8d2fed95748799114583a7be9d94757817dc0e2e3560da89e"
+    },
+    "l_aircr.zip": {
+      "directory_modified": "2026-11-29 09:54:35",
+      "directory_size": 15410789,
+      "sha256": "3a5532aa13e76ca7090b9a359726aee3a0ec1b68254dff9b7352bbe6b726e5b8"
+    },
+    "l_amat.zip": {
+      "directory_modified": "2026-11-29 09:08:14",
+      "directory_size": 193120607,
+      "sha256": "f261b508888b94e615bcc36d4df356982ea18e8283d0de74bef9fa75dd30e6c4"
+    },
+    "l_cell.zip": {
+      "directory_modified": "2026-11-29 09:49:37",
+      "directory_size": 24994184,
+      "sha256": "40735df3b333e43bacb0dd5a1190f1a96f753d4c418ec8bdd46831141e695d98"
+    },
+    "l_coast.zip": {
+      "directory_modified": "2026-11-29 09:53:32",
+      "directory_size": 10163443,
+      "sha256": "0170338a2fca19a0e274ae51e0f871c88a9e3f6089df7d421ac93cd89381157c"
+    },
+    "l_frc.zip": {
+      "directory_modified": "2026-11-29 09:57:14",
+      "directory_size": 60069996,
+      "sha256": "12953f5939b265173d99822b0597d0073d2b83db2ba1457e6374144a7faa5ee2"
+    },
+    "l_gmrs.zip": {
+      "directory_modified": "2026-11-29 09:59:28",
+      "directory_size": 56466747,
+      "sha256": "16de612f3ab7fe2e4f62c196952f37c56465c08cd36f22a1a460b300801a654b"
+    },
+    "l_market.zip": {
+      "directory_modified": "2026-11-29 09:47:31",
+      "directory_size": 90633555,
+      "sha256": "2280484ea5bbbfb92f4174720718f7f3c2ad7c6836fd8276f0b099c2f0878f0a"
+    },
+    "l_mdsitfs.zip": {
+      "directory_modified": "2026-11-29 09:52:31",
+      "directory_size": 15441115,
+      "sha256": "8ae59a6c55f66c26096e3c53d454a55dfdf8770dcda0a7e3c75622601a96803a"
+    },
+    "l_micro.zip": {
+      "directory_modified": "2026-11-29 09:37:58",
+      "directory_size": 211011428,
+      "sha256": "328801324835ee945456bf46d017ab881725aef51636262215cbb08bb24d3652"
+    },
+    "l_paging.zip": {
+      "directory_modified": "2026-11-29 09:50:42",
+      "directory_size": 6883513,
+      "sha256": "f3554dedc48d01665d11dfec22d901af3ab3d157128d4aa9ef21f2a51794f577"
+    },
+    "l_ship.zip": {
+      "directory_modified": "2026-11-29 09:55:37",
+      "directory_size": 42526451,
+      "sha256": "2259f8253f6d1ec60069efdb514b8537a2461c5e437d97ec98df4283ffe91258"
+    }
+  },
+  "paging_sample": {
+    "archive": "l_paging.zip",
+    "creation_eastern": "File Creation Date: Sun Nov 29 09:50:40 EST 2026",
+    "header_status_rows": {
+      "C": 4799,
+      "E": 2986,
+      "A": 1137,
+      "T": 682
+    },
+    "observed_grant_bounds_by_header_status": {
+      "C": [
+        "1990-12-21",
+        "2021-01-07"
+      ],
+      "E": [
+        "1989-03-22",
+        "2024-06-27"
+      ]
+    }
+  },
+  "source": "https://data.fcc.gov/download/pub/uls/complete/"
+}

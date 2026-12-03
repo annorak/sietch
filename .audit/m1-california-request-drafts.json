@@ -1,0 +1,125 @@
+[
+  {
+    "request_id": 1,
+    "issuer_id": "us-ca-agency-rwqcb-central-coast",
+    "permit_types": [
+      "npdes_discharge",
+      "water_quality_401"
+    ],
+    "from": "1970-01-01",
+    "to": "2026-11-30",
+    "status": "draft",
+    "request_text": "Please provide the existing electronic order index or export of adopted NPDES permits and Section 401 certifications your board issued through 2026-11-30, including the board order or measure ID, permit type, adoption or effective date and status. We have the statewide CIWQS Wastewater Facilities Permits & Orders export. We seek records that predate data entry, have not migrated, or were omitted from that export. Existing documentation of the export's coverage and known exclusions would let us avoid requesting duplicate rows."
+  },
+  {
+    "request_id": 2,
+    "issuer_id": "us-ca-agency-rwqcb-central-valley",
+    "permit_types": [
+      "npdes_discharge",
+      "water_quality_401"
+    ],
+    "from": "1970-01-01",
+    "to": "2026-11-30",
+    "status": "draft",
+    "request_text": "Please provide the existing electronic order index or export of adopted NPDES permits and Section 401 certifications your board issued through 2026-11-30, including the board order or measure ID, permit type, adoption or effective date and status. We have the statewide CIWQS Wastewater Facilities Permits & Orders export. We seek records that predate data entry, have not migrated, or were omitted from that export. Existing documentation of the export's coverage and known exclusions would let us avoid requesting duplicate rows."
+  },
+  {
+    "request_id": 3,
+    "issuer_id": "us-ca-agency-rwqcb-colorado-river-basin",
+    "permit_types": [
+      "npdes_discharge",
+      "water_quality_401"
+    ],
+    "from": "1970-01-01",
+    "to": "2026-11-30",
+    "status": "draft",
+    "request_text": "Please provide the existing electronic order index or export of adopted NPDES permits and Section 401 certifications your board issued through 2026-11-30, including the board order or measure ID, permit type, adoption or effective date and status. We have the statewide CIWQS Wastewater Facilities Permits & Orders export. We seek records that predate data entry, have not migrated, or were omitted from that export. Existing documentation of the export's coverage and known exclusions would let us avoid requesting duplicate rows."
+  },
+  {
+    "request_id": 4,
+    "issuer_id": "us-ca-agency-rwqcb-lahontan",
+    "permit_types": [
+      "npdes_discharge",
+      "stormwater_construction",
+      "water_quality_401"
+    ],
+    "from": "1970-01-01",
+    "to": "2026-11-30",
+    "status": "draft",
+    "request_text": "Please provide the existing electronic order index or export of adopted NPDES permits and Section 401 certifications your board issued through 2026-11-30, including the board order or measure ID, permit type, adoption or effective date and status. We have the statewide CIWQS Wastewater Facilities Permits & Orders export. We seek records that predate data entry, have not migrated, or were omitted from that export. Existing documentation of the export's coverage and known exclusions would let us avoid requesting duplicate rows. Please also provide any legacy construction stormwater enrollment index outside SMARTS, including predecessor permits and a crosswalk between legacy IDs and SMARTS WDIDs."
+  },
+  {
+    "request_id": 5,
+    "issuer_id": "us-ca-agency-rwqcb-los-angeles",
+    "permit_types": [
+      "npdes_discharge",
+      "water_quality_401"
+    ],
+    "from": "1970-01-01",
+    "to": "2026-11-30",
+    "status": "draft",
+    "request_text": "Please provide the existing electronic order index or export of adopted NPDES permits and Section 401 certifications your board issued through 2026-11-30, including the board order or measure ID, permit type, adoption or effective date and status. We have the statewide CIWQS Wastewater Facilities Permits & Orders export. We seek records that predate data entry, have not migrated, or were omitted from that export. Existing documentation of the export's coverage and known exclusions would let us avoid requesting duplicate rows."
+  },
+  {
+    "request_id": 6,
+    "issuer_id": "us-ca-agency-rwqcb-north-coast",
+    "permit_types": [
+      "npdes_discharge",
+      "water_quality_401"
+    ],
+    "from": "1970-01-01",
+    "to": "2026-11-30",
+    "status": "draft",
+    "request_text": "Please provide the existing electronic order index or export of adopted NPDES permits and Section 401 certifications your board issued through 2026-11-30, including the board order or measure ID, permit type, adoption or effective date and status. We have the statewide CIWQS Wastewater Facilities Permits & Orders export. We seek records that predate data entry, have not migrated, or were omitted from that export. Existing documentation of the export's coverage and known exclusions would let us avoid requesting duplicate rows."
+  },
+  {
+    "request_id": 7,
+    "issuer_id": "us-ca-agency-rwqcb-san-diego",
+    "permit_types": [
+      "npdes_discharge",
+      "water_quality_401"
+    ],
+    "from": "1970-01-01",
+    "to": "2026-11-30",
+    "status": "draft",
+    "request_text": "Please provide the existing electronic order index or export of adopted NPDES permits and Section 401 certifications your board issued through 2026-11-30, including the board order or measure ID, permit type, adoption or effective date and status. We have the statewide CIWQS Wastewater Facilities Permits & Orders export. We seek records that predate data entry, have not migrated, or were omitted from that export. Existing documentation of the export's coverage and known exclusions would let us avoid requesting duplicate rows."
+  },
+  {
+    "request_id": 8,
+    "issuer_id": "us-ca-agency-rwqcb-san-francisco-bay",
+    "permit_types": [
+      "npdes_discharge",
+      "water_quality_401"
+    ],
+    "from": "1970-01-01",
+    "to": "2026-11-30",
+    "status": "draft",
+    "request_text": "Please provide the existing electronic order index or export of adopted NPDES permits and Section 401 certifications your board issued through 2026-11-30, including the board order or measure ID, permit type, adoption or effective date and status. We have the statewide CIWQS Wastewater Facilities Permits & Orders export. We seek records that predate data entry, have not migrated, or were omitted from that export. Existing documentation of the export's coverage and known exclusions would let us avoid requesting duplicate rows."
+  },
+  {
+    "request_id": 9,
+    "issuer_id": "us-ca-agency-rwqcb-santa-ana",
+    "permit_types": [
+      "npdes_discharge",
+      "water_quality_401"
+    ],
+    "from": "1970-01-01",
+    "to": "2026-11-30",
+    "status": "draft",
+    "request_text": "Please provide the existing electronic order index or export of adopted NPDES permits and Section 401 certifications your board issued through 2026-11-30, including the board order or measure ID, permit type, adoption or effective date and status. We have the statewide CIWQS Wastewater Facilities Permits & Orders export. We seek records that predate data entry, have not migrated, or were omitted from that export. Existing documentation of the export's coverage and known exclusions would let us avoid requesting duplicate rows."
+  },
+  {
+    "request_id": 10,
+    "issuer_id": "us-ca-agency-swrcb",
+    "permit_types": [
+      "npdes_discharge",
+      "stormwater_construction",
+      "water_quality_401",
+      "water_rights"
+    ],
+    "from": "1914-01-01",
+    "to": "2026-11-30",
+    "status": "draft",
+    "request_text": "Please provide the existing electronic order index or export of adopted NPDES permits and Section 401 certifications your board issued through 2026-11-30, including the board order or measure ID, permit type, adoption or effective date and status. We have the statewide CIWQS Wastewater Facilities Permits & Orders export. We seek records that predate data entry, have not migrated, or were omitted from that export. Existing documentation of the export's coverage and known exclusions would let us avoid requesting duplicate rows. Please also provide any legacy construction stormwater enrollment index outside SMARTS, including predecessor permits and a crosswalk between legacy IDs and SMARTS WDIDs. For water rights, please provide the successor permit/license status register, including rights without mapped features and June 2025 transition records, through the same cutoff. We already have the eWRIMS register and status history and the CalWATRS geospatial export."
+  }
+]

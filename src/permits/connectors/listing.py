@@ -43,6 +43,7 @@ class ListingConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
     url: Annotated[str, AfterValidator(http_url)]
+    tier2: Params | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @classmethod
     def from_source(cls, source: Source) -> Self:

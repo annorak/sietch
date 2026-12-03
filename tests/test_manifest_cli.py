@@ -106,6 +106,9 @@ def test_commit_and_reconcile_local_stack(db, database_url, monkeypatch, tmp_pat
         "Finalized 0 staged fetches",
         "Finalized 1 staged fetch",
     ]
+    (first_change,) = db.execute(
+        "SELECT last_manifest_change_at FROM ops_history WHERE id = 1"
+    ).fetchone()
     with load_iceberg_catalog(load_settings(), initialize=False) as catalog:
         rows = catalog.load_table("raw.fetches").scan().to_arrow().to_pylist()
         assert len(rows) == 1
@@ -128,6 +131,10 @@ def test_commit_and_reconcile_local_stack(db, database_url, monkeypatch, tmp_pat
     missing_key = f"raw/sha256/{missing[:2]}/{missing}"
     stage(missing, missing_key, len(b"deliberately absent"))
     permits("commit", "--once")
+    assert db.execute(
+        "SELECT last_manifest_change_at > %s FROM ops_history WHERE id = 1",
+        (first_change,),
+    ).fetchone() == (True,)
     report = permits("reconcile", "--publish", expected_status=1)
     assert f"missing {missing_key}" in report
     assert f"orphan {orphan.s3_key}" in report

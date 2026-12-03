@@ -1,13 +1,15 @@
-"""Run Tier 1 completeness checks on demand."""
+"""Run source completeness checks on demand."""
 
 import json
 from dataclasses import asdict
+from pathlib import Path
 from typing import Annotated
 
 import psycopg
 import typer
 
 from permits.checks.tier1 import run_tier1
+from permits.checks.tier2 import load_bps_seed, run_tier2
 
 checks_app = typer.Typer(no_args_is_help=True)
 
@@ -22,11 +24,19 @@ def run(
     ctx: typer.Context,
     source: Annotated[str | None, typer.Option(help="Check one source ID.")] = None,
     tier: Annotated[
-        int, typer.Option(min=1, max=1, help="Run the four Tier 1 checks.")
+        int, typer.Option(min=1, max=2, help="Run Tier 1 or Tier 2 checks.")
     ] = 1,
+    bps_seed: Annotated[
+        Path | None, typer.Option(help="Annual BPS CSV: issuer_id,year,housing_units.")
+    ] = None,
 ) -> None:
     """Record evidence for each source and exit nonzero if any check fails."""
+    if tier == 1 and bps_seed is not None:
+        raise typer.BadParameter(
+            "--bps-seed requires --tier 2", param_hint="--bps-seed"
+        )
     settings = ctx.obj
+    seed = load_bps_seed(bps_seed) if tier == 2 else None
     passed = True
     with psycopg.connect(
         settings.database_url.get_secret_value(), autocommit=True, connect_timeout=10
@@ -41,20 +51,24 @@ def run(
                 f"Unknown permit source {source}", param_hint="--source"
             )
         for (source_id,) in sources:
-            checks = run_tier1(
-                db,
-                source_id,
-                empty_month_neighbor_threshold=settings.empty_month_neighbor_threshold,
+            results = (
+                run_tier1(
+                    db,
+                    source_id,
+                    empty_month_neighbor_threshold=settings.empty_month_neighbor_threshold,
+                )
+                if tier == 1
+                else run_tier2(db, source_id, settings, bps_seed=seed)
             )
             typer.echo(
                 json.dumps(
                     {
                         "source_id": source_id,
                         "tier": tier,
-                        "checks": [asdict(c) for c in checks],
+                        "checks": [asdict(c) for c in results],
                     }
                 )
             )
-            passed = passed and all(c.passed for c in checks)
+            passed = passed and all(c.passed for c in results)
     if not passed:
         raise typer.Exit(1)

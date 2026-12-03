@@ -1,0 +1,575 @@
+{
+  "as_of": "2026-11-30",
+  "bps_benchmark": {
+    "arizona_fy2025": {
+      "comparable_to_calendar_2025": false,
+      "period": "2024-07-01 through 2025-06-30",
+      "source": "https://housing.az.gov/sites/default/files/2026-04/ADOH%20Housing%20Report_April2026_JH4.pdf#page=150",
+      "unit_count": 2280
+    },
+    "census_reference": {
+      "2024": 2735,
+      "2025": 2015
+    },
+    "city_2024_calendar_year": {
+      "census": 2735,
+      "difference": 174,
+      "difference_percent": 6.36,
+      "multifamily": 1507,
+      "single_family": 1402,
+      "source": "https://apps.mesaaz.gov/meetingarchive/ArchiveDocuments/Documents/%7B1B00ABE4-FC97-43C3-8665-FB2F08D26B75%7D_0.pdf#page=41",
+      "total": 2909
+    },
+    "distinct_issued_permits_without_units": [
+      {
+        "expected_bps_units": 2735,
+        "issuer_id": "us-az-city-mesa",
+        "permits": 1284,
+        "year": 2024
+      },
+      {
+        "expected_bps_units": 2015,
+        "issuer_id": "us-az-city-mesa",
+        "permits": 1064,
+        "year": 2025
+      }
+    ],
+    "flag_y_missing_units_rows": {
+      "2024": 1284,
+      "2025": 1065
+    },
+    "flag_y_work_classes": {
+      "2024": {
+        "Guesthouse": 26,
+        "Single Family (Attached)": 184,
+        "Single Family (Detached)": 1074
+      },
+      "2025": {
+        "Guesthouse": 36,
+        "Single Family (Attached)": 218,
+        "Single Family (Detached)": 811
+      }
+    },
+    "interpretation": "Flagged rows lack units. Both the work classification and missing unit fields prevent a complete permit-level housing-unit total. The published 2024 city figure is a supplemental aggregate; the annual 2025 fiscal report cannot supply the calendar-year comparison.",
+    "multifamily_rows": {
+      "2024/COM/N": 61,
+      "2025/COM/N": 47
+    },
+    "reviewed_2026_edab_agendas": {
+      "agendas": [
+        {
+          "date": "11/3/2026",
+          "matches": [],
+          "sha256": "386f420f1cf3afdb809288938de9154c93e12cbd5ac098f4fa896ac19cf43d5f",
+          "url": "https://apps.mesaaz.gov/meetingarchive/ArchiveDocuments/Documents/{C7430446-9BFF-4A79-B4FE-9346D14EE65D}_0.pdf"
+        },
+        {
+          "date": "8/4/2026",
+          "matches": [],
+          "sha256": "d14c2623d42d26882e1a9c60e9f849a5a04393a3026538eb5967957c71021fb9",
+          "url": "https://apps.mesaaz.gov/meetingarchive/ArchiveDocuments/Documents/{5DDB4712-DAEE-4C5C-B191-56EED6D034B6}_0.pdf"
+        },
+        {
+          "date": "6/2/2026",
+          "matches": [],
+          "sha256": "76d464ab27a655c84a88af1a950b5b6ae0b3b5923c32b3fbce9b032c1fa68f37",
+          "url": "https://apps.mesaaz.gov/meetingarchive/ArchiveDocuments/Documents/{BA502C24-20C2-4B20-B34A-36CD4C9A6BEF}_0.pdf"
+        },
+        {
+          "date": "5/6/2026",
+          "matches": [],
+          "sha256": "eec1fc24e8172b1a5467ea49dd35221a8c2130cdc0a4846a69ce24e49eed68e9",
+          "url": "https://apps.mesaaz.gov/meetingarchive/ArchiveDocuments/Documents/{71A99C8C-0062-412F-B306-0A601B488093}_0.pdf"
+        },
+        {
+          "date": "4/7/2026",
+          "matches": [],
+          "sha256": "69177687c39f9ea7df797aac3a43fe7f072d31f2420f64a20a722c6b0908636c",
+          "url": "https://apps.mesaaz.gov/meetingarchive/ArchiveDocuments/Documents/{A1BFF579-531A-4B69-8CF3-5953431A98B4}_0.pdf"
+        },
+        {
+          "date": "3/3/2026",
+          "matches": [],
+          "sha256": "6a3d1a55f606e564583f88f87340550db4cb6a11ec8b2ce6bbd5e964fabde0fa",
+          "url": "https://apps.mesaaz.gov/meetingarchive/ArchiveDocuments/Documents/{28EFFCAF-0B91-4F1E-BB71-D6B7B6C19C73}_0.pdf"
+        },
+        {
+          "date": "2/3/2026",
+          "matches": [],
+          "sha256": "5299f1bbe75980afd1602de915cec9fce6c5351bd11f41c012f46a249a269215",
+          "url": "https://apps.mesaaz.gov/meetingarchive/ArchiveDocuments/Documents/{6E302392-702B-462D-A1E7-ACBA5B639210}_0.pdf"
+        },
+        {
+          "date": "1/6/2026",
+          "matches": [],
+          "sha256": "4a7a4feea40a0ea83c1ae004239baae476976a0f560ac24e2cb2980c0051600d",
+          "url": "https://apps.mesaaz.gov/meetingarchive/ArchiveDocuments/Documents/{B03B88B4-3D78-452F-B6F1-4E93B86890DE}_0.pdf"
+        }
+      ],
+      "index": "https://apps.mesaaz.gov/meetingarchive/meetings?body=EDAB",
+      "method": "Reviewed the text of all eight posted 2026 agendas through November for housing, residential, building permit and development services. No agenda identified a successor to the February 2025 development-services presentation."
+    }
+  },
+  "full_public_register": {
+    "after_cutoff": 20,
+    "bounded_columns_match_including_duplicate_multiplicity": true,
+    "count_records": 157016,
+    "first_observed_issue": "1987-10-17",
+    "full_years_match_publisher": true,
+    "official_view": "https://data.mesaaz.gov/api/views/m2kk-w2hz",
+    "published_counts_by_year": {
+      "": 8465,
+      "1987": 1,
+      "2002": 1,
+      "2003": 3928,
+      "2004": 9067,
+      "2005": 9475,
+      "2006": 8865,
+      "2007": 8659,
+      "2008": 7014,
+      "2009": 4463,
+      "2010": 4155,
+      "2011": 4428,
+      "2012": 5185,
+      "2013": 5424,
+      "2014": 5918,
+      "2015": 6836,
+      "2016": 7384,
+      "2017": 7502,
+      "2018": 6862,
+      "2019": 6222,
+      "2020": 5944,
+      "2021": 6249,
+      "2022": 5640,
+      "2023": 4600,
+      "2024": 5066,
+      "2025": 4987,
+      "2026": 4676
+    },
+    "rows_in_original_issue_interval": 14709,
+    "undated": 8465
+  },
+  "number_gaps": {
+    "application_naming": "PMT/BLD contain year of application, independent of issue date. AFP is a separate Annual Facilities Permit program. An absent serial requires investigation; the published register is scoped to issued building permits.",
+    "distinct_pmt_submittals": 68456,
+    "examples": {
+      "in_full_register_no_issue_date": [
+        {
+          "id": "PMT17-04111",
+          "issue_dates": [
+            ""
+          ],
+          "submittal_status": "Fees Due"
+        },
+        {
+          "id": "PMT17-04256",
+          "issue_dates": [
+            ""
+          ],
+          "submittal_status": null
+        },
+        {
+          "id": "PMT17-04356",
+          "issue_dates": [
+            ""
+          ],
+          "submittal_status": "Fees Due"
+        },
+        {
+          "id": "PMT17-04555",
+          "issue_dates": [
+            ""
+          ],
+          "submittal_status": "Fees Due"
+        },
+        {
+          "id": "PMT17-04557",
+          "issue_dates": [
+            ""
+          ],
+          "submittal_status": "Revisions Required"
+        },
+        {
+          "id": "PMT17-04606",
+          "issue_dates": [
+            ""
+          ],
+          "submittal_status": "Revisions Required"
+        },
+        {
+          "id": "PMT17-04638",
+          "issue_dates": [
+            ""
+          ],
+          "submittal_status": "Revisions Required"
+        },
+        {
+          "id": "PMT17-04713",
+          "issue_dates": [
+            ""
+          ],
+          "submittal_status": "Fees Due"
+        },
+        {
+          "id": "PMT17-04724",
+          "issue_dates": [
+            ""
+          ],
+          "submittal_status": "Fees Due"
+        },
+        {
+          "id": "PMT17-04743",
+          "issue_dates": [
+            ""
+          ],
+          "submittal_status": "Fees Due"
+        }
+      ],
+      "in_submittal_register_only": [
+        {
+          "id": "PMT17-04132",
+          "issue_dates": [],
+          "submittal_status": "Withdrawn"
+        },
+        {
+          "id": "PMT17-04163",
+          "issue_dates": [],
+          "submittal_status": "Withdrawn"
+        },
+        {
+          "id": "PMT17-04263",
+          "issue_dates": [],
+          "submittal_status": "Withdrawn"
+        },
+        {
+          "id": "PMT17-04267",
+          "issue_dates": [],
+          "submittal_status": "Closed"
+        },
+        {
+          "id": "PMT17-04268",
+          "issue_dates": [],
+          "submittal_status": "Closed"
+        },
+        {
+          "id": "PMT17-04338",
+          "issue_dates": [],
+          "submittal_status": "Closed"
+        },
+        {
+          "id": "PMT17-04441",
+          "issue_dates": [],
+          "submittal_status": "Withdrawn"
+        },
+        {
+          "id": "PMT17-04482",
+          "issue_dates": [],
+          "submittal_status": "Withdrawn"
+        },
+        {
+          "id": "PMT17-04506",
+          "issue_dates": [],
+          "submittal_status": "Withdrawn"
+        },
+        {
+          "id": "PMT17-04519",
+          "issue_dates": [],
+          "submittal_status": "Expired"
+        }
+      ],
+      "issued_after_cutoff": [
+        {
+          "id": "PMT26-10336",
+          "issue_dates": [
+            "2026-12-01"
+          ],
+          "submittal_status": "Issued"
+        },
+        {
+          "id": "PMT26-15470",
+          "issue_dates": [
+            "2026-12-01"
+          ],
+          "submittal_status": "Issued"
+        },
+        {
+          "id": "PMT26-16124",
+          "issue_dates": [
+            "2026-12-01"
+          ],
+          "submittal_status": "Issued"
+        },
+        {
+          "id": "PMT26-16242",
+          "issue_dates": [
+            "2026-12-01"
+          ],
+          "submittal_status": "Issued"
+        },
+        {
+          "id": "PMT26-17165",
+          "issue_dates": [
+            "2026-12-01"
+          ],
+          "submittal_status": "Issued"
+        },
+        {
+          "id": "PMT26-17530",
+          "issue_dates": [
+            "2026-12-01"
+          ],
+          "submittal_status": "Issued"
+        },
+        {
+          "id": "PMT26-17579",
+          "issue_dates": [
+            "2026-12-01"
+          ],
+          "submittal_status": "Issued"
+        },
+        {
+          "id": "PMT26-18499",
+          "issue_dates": [
+            "2026-12-01"
+          ],
+          "submittal_status": "Issued"
+        },
+        {
+          "id": "PMT26-18941",
+          "issue_dates": [
+            "2026-12-01"
+          ],
+          "submittal_status": "Issued"
+        },
+        {
+          "id": "PMT26-19535",
+          "issue_dates": [
+            "2026-12-01"
+          ],
+          "submittal_status": "Issued"
+        }
+      ],
+      "issued_before_extract": [
+        {
+          "id": "PMT17-04091",
+          "issue_dates": [
+            "2017-10-18"
+          ],
+          "submittal_status": "Issued"
+        },
+        {
+          "id": "PMT17-04095",
+          "issue_dates": [
+            "2017-10-03"
+          ],
+          "submittal_status": "C of O Issued"
+        },
+        {
+          "id": "PMT17-04099",
+          "issue_dates": [
+            "2017-09-25"
+          ],
+          "submittal_status": null
+        },
+        {
+          "id": "PMT17-04102",
+          "issue_dates": [
+            "2017-10-25"
+          ],
+          "submittal_status": "C of C Issued"
+        },
+        {
+          "id": "PMT17-04103",
+          "issue_dates": [
+            "2017-10-19"
+          ],
+          "submittal_status": "C of O Issued"
+        },
+        {
+          "id": "PMT17-04105",
+          "issue_dates": [
+            "2017-11-07"
+          ],
+          "submittal_status": "C of C Issued"
+        },
+        {
+          "id": "PMT17-04106",
+          "issue_dates": [
+            "2017-10-25"
+          ],
+          "submittal_status": "Issued"
+        },
+        {
+          "id": "PMT17-04107",
+          "issue_dates": [
+            "2017-11-02"
+          ],
+          "submittal_status": "C of C Issued"
+        },
+        {
+          "id": "PMT17-04108",
+          "issue_dates": [
+            "2017-10-25"
+          ],
+          "submittal_status": "C of C Issued"
+        },
+        {
+          "id": "PMT17-04109",
+          "issue_dates": [
+            "2017-10-24"
+          ],
+          "submittal_status": "Issued"
+        }
+      ],
+      "unmatched_in_both_supplemental_registers": [
+        {
+          "id": "PMT17-04090",
+          "issue_dates": [],
+          "submittal_status": null
+        },
+        {
+          "id": "PMT17-04092",
+          "issue_dates": [],
+          "submittal_status": null
+        },
+        {
+          "id": "PMT17-04093",
+          "issue_dates": [],
+          "submittal_status": null
+        },
+        {
+          "id": "PMT17-04094",
+          "issue_dates": [],
+          "submittal_status": null
+        },
+        {
+          "id": "PMT17-04096",
+          "issue_dates": [],
+          "submittal_status": null
+        },
+        {
+          "id": "PMT17-04097",
+          "issue_dates": [],
+          "submittal_status": null
+        },
+        {
+          "id": "PMT17-04098",
+          "issue_dates": [],
+          "submittal_status": null
+        },
+        {
+          "id": "PMT17-04100",
+          "issue_dates": [],
+          "submittal_status": null
+        },
+        {
+          "id": "PMT17-04101",
+          "issue_dates": [],
+          "submittal_status": null
+        },
+        {
+          "id": "PMT17-04104",
+          "issue_dates": [],
+          "submittal_status": null
+        }
+      ]
+    },
+    "excluded_nonsequential": {
+      "AFP26": 14
+    },
+    "interpretation": "Submittal status is independent evidence of an application. Closed or expired alone does not prove whether a permit was ever issued. Unmatched serials have no verified disposition in either file.",
+    "investigated_by_outcome": {
+      "in_full_register_no_issue_date": 3628,
+      "in_submittal_register_only": 6344,
+      "issued_after_cutoff": 19,
+      "issued_before_extract": 24310,
+      "unmatched_in_both_supplemental_registers": 104961
+    },
+    "missing": 139262,
+    "official_submittal_view": "https://data.mesaaz.gov/api/views/kg7m-y6f3",
+    "series": {
+      "PMT17": {
+        "absent": 3084,
+        "first": 4089,
+        "last": 7175,
+        "seen": 3
+      },
+      "PMT18": {
+        "absent": 6938,
+        "first": 9088,
+        "last": 16027,
+        "seen": 2
+      },
+      "PMT19": {
+        "absent": 11587,
+        "first": 3385,
+        "last": 14977,
+        "seen": 6
+      },
+      "PMT20": {
+        "absent": 3574,
+        "first": 7459,
+        "last": 11034,
+        "seen": 2
+      },
+      "PMT21": {
+        "absent": 18678,
+        "first": 2356,
+        "last": 21052,
+        "seen": 19
+      },
+      "PMT22": {
+        "absent": 20977,
+        "first": 405,
+        "last": 21459,
+        "seen": 78
+      },
+      "PMT23": {
+        "absent": 20798,
+        "first": 5,
+        "last": 21598,
+        "seen": 796
+      },
+      "PMT24": {
+        "absent": 17244,
+        "first": 2,
+        "last": 22235,
+        "seen": 4990
+      },
+      "PMT25": {
+        "absent": 18801,
+        "first": 10,
+        "last": 23768,
+        "seen": 4958
+      },
+      "PMT26": {
+        "absent": 17581,
+        "first": 1,
+        "last": 21401,
+        "seen": 3820
+      }
+    },
+    "submittal_only_status": {
+      "Closed": 364,
+      "Expired": 3647,
+      "Fees Due": 10,
+      "Fees Paid": 10,
+      "In Review": 2,
+      "Incomplete": 101,
+      "Incomplete Submittal": 3,
+      "Issued": 5,
+      "Ready to Issue": 1,
+      "Revisions Required": 4,
+      "Void": 295,
+      "Withdrawn": 1902
+    },
+    "tier2_denominator": 153936
+  },
+  "sha256": {
+    "applications": "7e0d244aa961d36135bd72d57ef279b8fb1da99ad42d89c2d4525a0064f6e391",
+    "bounded": "176503ac5078920235b6c934964d17c28fce35974c75b3e26beef0936c956ae0",
+    "city_units_pdf": "0ce957f1b6fc72308ebc223ec745e7053293c5e7200d4ba4ebefa5631f342792",
+    "register": "eb355d8a8717305320a4fac0a8e56caf51c63b3c57ceecf245808e381e59e341",
+    "year_counts": "5374a9739363fa9f95b044e0061fd4977f6cac0599850a51a465bbd231d64813"
+  }
+}

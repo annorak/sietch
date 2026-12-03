@@ -1,0 +1,45 @@
+{
+  "bulk_review": {
+    "date_from": "2024-01-01",
+    "date_to": "2026-11-30",
+    "evidence_url": "https://data.mesaaz.gov/api/views/m2kk-w2hz",
+    "history_gap": "This source archives five selected fields of issues from 2024-01-01 onward. The complete public register includes earlier and undated records. Its separate manual snapshot is raw/sha256/eb/eb355d8a8717305320a4fac0a8e56caf51c63b3c57ceecf245808e381e59e341. The city has not established coverage of records omitted from its published view.",
+    "publisher": "City of Mesa",
+    "scope": "City of Mesa Development Services, Building Permits (m2kk-w2hz), issued permits in the declared interval across the city. Five publisher-returned fields for completeness, including the prefix derived from the published permit number. City API count cross-checked against the export. Earlier Mesa history is outside this run."
+  },
+  "final_url": "https://data.mesaaz.gov/resource/m2kk-w2hz.csv?%24select=permit_number%2Cissued_date%2Cnew_residential_permit%2Cnumber_of_dwelling_units%2Csplit_part%28permit_number%2C%27-%27%2C1%29+as+application_series&%24where=issued_date+%3E%3D+%272024-01-01%27+AND+issued_date+%3C+%272026-12-01%27&%24order=permit_number%2Cissued_date&%24limit=50000",
+  "format": "csv",
+  "tier2": {
+    "bps_benchmark": {
+      "applicable": true,
+      "housing_units_field": "number_of_dwelling_units",
+      "new_residential_values": [
+        "Y"
+      ],
+      "scope": "complete_place",
+      "scope_reason": "Complete Mesa issued-date export for the stated interval. Census place 04-46000. Flag Y selects the declared new-residential class. Across 2024 and 2025 this field marked only single-family and guesthouses; 108 Multi-Family Residential rows were COM/N. All housing-unit fields in the reporting interval are empty. The declared field alone cannot reconstruct privately owned new housing units.",
+      "type_field": "new_residential_permit"
+    },
+    "format": "csv",
+    "issued_date_field": "issued_date",
+    "number_gaps": {
+      "applicable": true,
+      "field": "permit_number",
+      "group_fields": [
+        "application_series"
+      ],
+      "nonsequential": {
+        "pattern": "AFP[0-9]{2}-[0-9]{5}",
+        "reason": "Mesa identifies AFP as its Annual Facilities Permit program. The public register documents sequential numbering for BLD and PMT application numbers only. See https://data.mesaaz.gov/api/views/m2kk-w2hz and https://www.mesaaz.gov/Business-Development/Development-Services/Building-Permit-Plan-Review/Commercial-Construction/Commercial-Construction-FAQ"
+      },
+      "pattern": "^(?:BLD[0-9]{4}|PMT[0-9]{2})-([0-9]{5})$",
+      "reset_each_year": false
+    },
+    "permit_id_field": "permit_number",
+    "request_params": {},
+    "task_kinds": [
+      "file"
+    ]
+  },
+  "url": "https://data.mesaaz.gov/resource/m2kk-w2hz.csv?%24select=permit_number%2Cissued_date%2Cnew_residential_permit%2Cnumber_of_dwelling_units%2Csplit_part%28permit_number%2C%27-%27%2C1%29+as+application_series&%24where=issued_date+%3E%3D+%272024-01-01%27+AND+issued_date+%3C+%272026-12-01%27&%24order=permit_number%2Cissued_date&%24limit=50000"
+}

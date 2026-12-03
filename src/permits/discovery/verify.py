@@ -241,6 +241,15 @@ class VerifyConnector:
             )
         start, end = review.get("date_from"), review.get("date_to")
         earliest_date = None
+        latest_date = None
+        gap = review.get("history_gap")
+        if "history_gap" in review and (not isinstance(gap, str) or not gap.strip()):
+            return self._decision(
+                "needs_review",
+                "A history gap requires a written reason",
+                platform="bulk_file",
+                final_url=url,
+            )
         if start is not None or end is not None:
             try:
                 if not isinstance(start, str) or not isinstance(end, str):
@@ -249,8 +258,15 @@ class VerifyConnector:
                 if date_from.isoformat() != start or date_to.isoformat() != end:
                     raise ValueError("Coverage bounds must use YYYY-MM-DD")
                 cutoff = load_settings().backfill_as_of
-                if not date_from <= cutoff <= date_to:
-                    raise ValueError("Reviewed range must include BACKFILL_AS_OF")
+                if date_from > min(date_to, cutoff):
+                    raise ValueError(
+                        "Reviewed range is reversed or after BACKFILL_AS_OF"
+                    )
+                if date_to < cutoff and not gap:
+                    raise ValueError(
+                        "Coverage ending before BACKFILL_AS_OF requires a history_gap"
+                    )
+                latest_date = min(date_to, cutoff)
             except (TypeError, ValueError) as error:
                 return self._decision(
                     "needs_review",
@@ -269,6 +285,7 @@ class VerifyConnector:
                 reason="Reviewed publisher and record scope; representative file envelope validated. Historical completeness requires coverage review.",
                 platform="bulk_file",
                 earliest_date=earliest_date,
+                latest_date=latest_date,
                 config=config,
                 final_url=page.final_url,
             ),

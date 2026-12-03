@@ -16,6 +16,7 @@ from permits.cli.issuers import issuers_app
 from permits.cli.manual import manual_app
 from permits.cli.reports import report_coverage, report_progress, report_sources
 from permits.cli.requests import requests_app
+from permits.cli.signoff import report_signoff
 from permits.cli.sources import sources_app
 from permits.cli.tasks import tasks_app
 
@@ -204,6 +205,7 @@ report_app.command("cells")(report_cells)
 report_app.command("sources")(report_sources)
 report_app.command("coverage")(report_coverage)
 report_app.command("progress")(report_progress)
+report_app.command("signoff")(report_signoff)
 
 
 def main() -> None:

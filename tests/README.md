@@ -114,7 +114,7 @@ of the permit manifest. They exercise a single day on Socrata, up to 16 object
 IDs on ArcGIS, a resource on CKAN, and a full file on bulk sources. The default
 pytest run excludes live tests.
 
-Run these commands from the repository root with Python 3.12, uv, and Docker Compose. All HTTP traffic in these tests stays on the local machine. The database fixtures create and drop uniquely named test databases. The chaos fixture retains its MinIO bucket and prints its name. Identical synthetic payloads share a content-addressed object.
+Run these commands from the repository root with Python 3.12, uv, and Docker Compose. All HTTP traffic in these tests stays on the local machine. The database fixtures create and drop uniquely named test databases. Storage, manual ingest, seed and records-request fixtures write to the dedicated `permits-local-test-fixtures` bucket. Use the `raw_fixture_bucket` fixture when adding a test that writes raw objects. The chaos fixture retains its MinIO bucket and prints its name. Identical synthetic payloads share a content-addressed object.
 
 ## CI-sized run
 

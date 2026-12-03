@@ -14,10 +14,44 @@ from permits.storage.raw import RawStore
 pytest_plugins = ("test_migrations",)
 
 
-def test_review_file_receive_close_with_installed_cli(
-    db, database_url, tmp_path, monkeypatch
+def test_draft_all_available_history_without_guessing_a_start(
+    db, database_url, monkeypatch
 ):
-    """Drive the shipped CLI against an isolated database and the local raw bucket."""
+    from typer.testing import CliRunner
+
+    from permits.cli import app
+
+    db.execute("UPDATE issuers SET state_code='CA' WHERE issuer_id='city'")
+    db.execute("INSERT INTO cells (issuer_id,permit_type) VALUES ('city','test_type')")
+    db.commit()
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    command = [
+        "requests",
+        "new",
+        "--issuer",
+        "city",
+        "--types",
+        "test_type",
+        "--all-history",
+    ]
+    runner = CliRunner()
+    conflict = runner.invoke(app, [*command, "--from", "2020-01-01"])
+    assert conflict.exit_code != 0
+    draft = runner.invoke(app, command)
+    assert draft.exit_code == 0, draft.output
+    assert "earliest available record" in draft.output
+    request_id, start, status = db.execute(
+        "SELECT request_id,date_from,status FROM records_requests"
+    ).fetchone()
+    assert (start, status) == (None, "draft")
+    rebuilt = runner.invoke(app, ["requests", "new", "--request", str(request_id)])
+    assert rebuilt.exit_code == 0 and "earliest available record" in rebuilt.output
+
+
+def test_review_file_receive_close_with_installed_cli(
+    db, database_url, tmp_path, monkeypatch, raw_fixture_bucket
+):
+    """Drive the shipped CLI against isolated test data in Postgres and MinIO."""
     db.execute("UPDATE issuers SET state_code='CA' WHERE issuer_id='city'")
     db.execute(
         "INSERT INTO cells (issuer_id, permit_type) VALUES ('city', 'test_type')"
@@ -43,7 +77,7 @@ def test_review_file_receive_close_with_installed_cli(
     )
     monkeypatch.setenv("PERMITS_ENV", "local")
     monkeypatch.setenv("DATABASE_URL", database_url)
-    monkeypatch.setenv("S3_BUCKET", "permits-local")
+    monkeypatch.setenv("S3_BUCKET", raw_fixture_bucket)
     monkeypatch.setenv("S3_ENDPOINT", "http://127.0.0.1:9000")
     monkeypatch.setenv("ICEBERG_CATALOG", "sql")
     monkeypatch.setenv("BACKFILL_AS_OF", "2026-11-30")
@@ -158,7 +192,7 @@ def test_review_file_receive_close_with_installed_cli(
         hashlib.sha256(path.read_bytes()).hexdigest() for path in (reply, export)
     }
     with closing(create_s3_client(Settings(_env_file=None))) as client:
-        raw = RawStore(client, "permits-local")
+        raw = RawStore(client, raw_fixture_bucket)
         assert {raw.read(digest) for digest, *_ in staged} == {
             path.read_bytes() for path in (letter, reply, export)
         }

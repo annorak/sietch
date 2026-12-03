@@ -2,6 +2,36 @@
 # Catalog publishes dated resource filenames; rediscover when this snapshot moves.
 # No complete historical year range is asserted.
 sources:
+  - issuer_id: us-ca-agency-abc
+    url: https://www.abc.ca.gov/wp-content/uploads/DailyExport-CSV.zip
+    platform: bulk_file
+    config:
+      url: https://www.abc.ca.gov/wp-content/uploads/DailyExport-CSV.zip
+      format: zip
+      bulk_review:
+        publisher: California Department of Alcoholic Beverage Control
+        evidence_url: https://www.abc.ca.gov/licensing/licensing-reports/
+        scope: Statewide daily export of pending and active ABC licenses, including premises license records.
+        history_gap: The export describes current license status. It does not establish historical coverage of licenses that expired, were surrendered or were revoked.
+    cells:
+      - issuer_id: us-ca-agency-abc
+        permit_type: liquor_premises
+  - issuer_id: us-ca-agency-calgem
+    url: https://www.conservation.ca.gov/calgem/Documents/Permits/Year%20to%20Date%20Permits%20Issued%20Ending%2011-28-2026.xlsx
+    platform: bulk_file
+    config:
+      url: https://www.conservation.ca.gov/calgem/Documents/Permits/Year%20to%20Date%20Permits%20Issued%20Ending%2011-28-2026.xlsx
+      format: xlsx
+      bulk_review:
+        publisher: California Department of Conservation - Geologic Energy Management Division
+        evidence_url: https://www.conservation.ca.gov/calgem/Pages/permits.aspx
+        scope: Statewide year-to-date report of issued well permits through the week ending November 28, 2026.
+        date_from: "2026-01-01"
+        date_to: "2026-11-28"
+        history_gap: CalGEM directs readers to request weekly reports before January 2026. The workbook also ends on November 28.
+    cells:
+      - issuer_id: us-ca-agency-calgem
+        permit_type: oil_gas_drilling
   - issuer_id: us-ca-agency-swrcb
     url: https://publish.data.ca.gov/dataset/dd553361-ddc6-4fe6-a95f-c9bf3342e0d1/resource/8a0ed456-ca69-4b29-9c5b-5de3958dc963/download/construction_application_specific_data_2026-11-30.csv
     platform: bulk_file
@@ -12,12 +42,71 @@ sources:
         publisher: California State Water Resources Control Board
         evidence_url: https://data.ca.gov/dataset/stormwater-regulatory-including-enforcement-actions-information-and-water-quality-results
         scope: SMARTS Construction Discharge - Facility Information. State catalog identifies the publisher and downloadable CSV for construction stormwater regulatory records.
-        date_coverage: Published snapshot dated 2026-11-30. Earliest record and historical completeness unverified.
+        date_coverage: Statewide Construction NOI processing dates begin in September 1992. The Lake Tahoe rows begin in May 2011.
+        history_gap: SMARTS omits at least one earlier Lake Tahoe enrollment recorded in CIWQS. The statewide Construction category contains undated NOI rows and the publisher does not certify a complete legacy NOI migration.
     cells:
       - issuer_id: us-ca-agency-swrcb
         permit_type: stormwater_construction
-# TODO: Review file schema, historical retention and regional issuer attribution
-# before asserting any regional board or broader NPDES service area.
+      # PERMIT_TYPE explicitly distinguishes the separate Lahontan permit.
+      - issuer_id: us-ca-agency-rwqcb-lahontan
+        permit_type: stormwater_construction
+
+  # The order number identifies the issuing board. Facility location alone does not.
+  # https://www.waterboards.ca.gov/water_issues/programs/npdes/permit_search.html
+  # Central Coast certification 439116 is attributed by its CIWQS regulatory measure region.
+  - issuer_id: us-ca-agency-swrcb
+    url: https://publish.data.ca.gov/dataset/449407ec-22a5-412b-b934-2cc01481bb06/resource/2446e10e-8682-4d7a-952e-07ffe20d4950/download/reg_meas_export_wastewaterpermitsorders_2026-12-01.csv
+    platform: bulk_file
+    config:
+      format: csv
+      url: https://publish.data.ca.gov/dataset/449407ec-22a5-412b-b934-2cc01481bb06/resource/2446e10e-8682-4d7a-952e-07ffe20d4950/download/reg_meas_export_wastewaterpermitsorders_2026-12-01.csv
+      bulk_review:
+        publisher: California State Water Resources Control Board
+        evidence_url: https://publish.data.ca.gov/dataset/surface-water-water-quality-regulated-facility-information
+        scope: CIWQS Wastewater Facilities Permits & Orders includes active and historical regulatory measures. NPDES Permits and 401 Certification rows include state and regional orders. Other measure types in this mixed file are not all permits.
+        history_gap: CIWQS warns of regional board data-entry backlogs. The export does not establish when each board began retaining all issued orders or which legacy orders remain outside CIWQS.
+    cells:
+      - {issuer_id: us-ca-agency-swrcb, permit_type: npdes_discharge}
+      - {issuer_id: us-ca-agency-swrcb, permit_type: water_quality_401}
+      - {issuer_id: us-ca-agency-rwqcb-north-coast, permit_type: npdes_discharge}
+      - {issuer_id: us-ca-agency-rwqcb-north-coast, permit_type: water_quality_401}
+      - {issuer_id: us-ca-agency-rwqcb-san-francisco-bay, permit_type: npdes_discharge}
+      - {issuer_id: us-ca-agency-rwqcb-san-francisco-bay, permit_type: water_quality_401}
+      - {issuer_id: us-ca-agency-rwqcb-central-coast, permit_type: npdes_discharge}
+      - {issuer_id: us-ca-agency-rwqcb-central-coast, permit_type: water_quality_401}
+      - {issuer_id: us-ca-agency-rwqcb-los-angeles, permit_type: npdes_discharge}
+      - {issuer_id: us-ca-agency-rwqcb-los-angeles, permit_type: water_quality_401}
+      - {issuer_id: us-ca-agency-rwqcb-central-valley, permit_type: npdes_discharge}
+      - {issuer_id: us-ca-agency-rwqcb-central-valley, permit_type: water_quality_401}
+      - {issuer_id: us-ca-agency-rwqcb-lahontan, permit_type: npdes_discharge}
+      - {issuer_id: us-ca-agency-rwqcb-lahontan, permit_type: water_quality_401}
+      - {issuer_id: us-ca-agency-rwqcb-colorado-river-basin, permit_type: npdes_discharge}
+      - {issuer_id: us-ca-agency-rwqcb-colorado-river-basin, permit_type: water_quality_401}
+      - {issuer_id: us-ca-agency-rwqcb-santa-ana, permit_type: npdes_discharge}
+      - {issuer_id: us-ca-agency-rwqcb-santa-ana, permit_type: water_quality_401}
+      - {issuer_id: us-ca-agency-rwqcb-san-diego, permit_type: npdes_discharge}
+      - {issuer_id: us-ca-agency-rwqcb-san-diego, permit_type: water_quality_401}
+
+      # Enrollee 203391 is a historical enrollment under Lake Tahoe Order 91-031.
+      - {issuer_id: us-ca-agency-rwqcb-lahontan, permit_type: stormwater_construction}
+
+  # The legacy rights register stops in 2025. Its successor publishes mapped
+  # rights and claims. Their coverage across the transition is unverified.
+  - issuer_id: us-ca-agency-swrcb
+    url: https://publish.data.ca.gov/dataset/9ae95238-12f9-47dd-bc62-e6409920607e/resource/151c067a-088b-42a2-b6ad-99d84b48fb36/download/water_rights_list_2025-08-05.csv
+    platform: bulk_file
+    config:
+      urls:
+        - https://publish.data.ca.gov/dataset/9ae95238-12f9-47dd-bc62-e6409920607e/resource/151c067a-088b-42a2-b6ad-99d84b48fb36/download/water_rights_list_2025-08-05.csv
+        - https://publish.data.ca.gov/dataset/c8fc3fb3-db04-4583-950a-ac7e58be8ff2/resource/31a09470-c1d1-4627-9f1c-0d66911a0e02/download/water-rights-status-history.csv
+        - https://publish.data.ca.gov/dataset/21d7fd1d-9f9b-4ab5-81cb-a88a767deb84/resource/1cc571c2-f761-4101-931e-c570578c5a21/download/calwatrs-geospatial.zip
+      bulk_review:
+        publisher: California State Water Resources Control Board
+        evidence_url: https://publish.data.ca.gov/dataset/water-rights
+        scope: eWRIMS application register and status history, plus the successor CalWATRS mapped water-rights relationships. A status, application, petition or feature link does not itself prove a permit was issued.
+        history_gap: The statewide eWRIMS register covers 1914 to 2025 and stopped updating on June 9, 2025. CalWATRS publishes mapped features, and the Board has not identified a one-to-one replacement for the complete legacy register.
+    cells:
+      - {issuer_id: us-ca-agency-swrcb, permit_type: water_rights}
 # TODO: Research remaining California sources and all other states/territories.
 # NJ construction reports are statistical aggregates, not individual permit records:
 # https://www.nj.gov/dca/codes/reporter/building_permits.shtml

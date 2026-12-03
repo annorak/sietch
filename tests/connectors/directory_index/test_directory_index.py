@@ -10,6 +10,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from permits.connectors import directory_index as connector
+from permits.connectors.registry import parse_listing_config
 from permits.core.models import Outcome
 from permits.fetch.errors import (
     BlockedError,
@@ -39,6 +40,16 @@ def task(make_task):
     return make_task(
         connector.platform, {"url": ROOT}, kind="directory", params={"url": ROOT}
     )
+
+
+def test_source_declaration_preserves_tier2_mapping_through_planning(task):
+    mapping = {"format": "csv", "task_kinds": ["file"]}
+    declaration = parse_listing_config(
+        connector.platform, ROOT, {"url": ROOT, "tier2": mapping}
+    ).model_dump(mode="json", exclude_unset=True)
+    source = replace(task.source, config=declaration)
+    assert declaration["tier2"] == mapping
+    assert connector.plan(source) == connector.plan(task.source)
 
 
 @pytest.mark.connector_check("done")

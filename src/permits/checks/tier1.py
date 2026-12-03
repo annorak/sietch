@@ -13,8 +13,11 @@ from psycopg import Connection
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
+from permits.core.bulk_files import declared_file_tasks
 from permits.core.config import DEFAULT_EMPTY_MONTH_NEIGHBOR_THRESHOLD, load_settings
 from permits.core.models import Params
+
+TIER1_CHECK_NAMES = ("slice_counts", "window_coverage", "empty_months", "task_states")
 
 
 class TaskEvidence(TypedDict):
@@ -47,6 +50,7 @@ def evaluate_checks(
     empty_month_neighbor_threshold: int = DEFAULT_EMPTY_MONTH_NEIGHBOR_THRESHOLD,
     module_bounds: dict[str, date | None] | None = None,
     empty_modules: set[str] | None = None,
+    snapshot_config: Params | None = None,
 ) -> list[CheckResult]:
     """Evaluate successful leaf slices, retaining unresolved work as failures."""
     if empty_month_neighbor_threshold < 0:
@@ -93,7 +97,9 @@ def evaluate_checks(
             not mismatches and bool(tasks),
             {"mismatched_task_ids": [task_id for task_id in mismatches]},
         ),
-        _module_coverage(
+        _snapshot_coverage(tasks, snapshot_config)
+        if snapshot_config is not None
+        else _module_coverage(
             coverage_tasks,
             date_from,
             date_to,
@@ -111,6 +117,34 @@ def evaluate_checks(
             },
         ),
     ]
+
+
+def _snapshot_coverage(tasks: list[TaskEvidence], config: Params) -> CheckResult:
+    """A history-limited bulk download finishes only when every declared file finishes."""
+    try:
+        files = {
+            (cast(str, f.params["url"]), cast(str, f.params["format"]))
+            for f in declared_file_tasks(config)
+        }
+    except (TypeError, ValueError) as error:
+        return CheckResult("window_coverage", False, {"error": str(error)})
+    finished = set()
+    for task in tasks:
+        if task.get("kind") == "file" and task["status"] == "done":
+            url, fmt = task["params"].get("url"), task["params"].get("format")
+            if isinstance(url, str) and isinstance(fmt, str):
+                finished.add((url, fmt))
+    missing = sorted(url for url, fmt in files if (url, fmt) not in finished)
+    return CheckResult(
+        "window_coverage",
+        bool(files) and not missing,
+        {
+            "applicable": False,
+            "declared_files": len(files),
+            "missing_files": [*missing],
+            "scope": "Whole-file snapshot; issuer history remains partial",
+        },
+    )
 
 
 def _coverage_tasks(
@@ -469,18 +503,24 @@ def run_tier1(
                     for module in module_bounds
                     if type(totals.get(module)) is int and totals[module] == 0
                 }
+        review = source["config"].get("bulk_review", {})
+        gap = review.get("history_gap") if isinstance(review, dict) else None
+        limited_bulk = (
+            source["platform"] == "bulk_file" and isinstance(gap, str) and gap.strip()
+        )
         results = evaluate_checks(
             cast(list[TaskEvidence], tasks),
             source["date_from"],
             source["date_to"],
             module_bounds=module_bounds,
             empty_modules=empty_modules,
+            snapshot_config=source["config"] if limited_bulk else None,
             empty_month_neighbor_threshold=empty_month_neighbor_threshold,
         )
         for result in results:
             row = cursor.execute(
-                "INSERT INTO completeness_checks (source_id, check_name, passed, details) "
-                "VALUES (%s, %s, %s, %s) RETURNING check_id",
+                "INSERT INTO completeness_checks (source_id, check_name, passed, details, checked_at) "
+                "VALUES (%s, %s, %s, %s, statement_timestamp()) RETURNING check_id",
                 (source_id, result.name, result.passed, Jsonb(result.details)),
             ).fetchone()
             assert row is not None
@@ -506,12 +546,14 @@ def refresh_cells(connection: Connection, source_id: str) -> None:
         ).fetchall()
         # Read after acquiring cell locks so a concurrent finisher's commit is visible.
         contributions = cursor.execute(
-            "SELECT sc.issuer_id, sc.permit_type, s.source_id, s.date_from, s.date_to "
+            "SELECT sc.issuer_id, sc.permit_type, s.source_id, s.date_from, s.date_to, "
+            "CASE WHEN s.platform='bulk_file' THEN nullif(btrim(s.config #>> '{bulk_review,history_gap}'),'') END AS history_gap "
             "FROM source_cells sc JOIN sources s USING (source_id) "
             "JOIN source_cells affected ON (affected.issuer_id, affected.permit_type) = (sc.issuer_id, sc.permit_type) "
             "WHERE affected.source_id = %s AND s.status = 'done' "
-            "AND s.date_from IS NOT NULL AND s.date_to IS NOT NULL AND s.date_from <= s.date_to "
-            "ORDER BY sc.issuer_id, sc.permit_type, s.date_from, s.date_to",
+            "AND ((s.date_from IS NOT NULL AND s.date_from <= s.date_to) OR "
+            "(s.platform='bulk_file' AND nullif(btrim(s.config #>> '{bulk_review,history_gap}'),'') IS NOT NULL)) "
+            "ORDER BY sc.issuer_id, sc.permit_type, s.date_from, s.date_to, s.source_id",
             (source_id,),
         ).fetchall()
         groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
@@ -532,6 +574,8 @@ def refresh_cells(connection: Connection, source_id: str) -> None:
             ranges: list[tuple[date, date]] = []
             for row in rows:
                 start, end = row["date_from"], row["date_to"]
+                if start is None or end is None:
+                    continue
                 if ranges and (start - ranges[-1][1]).days <= 1:
                     ranges[-1] = (ranges[-1][0], max(end, ranges[-1][1]))
                 else:
@@ -542,19 +586,30 @@ def refresh_cells(connection: Connection, source_id: str) -> None:
                     [start.isoformat(), end.isoformat()] for start, end in ranges
                 ],
             }
-            is_covered = len(ranges) == 1
+            gaps = list(
+                dict.fromkeys(row["history_gap"] for row in rows if row["history_gap"])
+            )
+            if gaps:
+                evidence["tier1"]["history_gaps"] = gaps
+            single_range = len(ranges) == 1
+            is_covered = single_range and not gaps
+            reason = None
+            if gaps:
+                reason = " ".join(gaps)
+            elif not is_covered:
+                reason = (
+                    "Tier 1 sources leave coverage gaps"
+                    if ranges
+                    else "No completed source provides reviewed coverage"
+                )
             cursor.execute(
                 "UPDATE cells SET status = %s::cell_status, covered_from = %s, covered_to = %s, "
                 "reason = %s, evidence = %s, updated_at = now() WHERE issuer_id = %s AND permit_type = %s",
                 (
                     "covered" if is_covered else "partial",
-                    ranges[0][0] if is_covered else None,
-                    ranges[0][1] if is_covered else None,
-                    None
-                    if is_covered
-                    else "Tier 1 sources leave coverage gaps"
-                    if ranges
-                    else "No completed source provides reviewed coverage",
+                    ranges[0][0] if single_range else None,
+                    ranges[0][1] if single_range else None,
+                    reason,
                     Jsonb(evidence),
                     cell["issuer_id"],
                     cell["permit_type"],

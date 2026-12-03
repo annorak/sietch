@@ -1,0 +1,650 @@
+{
+  "bucket": "permits-local",
+  "distinct_manifest_objects": 5,
+  "earliest_manifest_fetch_utc": "2026-12-03 18:45:40.060873+00:00",
+  "manifest": [
+    {
+      "bytes": 10837128,
+      "fetched_at": "2026-12-03 18:45:40.060873+00:00",
+      "note": "Local copy of the US Census Bureau 2025 Government Units Listing used in docs/phase1-notes.md: https://www.census.gov/data/datasets/2025/econ/gus/public-use-files.html. Reference for City of Mesa issuer identity.",
+      "origin": "manual",
+      "s3_key": "raw/sha256/e8/e8b17c3928fb95fa7355a1ce7795fc7de8874c64e9ac7cd9506d6a6515d953f8",
+      "sha256": "e8b17c3928fb95fa7355a1ce7795fc7de8874c64e9ac7cd9506d6a6515d953f8",
+      "source_id": null,
+      "task_id": null,
+      "task_kind": null,
+      "url": null
+    },
+    {
+      "bytes": 322399,
+      "fetched_at": "2026-12-03 18:45:57.239667+00:00",
+      "note": "US Census Bureau annual West Region place-level Building Permits Survey, 2024. Retrieved from https://www2.census.gov/econ/bps/Place/West%20Region/we2024a.txt for the Mesa city housing-unit comparison.",
+      "origin": "manual",
+      "s3_key": "raw/sha256/52/52ab04745122f7383e4ce274af3b4166a42f8c2556788f839306071b8117d864",
+      "sha256": "52ab04745122f7383e4ce274af3b4166a42f8c2556788f839306071b8117d864",
+      "source_id": null,
+      "task_id": null,
+      "task_kind": null,
+      "url": null
+    },
+    {
+      "bytes": 322164,
+      "fetched_at": "2026-12-03 18:46:00.383897+00:00",
+      "note": "US Census Bureau annual West Region place-level Building Permits Survey, 2025. Retrieved from https://www2.census.gov/econ/bps/Place/West%20Region/we2025a.txt for the Mesa city housing-unit comparison.",
+      "origin": "manual",
+      "s3_key": "raw/sha256/c8/c8208d2708ad75003c7c890e201dd522816e503a5fc1150f85b272b725f9d8c5",
+      "sha256": "c8208d2708ad75003c7c890e201dd522816e503a5fc1150f85b272b725f9d8c5",
+      "source_id": null,
+      "task_id": null,
+      "task_kind": null,
+      "url": null
+    },
+    {
+      "bytes": 93096936,
+      "fetched_at": "2026-12-03 18:46:02.787597+00:00",
+      "note": null,
+      "origin": "crawler",
+      "s3_key": "raw/sha256/b1/b1dfcb331a04b7d57c3f13a63963886cfa2d3ef7bcf402258b52f46af8960f65",
+      "sha256": "b1dfcb331a04b7d57c3f13a63963886cfa2d3ef7bcf402258b52f46af8960f65",
+      "source_id": "discovery-verify",
+      "task_id": 1,
+      "task_kind": "verify",
+      "url": "https://publish.data.ca.gov/dataset/dd553361-ddc6-4fe6-a95f-c9bf3342e0d1/resource/8a0ed456-ca69-4b29-9c5b-5de3958dc963/download/construction_application_specific_data_2026-11-30.csv"
+    },
+    {
+      "bytes": 779680,
+      "fetched_at": "2026-12-03 18:47:09.224874+00:00",
+      "note": null,
+      "origin": "crawler",
+      "s3_key": "raw/sha256/17/176503ac5078920235b6c934964d17c28fce35974c75b3e26beef0936c956ae0",
+      "sha256": "176503ac5078920235b6c934964d17c28fce35974c75b3e26beef0936c956ae0",
+      "source_id": "discovery-verify",
+      "task_id": 3,
+      "task_kind": "verify",
+      "url": "https://data.mesaaz.gov/resource/m2kk-w2hz.csv?%24select=permit_number%2Cissued_date%2Cnew_residential_permit%2Cnumber_of_dwelling_units%2Csplit_part%28permit_number%2C%27-%27%2C1%29+as+application_series&%24where=issued_date+%3E%3D+%272024-01-01%27+AND+issued_date+%3C+%272026-12-01%27&%24order=permit_number%2Cissued_date&%24limit=50000"
+    },
+    {
+      "bytes": 93096936,
+      "fetched_at": "2026-12-03 18:46:30.816661+00:00",
+      "note": null,
+      "origin": "crawler",
+      "s3_key": "raw/sha256/b1/b1dfcb331a04b7d57c3f13a63963886cfa2d3ef7bcf402258b52f46af8960f65",
+      "sha256": "b1dfcb331a04b7d57c3f13a63963886cfa2d3ef7bcf402258b52f46af8960f65",
+      "source_id": "discovery-1",
+      "task_id": 2,
+      "task_kind": "file",
+      "url": "https://publish.data.ca.gov/dataset/dd553361-ddc6-4fe6-a95f-c9bf3342e0d1/resource/8a0ed456-ca69-4b29-9c5b-5de3958dc963/download/construction_application_specific_data_2026-11-30.csv"
+    },
+    {
+      "bytes": 779680,
+      "fetched_at": "2026-12-03 18:47:18.872331+00:00",
+      "note": null,
+      "origin": "crawler",
+      "s3_key": "raw/sha256/17/176503ac5078920235b6c934964d17c28fce35974c75b3e26beef0936c956ae0",
+      "sha256": "176503ac5078920235b6c934964d17c28fce35974c75b3e26beef0936c956ae0",
+      "source_id": "discovery-2",
+      "task_id": 4,
+      "task_kind": "file",
+      "url": "https://data.mesaaz.gov/resource/m2kk-w2hz.csv?%24select=permit_number%2Cissued_date%2Cnew_residential_permit%2Cnumber_of_dwelling_units%2Csplit_part%28permit_number%2C%27-%27%2C1%29+as+application_series&%24where=issued_date+%3E%3D+%272024-01-01%27+AND+issued_date+%3C+%272026-12-01%27&%24order=permit_number%2Cissued_date&%24limit=50000"
+    }
+  ],
+  "manifest_rows": 7,
+  "missing_keys": [],
+  "orphan_date_range_utc": [
+    "2026-12-01 22:40:17.258000+00:00",
+    "2026-12-03 18:40:36.646000+00:00"
+  ],
+  "orphans": [
+    {
+      "bytes": 54,
+      "key": "raw/sha256/00/00b9d9964455965c0939abf25aede50b2dada8f99a412cfa292cd66364c0f53e",
+      "last_modified": "2026-12-02 02:28:34.673000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/01/01f3baa2b78ee9c9d13d7512d9ac004bb1c28be2f32a6a4c018e9f8344456aa6",
+      "last_modified": "2026-12-01 22:52:37.569000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/02/02b26753e3e0cf463b46f5e209c662889f18a6bf233944b91dc558310ceb5824",
+      "last_modified": "2026-12-01 23:31:24.638000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/08/08000e02d01ba37dc92634b885b0a6445245a07a464678e41d8f2cab2761d958",
+      "last_modified": "2026-12-03 06:34:25.376000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/08/08396ecfd9d75164a6b0d4085960173c57c7243b11ed9dcdf874049b869ce6a5",
+      "last_modified": "2026-12-02 17:52:50.240000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/08/086b64d61891679d89b4d436098caca4dfabee96442c34a86a4cf74a624df4c8",
+      "last_modified": "2026-12-02 02:44:21.938000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/09/092974619dd70322b0aee656069c83fbf386b488c5c7d777e14edc4fbf21465e",
+      "last_modified": "2026-12-02 16:12:41.749000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/0a/0a78a2fba2f11711e887c76933ac835c41d1500ab7ce8ec5efa61215208de0ff",
+      "last_modified": "2026-12-03 02:12:02.905000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/10/10ca921c185f4256e31eef6cad5d610712f19270afde94d2727915400b5e9c47",
+      "last_modified": "2026-12-03 06:34:21.723000+00:00"
+    },
+    {
+      "bytes": 35,
+      "key": "raw/sha256/14/146c5c2578b093d477725dbccc76c7cb9a3f66a855ed0d4f419efbcb391c8ed8",
+      "last_modified": "2026-12-02 22:36:19.696000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/16/163b23b2511b87bb8775e1ebe2de90e2f8596fb1a9137239796e7a2f45467427",
+      "last_modified": "2026-12-03 01:45:46.769000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/16/16d3618c5e8ca448878012895e8312c6667f6fe75fa570edafac0f5d8959fe56",
+      "last_modified": "2026-12-03 02:02:44.613000+00:00"
+    },
+    {
+      "bytes": 29,
+      "key": "raw/sha256/1a/1a765d5e7d9e5080596a282b8a70718a2878e4712b5e0530c17012564cf046dc",
+      "last_modified": "2026-12-03 06:53:14.122000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/1b/1be3977ed437b8d7c8b134c41739d15be2bdb6301ca9f16ac7561297afe950ee",
+      "last_modified": "2026-12-01 23:43:08.321000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/22/22f444e952fd5c2880ad23812e5c0ad5d906a1dd59d553cffcb0d3c5a011010c",
+      "last_modified": "2026-12-03 17:59:20.168000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/27/2746e054d7654f6f4c0bcf74f301edda5f6920e1ac5b4c784228a9b0bb26a446",
+      "last_modified": "2026-12-02 22:36:44.119000+00:00"
+    },
+    {
+      "bytes": 540,
+      "key": "raw/sha256/2b/2b26eff952be3fe6c9c4a93fda475c4582b0fb679f8dc2b8b3bb9a6befbf81ac",
+      "last_modified": "2026-12-02 22:41:51.421000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/30/30ca1cd9b80533c0c8a2ed2e9daac00f2fd871b7d2e173932519cf60285b23b4",
+      "last_modified": "2026-12-03 02:12:07.096000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/31/312333df9238e7ec9074f8d5ec33efba179ef96072648e0e31e04c0d9ac05c39",
+      "last_modified": "2026-12-01 23:00:20.695000+00:00"
+    },
+    {
+      "bytes": 19,
+      "key": "raw/sha256/35/359bb3404f2516ee266fb251ea7146ed2b6aa6eb3eb11ea784b090584adcfa04",
+      "last_modified": "2026-12-01 22:40:17.258000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/35/35c5d8461f280349843fcbfa9a51fde8a6fd6e5ec15bc45af4c3ee092f53b7d9",
+      "last_modified": "2026-12-02 22:56:14.881000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/38/380f35b9e21bdc1bf49e982ea1d5f96b5da71c9860c92cb5d8d764566fd67e34",
+      "last_modified": "2026-12-03 00:01:41.269000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/3a/3a22280c23c8daf8e92a3cea9c8dce33061a493c1e340454e57caf93168e898d",
+      "last_modified": "2026-12-03 18:40:28.165000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/3a/3a60a7c80c5b53f619ade57367808c304ea14af766269f539721bbbc2515ceb4",
+      "last_modified": "2026-12-01 23:43:12.260000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/3c/3c3ad964de15f4054e0a1c0e7c75b770a183f7a45d5025b17cee40f532898cdc",
+      "last_modified": "2026-12-02 22:50:03.544000+00:00"
+    },
+    {
+      "bytes": 130,
+      "key": "raw/sha256/3d/3d1d2c618e67fa5c4cad63bc68d3bedef3623f2f0a1dd36b4fc39931060a64ca",
+      "last_modified": "2026-12-02 22:41:27.154000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/3d/3d9c1a3f67cc10d1d5ef152a1f08b33cca17fd7fc94ef388c1cf333e6df49340",
+      "last_modified": "2026-12-03 00:08:31.708000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/3d/3dd948676ba7882289a914640357172acaaf136dc62932e3cf3d12330401cac7",
+      "last_modified": "2026-12-01 22:40:25.946000+00:00"
+    },
+    {
+      "bytes": 352,
+      "key": "raw/sha256/40/4068c6cf69fd51c4dd0a902fd132db5e9b09ef0ece4e09f4a2f05fb65db08eae",
+      "last_modified": "2026-12-02 22:41:26.924000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/42/42cd6eadafe8ea67223cfa94377dcc7ea148e5e34cde4665e7f119ed3ef7b2ce",
+      "last_modified": "2026-12-03 18:40:31.088000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/46/46ba999310ee1e322d72f4548dbd3d4580735d09f2bf41da709b2f072a2a06f6",
+      "last_modified": "2026-12-02 16:06:25.936000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/48/48ad7d71964ce68a7f9492026f3f37e8c35c49cbd374371db0dc99185c2edb4d",
+      "last_modified": "2026-12-02 02:44:24.569000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/4e/4e2883fdf6038de0e58459c9457c035eb442d21c0feb1d8f25eae9d42c3c151f",
+      "last_modified": "2026-12-02 22:55:33.052000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/57/5715dae93e1309a7f65e08dc8470134300f58744f91ac40c81ef2163b42a63c4",
+      "last_modified": "2026-12-02 22:55:30.582000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/57/572c5f3f245d97604bbfd3c4d55d0e21cfbe3c5cd8f9c153e82fc3b41bb0fe4c",
+      "last_modified": "2026-12-03 17:59:06.919000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/59/596e9c8ffe3e552664e7c278a92de55e8187e6dfa931803331765c0e4cf11e64",
+      "last_modified": "2026-12-03 17:59:36.494000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/59/5999ae18ed8e71df9a423411219de68e0526e82b9dbc2f969d8041a0d8183a39",
+      "last_modified": "2026-12-03 18:40:36.646000+00:00"
+    },
+    {
+      "bytes": 1156,
+      "key": "raw/sha256/59/59faaa99a9f64eaf121c020ce3e72f389f6ad800cd4b01faf54af0cc0af4e241",
+      "last_modified": "2026-12-03 06:50:03.675000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/5f/5fea17df065f437084a7152b0ac3f97a480be837594688f8cff481ae86789782",
+      "last_modified": "2026-12-01 22:52:40.014000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/61/61289bf209a70230669ed0a5282da738d1ffbac38c8569f2c8c569e5b50378c7",
+      "last_modified": "2026-12-03 01:45:44.622000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/64/6490537182cf98cef9ea50fac8b7ab90e251c86ad21c1db02ea9e614b089fc17",
+      "last_modified": "2026-12-03 05:44:19.719000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/65/659f14be5a49916a3dbbfd9e85f6c7e36eaf094dd539140173d97b49b9efb532",
+      "last_modified": "2026-12-01 23:51:31.104000+00:00"
+    },
+    {
+      "bytes": 479,
+      "key": "raw/sha256/66/66c9478afd3c89768ae747b472c5e6ae98021ecb82f242d381a789a25d32940d",
+      "last_modified": "2026-12-02 22:41:27.708000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/69/692ba31b06d6050dd0ace6c7634b6a979a3e748e29d384c5ab32f62242423157",
+      "last_modified": "2026-12-01 22:44:51.748000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/6b/6b70b97fef85e5ecd4b9d25014dd11397de3fd925726f8080f0975fa15fd085f",
+      "last_modified": "2026-12-03 17:59:26.095000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/6f/6f25a4db790489b91b6a610ffc7458d5e8fa246a80796e473159f7804cf40e5a",
+      "last_modified": "2026-12-01 22:52:03.296000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/72/720f3d87a224ca5a2f0209c120324815b5e6c6ef4a2b2198018de76ee97b8384",
+      "last_modified": "2026-12-03 00:42:17.100000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/7c/7cc65c953f3fb2b9308c6f68ed61047cdae2c7eca8c91acd5e56cf4c0b827d62",
+      "last_modified": "2026-12-01 23:31:22.202000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/7c/7ccdbdf062dedfa18e58a28eb86757a25a858d123e67c79f9a40f6c00ba4e6b0",
+      "last_modified": "2026-12-02 17:38:22.422000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/7c/7cce22ba32bf744960d160f5e863234277b0592c7775bf20845e2bf766412b76",
+      "last_modified": "2026-12-03 07:11:51.613000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/7e/7e251da1b0b8f25a722eb4fea29c87cd614faad062077e585bfa6d6cb2cc7f9f",
+      "last_modified": "2026-12-01 22:49:23.869000+00:00"
+    },
+    {
+      "bytes": 40,
+      "key": "raw/sha256/8a/8a29ab0ea0ef1721ce9948d119f45f62a8a8cca4a593d10d91b7ae5ff7ed132f",
+      "last_modified": "2026-12-03 06:53:13.132000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/8c/8c6e58f1c0958d46d1f591ee931763ed4323c94808a62a567571257d8fd475e2",
+      "last_modified": "2026-12-03 00:01:38.616000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/93/93130fa027271b5205943f0af82dd99ad72cf9538d50b01e5c14ecfeb2907745",
+      "last_modified": "2026-12-02 22:56:17.561000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/93/93329debb04d1094cbb51278c1b41673090d2dbdce52abb2369915d517a2d222",
+      "last_modified": "2026-12-01 22:57:19.265000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/93/9373c04a240ffa62b7eae8e068ee45f762477b74b5b509650cfd44cb9eaf64a2",
+      "last_modified": "2026-12-01 22:44:49.585000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/96/96099405fdf51b80880e21341bd737bab141619da4483e336cad860d528d0014",
+      "last_modified": "2026-12-01 22:52:06.378000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/97/97e7547f659d8174a1f71ffb7aaff4abf6951db814e3ec5a0f9dc7e99fa5990b",
+      "last_modified": "2026-12-02 22:39:07.933000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/9e/9ead5da46eac75465f0b5125a0da22951b53cedfaa253a89cd4f2f8a8d583c52",
+      "last_modified": "2026-12-01 22:49:17.093000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/9f/9fa27d3534b40e1a2b7a6473a9f4b710957a5b73cdefa1a65690af18e2e48e23",
+      "last_modified": "2026-12-03 00:08:29.260000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/9f/9fbe7a7deab40c3881076e9960732e6b20af447c06012f432d397b7e633cca9f",
+      "last_modified": "2026-12-02 23:25:49.731000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/a0/a09c51a3f5f23acd00f52360406c185ef8680d28cf38fc2ccd4cd29c40217dcf",
+      "last_modified": "2026-12-02 23:57:12.256000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/a3/a383ba9f870e8339df0e037e361c112acb5cf5f93937a0914753a89a4b9a4959",
+      "last_modified": "2026-12-03 02:12:44.003000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/a4/a429d6792690c9f079d448ff838bdf83dd4b91714cd949901b9422e3d5a74dc8",
+      "last_modified": "2026-12-02 17:50:17.922000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/a4/a4d13a5522bf46dde687497624effdad91f5efd34c89b7c7f4077c39063398cd",
+      "last_modified": "2026-12-01 23:00:18.631000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/ac/ac355eacab775ec0ade73625461bdfe8f7457ead618f395dee62a95202c775e5",
+      "last_modified": "2026-12-02 18:10:03.723000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/ae/ae881b08456171f539509b04a66f797c12276786213cb16f2953228a06e7f2b0",
+      "last_modified": "2026-12-02 18:10:05.607000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/ae/aeb3f7a2dd7515daf08ce77b411ec44f3441683c4a628bbd2e0dc3610e16f921",
+      "last_modified": "2026-12-02 23:51:07.354000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/ae/aef1aded42f29776d8589fa697f1eab41546bf341859dc282e78b164a1acfa4e",
+      "last_modified": "2026-12-03 05:44:15.876000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/b5/b538b82042c712d80b07a58259d5c8100d89c8356ab107a6ab35cddb9b699269",
+      "last_modified": "2026-12-03 01:45:50.216000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/ba/ba0f2cf361b2aabdc693cc9aaea86d284a7a6174f0a59183aaed09d8d850836c",
+      "last_modified": "2026-12-02 17:38:20.504000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/bc/bcef5c8cbc112a7c0c9139aea9e01e80f83a8b6175f9e335b28449b28e11555d",
+      "last_modified": "2026-12-02 17:50:15.908000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/c1/c14055474fbc63a1b671437109e3d5317d5484c060858134f8fb8cb74fc2b66b",
+      "last_modified": "2026-12-03 00:42:10.318000+00:00"
+    },
+    {
+      "bytes": 119,
+      "key": "raw/sha256/c3/c3b13d5d5a59da2664a812054fb290016bd44f3bf421c1e1399b9c1fd5d751e9",
+      "last_modified": "2026-12-02 22:41:27.403000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/c7/c703635fb90283f9de4c3e47c65e9ec9fc46efd7e9efa23ace5b32c9a9d8ed72",
+      "last_modified": "2026-12-03 07:11:45.257000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/c7/c79c4abf392124eef444cbc41a834c256f2975fa3f2cf1f7ca12efb038543598",
+      "last_modified": "2026-12-03 07:11:47.514000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/c9/c9b2489fc7458edf61c24fec8efebfd990f980eb52919c4fd6aad91b0bf168ae",
+      "last_modified": "2026-12-02 23:33:21.009000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/c9/c9dec07aff39e4ae09e55ad005a31aa052c56df11906e196980f2889509018f8",
+      "last_modified": "2026-12-03 02:12:38.635000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/ca/caacccaab556cb6b8749d171bad386013982dead72c727b610f34ebd64223b86",
+      "last_modified": "2026-12-03 06:34:19.831000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/cb/cb74115393e5a4e5bf967330771381401830c44bf1a94301737dc6831f024fe5",
+      "last_modified": "2026-12-03 00:08:35.600000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/cd/cdb918e2d1f2d2af9937adf615327625220d975339255baccef9aeccb79214ce",
+      "last_modified": "2026-12-02 17:52:53.341000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/db/db28bafc507b3c04ed58586bf80630be2c73e6c01ff7b14eda67304b48e27671",
+      "last_modified": "2026-12-02 22:50:07.464000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/de/ded689c9aa2f88a3e7bc6b254d269b1242410a4bee5d4cc6ecbbee0636ba35d7",
+      "last_modified": "2026-12-03 02:12:00.681000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/df/dfef991f04788d33f8427585cc20c6fe9e4fd05f2bcf12b51b477462ad6b24be",
+      "last_modified": "2026-12-02 02:28:37.431000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/e1/e1595ea1e6158a987fb76a48e5055ee31db5e0d05335bc9f901ad47b1c988978",
+      "last_modified": "2026-12-01 22:40:58.495000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/e3/e3e41c017cec4e47baf23dcc64d27792d73d86d8396112baf81c763655c7a4ba",
+      "last_modified": "2026-12-03 17:59:00.331000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/e4/e48de855aa1458b880e83b54d229a8c20f4e75a642ebdab1236e1900894e4af1",
+      "last_modified": "2026-12-01 22:40:56.637000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/e7/e762419ac71de1e1984819fff6c28718ae2130d35e47ce75655a7196789babed",
+      "last_modified": "2026-12-03 00:01:45.359000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/ee/ee56653f6edb0b16308e62cdb6915af5fd6c878fb9f49f81b122b9818ab69367",
+      "last_modified": "2026-12-01 22:57:16.038000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/ee/eeb1db62d95704faa6ff296453e9c9994d208d86f2b046175a96b6aca256a83d",
+      "last_modified": "2026-12-02 23:25:47.690000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/ee/eed5422ba9af2747830d391840593ecc2005db7c8e33e7c19a07e09191ac5b02",
+      "last_modified": "2026-12-01 23:51:32.811000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/f0/f055fbbecf154f24f95320af5b91c61af964892e3f7b51b125973c4c430f7592",
+      "last_modified": "2026-12-02 16:06:48.618000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/f1/f18947233c6b31a14372d9d94282517d6f156d1013b4f693d58d2a30e35e16d0",
+      "last_modified": "2026-12-03 05:44:13.561000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/f4/f40a3620f23a5c84138ff430ad0d5980d1664714a6875bfb0c636d3bb61f0ef7",
+      "last_modified": "2026-12-03 00:42:13.091000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/f9/f954556c82cedf94ab16b412e867ff9e884253fb18d941a3061b4d7bfe32bc79",
+      "last_modified": "2026-12-03 17:59:19.761000+00:00"
+    },
+    {
+      "bytes": 161,
+      "key": "raw/sha256/f9/f9d0a84218e07e64a719387de8830b8950671f60f17520173ce7ffdd49f876db",
+      "last_modified": "2026-12-02 22:41:52.643000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/fa/fad11c9e0483ab939b1636c121624dab3fc0eae9227c604ca3a8daab3b801d63",
+      "last_modified": "2026-12-02 22:39:05.593000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/fa/fad44bbfd02477de3f7e0f595bc664d89c9ae3d6ce164c18188d7afb72cab642",
+      "last_modified": "2026-12-03 02:12:40.643000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/fb/fb02aa0a283dbf49b41ed3f9d0720bf2a62ef29a69bfc96fe8335a846928c786",
+      "last_modified": "2026-12-03 02:02:46.963000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/fc/fc8475b823a87aba685354729e149472acbdd642bc6a011691df7ecea53e4b5b",
+      "last_modified": "2026-12-02 23:33:18.908000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/fd/fdc97fe50d1b3861eecb9cb242eb42e3ef886c61f705f6c947cc2e35fbfb8a35",
+      "last_modified": "2026-12-02 16:12:32.994000+00:00"
+    },
+    {
+      "bytes": 54,
+      "key": "raw/sha256/fe/fe4b6013bb302d520fb605d986dda26240854edeeedd06d032ad368a1afbcf93",
+      "last_modified": "2026-12-03 02:02:51.663000+00:00"
+    },
+    {
+      "bytes": 44,
+      "key": "raw/sha256/ff/ffc4d5547ea4b6e623f19936ed1fa0ef539190407618b87cbcaf4347deca898e",
+      "last_modified": "2026-12-02 22:36:49.142000+00:00"
+    }
+  ],
+  "snapshot_id": 7182571339021456905,
+  "sources": {
+    "discovery-1": {
+      "bytes": 93096936,
+      "distinct_nonempty_identifiers": 121648,
+      "encoding": "utf-8-sig",
+      "rows": 128440,
+      "sha256": "b1dfcb331a04b7d57c3f13a63963886cfa2d3ef7bcf402258b52f46af8960f65"
+    },
+    "discovery-2": {
+      "PMT24": {
+        "absent_between_observed_endpoints": 17244,
+        "high": 22235,
+        "low": 2,
+        "observed": 4990
+      },
+      "bytes": 779680,
+      "distinct_nonempty_identifiers": 14688,
+      "encoding": "utf-8-sig",
+      "other_series_rows": {
+        "AFP26": 14
+      },
+      "residential_rows_by_year": {
+        "2024": 1284,
+        "2025": 1065,
+        "2026": 524
+      },
+      "residential_with_reported_units": {
+        "2024": 0,
+        "2025": 0,
+        "2026": 0
+      },
+      "rows": 14709,
+      "sha256": "176503ac5078920235b6c934964d17c28fce35974c75b3e26beef0936c956ae0"
+    }
+  }
+}

@@ -90,6 +90,12 @@ def new(
     date_from: Annotated[
         date | None, typer.Option("--from", parser=date.fromisoformat)
     ] = None,
+    all_history: Annotated[
+        bool,
+        typer.Option(
+            "--all-history", help="Request records back to the earliest available date."
+        ),
+    ] = False,
     date_to: Annotated[
         date | None, typer.Option("--to", parser=date.fromisoformat)
     ] = None,
@@ -111,12 +117,19 @@ def new(
     """Write the draft letter to stdout. The request ID goes to stderr."""
     settings = ctx.obj
     with _tracker(settings) as tracker, tracker.db.transaction():
+        if all_history and date_from is not None:
+            raise ValueError("Choose either --from or --all-history.")
         if date_to is not None and date_to > settings.backfill_as_of:
             raise ValueError("--to exceeds BACKFILL_AS_OF.")
         if request is None:
-            if template == "follow_up" or not issuer or not types or date_from is None:
+            if (
+                template == "follow_up"
+                or not issuer
+                or not types
+                or (date_from is None and not all_history)
+            ):
                 raise ValueError(
-                    "Use --request for a follow-up or supply --issuer, --types and --from for a new draft."
+                    "Use --request for a follow-up or supply --issuer, --types and --from or --all-history for a new draft."
                 )
             request = tracker.new(
                 issuer_id=issuer,
@@ -132,7 +145,13 @@ def new(
         row = tracker.get(request, lock=True)
         signer = requester or row["requester"] or "TODO: requester name"
         if template == "follow_up":
-            if not row["filed_at"] or row["status"] == "closed" or date_from or date_to:
+            if (
+                not row["filed_at"]
+                or row["status"] == "closed"
+                or date_from
+                or date_to
+                or all_history
+            ):
                 raise ValueError(
                     "A follow-up needs an open filed request and uses its saved dates."
                 )
@@ -153,13 +172,11 @@ def new(
             ):
                 raise ValueError("Only an unsubmitted draft can be edited.")
             start, end = (
-                date_from or row["date_from"],
+                None if all_history else date_from or row["date_from"],
                 date_to or row["date_to"] or settings.backfill_as_of,
             )
-            if start is None or start > end or end > settings.backfill_as_of:
-                raise ValueError(
-                    "Supply an ordered date range through BACKFILL_AS_OF. Use --from for a discovery draft."
-                )
+            if (start is not None and start > end) or end > settings.backfill_as_of:
+                raise ValueError("Supply an ordered date range through BACKFILL_AS_OF.")
             if (start, end) != (
                 row["date_from"],
                 row["date_to"],
@@ -174,7 +191,7 @@ def new(
                     "bulk_export",
                     {
                         "NAME": row["issuer_name"],
-                        "DATE_FROM": start,
+                        "DATE_FROM": start or "the earliest available record",
                         "DATE_TO": end,
                         "REQUESTER_NAME": signer,
                         "EMAIL": email,

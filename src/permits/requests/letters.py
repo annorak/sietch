@@ -36,7 +36,7 @@ def render_request_letter(
     law: RecordsLaw,
     agency_name: str,
     permit_types: Sequence[str],
-    date_from: date,
+    date_from: date | None,
     date_to: date,
     requester_name: str = "TODO: requester name",
     organization: str = "TODO: organization",
@@ -51,7 +51,7 @@ def render_request_letter(
     The caller chooses federal_request only for a federal issuer. Geography
     alone must not select federal FOIA for tribal or other issuers.
     """
-    if date_from > date_to:
+    if date_from is not None and date_from > date_to:
         raise ValueError("date_from must not be after date_to")
     if not permit_types:
         raise ValueError("At least one permit type is required")
@@ -64,7 +64,9 @@ def render_request_letter(
             "STATUTE_CITATION": law.citation,
             "AGENCY_NAME": agency_name,
             "PERMIT_TYPES": ", ".join(permit_types),
-            "DATE_FROM": date_from.isoformat(),
+            "DATE_FROM": date_from.isoformat()
+            if date_from
+            else "the earliest available record",
             "DATE_TO": date_to.isoformat(),
             "RECORD_DESCRIPTION": f"An electronic export of {', '.join(permit_types)} permit records",
             "REQUESTER_NAME": requester_name,

@@ -1524,7 +1524,7 @@ Pause the affected hosts and sources immediately. Forward the notice to counsel 
 | `permits reap` | Frees tasks with expired leases (cron) |
 | `permits commit [--once]` | Moves staged rows into Iceberg (cron) |
 | `permits reconcile [--publish]` | Compares S3 Inventory with the manifest. The scheduled job publishes discrepancy counts and daily object totals. |
-| `permits checks run [--source <id>] [--tier 1\|2]` | Runs completeness checks |
+| `permits checks run [--source <id>] [--tier 1\|2] [--bps-seed <csv>]` | Runs the selected tier and records evidence for each applicable source check. |
 | `permits manual ingest ...` | Stores a hand-downloaded or received file (section 14) |
 | `permits requests new` / `file` / `update` / `due` / `ingest` / `list` | Records request tracker (section 13) |
 | `permits fetches --task <id>` / `--source <id>` / `--issuer <id>` / `--origin <origin>` | Lists manifest rows (staged and committed) |
@@ -1554,6 +1554,15 @@ such cell by its issuer's population. Cells with unknown population count
 toward plain coverage and appear in `missing_population_cells`. A zero
 denominator produces JSON `null`. Use `--permit-type building` for the
 building-permit metric.
+
+`permits checks run --tier 2 --bps-seed annual-units.csv` checks the committed
+CSV and JSON record responses selected by each source's `tier2` configuration.
+`permits report signoff [--review review.yaml] [--output signoff.md]` evaluates
+section 5.2 and writes the Markdown report. Exit status 1 means M1 is blocked.
+The report uses the last published reconciliation and names missing evidence
+for coverage publication, target misses and human review decisions. See the
+[M1 sign-off procedure](docs/RUNBOOK.md#generate-the-m1-sign-off-report) for
+the source mapping, annual seed and review formats.
 
 ---
 

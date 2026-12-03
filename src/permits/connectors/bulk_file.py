@@ -2,8 +2,8 @@
 
 from dataclasses import replace
 from typing import cast
-from urllib.parse import urlsplit
 
+from permits.core.bulk_files import declared_file_tasks
 from permits.core.config import load_settings
 from permits.core.models import (
     Outcome,
@@ -22,35 +22,9 @@ platform = "bulk_file"
 version = "1"
 
 
-def _file(url: object, file_format: object) -> TaskSpec:
-    if not isinstance(url, str):
-        raise ShapeError("Bulk files need a download URL")
-    try:
-        parsed = urlsplit(url)
-        _ = parsed.port
-    except ValueError as error:
-        raise ShapeError("Invalid bulk file URL") from error
-    if (
-        parsed.scheme not in {"http", "https"}
-        or not parsed.hostname
-        or parsed.username is not None
-        or parsed.fragment
-        or any(char.isspace() for char in url)
-    ):
-        raise ShapeError("Expected a public HTTP or HTTPS file URL")
-    if file_format is None:
-        file_format = parsed.path.rsplit(".", 1)[-1].lower()
-    if file_format not in ("csv", "xls", "xlsx", "zip"):
-        raise ShapeError("Bulk files require a csv, xls, xlsx or zip format")
-    assert isinstance(file_format, str)
-    return TaskSpec(
-        kind="file", params={"url": url, "format": file_format}, host=parsed.hostname
-    )
-
-
 def probe(url: str, fetch: Fetcher) -> ProbeResult:
     """Identify the source and public access conditions for static bulk downloads."""
-    spec = _file(url, None)
+    spec = file_tasks({"url": url})[0]
     file_format = cast(str, spec.params["format"])
     page = fetch.get(url, validate=validate_bulk_file(file_format))
     return ProbeResult(
@@ -66,18 +40,10 @@ def probe(url: str, fetch: Fetcher) -> ProbeResult:
 
 
 def file_tasks(params: Params) -> list[TaskSpec]:
-    """Validate one declared URL or a fixed list using the same file contract."""
-    if "urls" not in params:
-        return [_file(params.get("url"), params.get("format"))]
-    if "url" in params:
-        raise ShapeError("Configure either url or urls for a bulk source")
-    urls = params.get("urls")
-    if not isinstance(urls, list) or not urls:
-        raise ShapeError("A bulk file set requires a nonempty list of URLs")
-    files = [_file(url, params.get("format")) for url in urls]
-    if len({spec.params["url"] for spec in files}) != len(files):
-        raise ShapeError("Bulk file URLs must be unique")
-    return files
+    try:
+        return declared_file_tasks(params)
+    except (TypeError, ValueError) as error:
+        raise ShapeError(str(error)) from error
 
 
 def plan(source: Source) -> list[TaskSpec]:
@@ -109,7 +75,9 @@ def run(task: Task, fetch: Fetcher) -> Result:
         )
     if task.kind != "file":
         raise ShapeError(f"Unsupported bulk file task {task.kind!r}")
-    spec = _file(task.params.get("url"), task.params.get("format"))
+    spec = file_tasks(
+        {"url": task.params.get("url"), "format": task.params.get("format")}
+    )[0]
     fetch.download_file(
         cast(str, spec.params["url"]), file_format=cast(str, spec.params["format"])
     )

@@ -886,6 +886,21 @@ def test_reviewed_bulk_exposes_only_explicit_coverage_start(monkeypatch):
     assert result.verification.earliest_date == "2010-01-01"
 
 
+def test_reviewed_partial_bulk_preserves_its_actual_end(monkeypatch):
+    monkeypatch.setenv("BACKFILL_AS_OF", "2024-06-30")
+    declaration = bulk_task()
+    declaration.params["config"]["bulk_review"].update(
+        date_from="2024-01-01",
+        date_to="2024-06-28",
+        history_gap="Last two days have not been published",
+    )
+    url = declaration.params["url"]
+    fetch = FixtureFetcher({url: fetched(url, zip_body(), "application/zip")})
+    verified = VerifyConnector().run(declaration, fetch).verification
+    assert verified.status == "verified"
+    assert verified.latest_date.isoformat() == "2024-06-28"
+
+
 def test_reviewed_bulk_infers_single_file_extension():
     declaration = bulk_task()
     declaration.params["config"].pop("format")

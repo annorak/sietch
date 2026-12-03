@@ -1,0 +1,81 @@
+[
+  {
+    "request_id": 11,
+    "issuer_id": "us-ca-agency-caltrans",
+    "permit_types": [
+      "row_encroachment",
+      "driveway",
+      "street_cut"
+    ],
+    "access_source": "https://ceps.dot.ca.gov/home",
+    "draft_scope": "Please provide the existing statewide or district electronic index of issued encroachment permits, including driveway work and street cuts, through 2026-11-30. Include the identifier, permit classification, issue and expiry dates, status and issuing district. We seek the tabular administrative register. Drawings and plans can be omitted.",
+    "date_to": "2026-11-30",
+    "status": "draft"
+  },
+  {
+    "request_id": 12,
+    "issuer_id": "us-ca-agency-caltrans",
+    "permit_types": [
+      "oversize_overweight"
+    ],
+    "access_source": "https://dot.ca.gov/programs/traffic-operations/transportation-permits/ctps-info",
+    "draft_scope": "Please provide the historical administrative index of oversize and overweight transportation permits through 2026-11-30, including permit type, identifier, issue date, expiry and status. Personal information and route details can be omitted.",
+    "date_to": "2026-11-30",
+    "status": "draft"
+  },
+  {
+    "request_id": 13,
+    "issuer_id": "us-ca-agency-film-commission",
+    "permit_types": [
+      "film"
+    ],
+    "access_source": "https://film.ca.gov/state-permits/permit-application/",
+    "draft_scope": "Please provide the existing register of film permits issued for state property through 2026-11-30, with identifiers, permit type, dates, status and issuing office. Quarterly aggregate totals do not identify individual permits.",
+    "date_to": "2026-11-30",
+    "status": "draft"
+  },
+  {
+    "request_id": 14,
+    "issuer_id": "us-ca-agency-abc",
+    "permit_types": [
+      "liquor_premises"
+    ],
+    "access_source": "https://www.abc.ca.gov/licensing/licensing-reports/",
+    "draft_scope": "We have the daily export of pending and active license records. Please provide available historical premises-license records absent from that export, including expired, surrendered and revoked licenses, their identifiers and effective status dates.",
+    "date_to": "2026-11-30",
+    "status": "draft"
+  },
+  {
+    "request_id": 15,
+    "issuer_id": "us-ca-agency-calgem",
+    "permit_types": [
+      "oil_gas_drilling"
+    ],
+    "access_source": "https://www.conservation.ca.gov/calgem/Pages/permits.aspx",
+    "draft_scope": "We have the 2026 year-to-date issued-permits workbook through November 28. Please provide the older issued-permit register, the remaining November 29 and 30 records if any, and existing documentation of coverage.",
+    "date_to": "2026-11-30",
+    "status": "draft"
+  },
+  {
+    "request_id": 16,
+    "issuer_id": "us-federal-agency-fcc",
+    "permit_types": [
+      "wireless_license"
+    ],
+    "access_source": "https://data.fcc.gov/download/pub/uls/complete/",
+    "draft_scope": "We have the November 29 weekly ULS license snapshots and all Sunday November 29 and Monday November 30 daily license releases listed by the FCC, including those reporting zero changes. Please provide existing historical authorization versions absent from the public downloads, archive locations and any existing historical retention/cutover documentation for expired, cancelled and legacy licenses. Personal contact details are unnecessary.",
+    "date_to": "2026-11-30",
+    "status": "draft"
+  },
+  {
+    "request_id": 17,
+    "issuer_id": "us-az-city-mesa",
+    "permit_types": [
+      "building"
+    ],
+    "access_source": "https://data.mesaaz.gov/api/views/m2kk-w2hz",
+    "draft_scope": "We have the public building permit and application registers. Please provide existing records for units authorized by calendar year, including privately owned new multifamily and single-family construction in 2024 and 2025. Please include the code definitions for annual facilities and building permit numbers, allocation and cancellation statuses, and any earlier or undated historical registers missing from the public export.",
+    "date_to": "2026-11-30",
+    "status": "draft"
+  }
+]

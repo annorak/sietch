@@ -49,6 +49,7 @@ sources:
         evidence_url: https://wireless.fcc.gov/uls/documentation/pa_intro24.pdf
         scope: ULS complete weekly wireless license archives by radio service. ZIP members are pipe-delimited DAT tables with two-character record codes; HD identifies license headers.
         date_coverage: Weekly complete database snapshots. Retention and earliest complete historical year unverified; applications and daily deltas are separate products.
+        history_gap: Weekly complete ZIPs contain licenses present in ULS at release. The dated weekly and daily files do not establish that prior versions of every expired, cancelled or pre-conversion authorization are archived.
     cells:
       - issuer_id: us-federal-agency-fcc
         permit_type: wireless_license

@@ -216,7 +216,7 @@ def apply_verification(
             Jsonb(config),
             host,
             verification.earliest_date,
-            backfill_as_of,
+            verification.latest_date or backfill_as_of,
             verification.reported_total,
             verification.reason,
         ),

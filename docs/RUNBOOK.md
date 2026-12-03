@@ -39,6 +39,101 @@ psql "$DATABASE_URL" -c 'SELECT checked_at, inventory_at, missing_objects, orpha
 
 The reporter commits one snapshot per UTC hour. A rerun in that hour returns the stored snapshot. Use `permits report coverage` for a fresh coverage query. To inspect a reporter execution, run `kubectl -n "$NAMESPACE" get jobs --sort-by=.metadata.creationTimestamp`, then `kubectl -n "$NAMESPACE" logs "job/$JOB"`.
 
+## Generate the M1 sign-off report
+
+Use the operator connection for the backfill. Apply migrations and finish manifest commits before running the checks. Set `BACKFILL_AS_OF` to the cutoff used by the crawl.
+
+```sh
+uv run --locked alembic upgrade head
+permits commit
+permits checks run --tier 1
+permits checks run --tier 2 --bps-seed annual-units.csv
+permits reconcile --publish
+permits report signoff --output signoff.md
+```
+
+Run the report even if a check fails. It writes Markdown and exits 1 while any criterion is red. Without `--output` it prints the same report to stdout. Rerun after correcting the evidence. A green report goes to the owner for approval.
+
+Finalize all staged fetches before running Tier 2. A later manifest batch invalidates earlier Tier 2 measurements across the archive.
+
+### Configure a source's structured records
+
+Store the reviewed field mapping under `tier2` in the source configuration. This CSV example selects successful crawler file downloads and compares permits with annual housing-unit totals.
+
+When the publisher uses more than one numbering system, declare an independently documented exception under `number_gaps.nonsequential` with its `pattern` and `reason`. Tier 2 reports the number of excluded records. Numbers outside both patterns still fail validation.
+
+```yaml
+tier2:
+  format: csv
+  task_kinds: [file]
+  request_params: {}
+  permit_id_field: permit_number
+  issued_date_field: issued
+  number_gaps:
+    applicable: true
+    field: permit_number
+    pattern: '^B-([0-9]+)$'
+    reset_each_year: false
+  bps_benchmark:
+    applicable: true
+    type_field: work
+    new_residential_values: [New residential]
+    housing_units_field: units
+    scope: complete_place
+    scope_reason: The issuer publishes all new residential building permits in this file.
+```
+
+Use one numeric capture group for the sequential part of a permit number. Set `reset_each_year` for annual sequences or supply `group_fields` for independently numbered series. Only interior gaps between observed endpoints can be measured. A missing fraction of exactly 2% requires investigation.
+
+For JSON, set `format: json`. Use `records_path: [features, attributes]` to read ArcGIS feature attributes and `issued_date_format: epoch_ms` for millisecond dates. For Socrata record arrays, use `records_path: []` and `request_params: {"$select": "*, :id"}` to exclude count responses from the same window. Use `permits fetches` to inspect the source's archived request parameters before choosing a selector.
+
+The annual seed is a CSV with the header `issuer_id,year,housing_units` and one nonnegative integer total per place and full calendar year. Match the issuer IDs to the BPS place registry. Keep the Census release and the normalized CSV with the evidence for the run. Each benchmark records the seed SHA-256. The benchmark sums housing units for distinct new residential permits. For a source covering multiple BPS places, specify `issuer_id_field` containing the matched issuer ID. An applicable source without a complete year or required seed row needs review. If a BPS place has no usable type field, record `bps_benchmark: {applicable: false, reason: ...}` with the source-specific reason.
+
+Inspect the stored comparison and permit sample with `permits sources show "$SOURCE"`. Investigate a difference over 20% using the sampled permits and their raw hashes. If Census reports zero units, any observed units require investigation. The report lists up to 100 permit examples from discrepant place/years and up to 100 missing number ranges. Document the investigation or the sequence-gap explanation on the specific failed check. Existing waiver fields are `completeness_checks.waived_by` and `waiver_reason`. Use the reported `check_id` when recording a waiver. A later run produces a new result.
+
+### Supply review decisions
+
+Use the failure event ID shown in the report when accepting a dead task. A failure that predates event tracking has `failure_event_id: null`. A later failure gets a new event ID and needs its own decision.
+
+Run `permits report signoff --review review.yaml --output signoff.md` to include human evidence. The review's `backfill_as_of` must match the configured cutoff. Supply only decisions someone has made. The report accepts a filed request or a written decision for each blocked, partial, or no-online-source cell. A draft alone leaves the cell red.
+
+For a bulk source with a known limitation, record the missing history or omitted records in `bulk_review.history_gap`. Supply `date_from` and `date_to` only for a documented interval. Tier 1 checks that a successful file task exists for each declared URL and format. The source can finish while the linked cell remains `partial`. The cell retains the limitation when checks rerun. Review the combined sources and resolve each recorded gap when additional records establish full coverage.
+
+Use `permits requests new --issuer "$ISSUER" --types "$TYPE" --all-history` to draft a request from the earliest available record through the cutoff. The tracker leaves the start date open. A complete receipt for the whole request can satisfy that range. The command creates a local draft for coordinator review.
+
+```yaml
+backfill_as_of: 2024-12-31  # Example only. Use the crawl's configured cutoff.
+coverage:
+  publication:
+    published_by: Example reviewer
+    location: reports/2024/coverage.md
+  federal_online_scope:
+    reviewed_by: Example reviewer
+    evidence: reviews/federal-publishers.md
+    note: Checked source links and offline classifications against the agency inventory.
+  target_misses:
+    - metric: building_population
+      reviewed_by: Example reviewer
+      reason: Two high-population issuers supplied only paper records.
+      evidence: reviews/building-coverage.md
+dead_task_acceptances:
+  - task_id: 123
+    failure_event_id: 456
+    reviewer: Example reviewer
+    reason: The publisher retired the endpoint and confirmed the records were lost.
+decisions_not_to_file:
+  - issuer_id: example-city
+    permit_type: building
+    reviewer: Example reviewer
+    reason: The agency supplied a written determination for this permit type.
+```
+
+The coverage table measures all six section 5.4 targets. Document each miss under its own metric, one of `building_population`, `federal_online`, `federal_state`, `tier1`, or `precision`. All expected cells must have final statuses. Each failed required check needs its own written disposition.
+
+For the precision target, add `coverage.precision_audit` with `reviewed_by`, `evidence`, `sample_method`, and `samples`. Include 100 distinct sampled sources. Each sample records `source_id`, `issuer_id`, `permit_type`, `issuer_correct`, and `permit_type_correct`. The report checks each attribution against the active source-cell links.
+
+The ledger line uses the latest published comparison. Either a missing object or an orphan blocks M1. Pending staging rows or a comparison that predates the final manifest batch also block M1. In production, wait for a completed S3 Inventory delivery covering that batch, then publish a fresh comparison. The first report after migration 0011 needs a new comparison.
+
 ## Alert response
 
 | Signal | When to act | Response |

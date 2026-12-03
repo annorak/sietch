@@ -1,0 +1,44 @@
+[
+  {
+    "file": "ciwqs-dict.pdf",
+    "url": "https://publish.data.ca.gov/dataset/449407ec-22a5-412b-b934-2cc01481bb06/resource/7d7f0ed5-061c-455b-9a72-ec4c634dd93f/download/wastewater-facilities-permits-orders-data-dictionary.pdf",
+    "sha256": "8bc66de01b3dd40f6c7618cd391177b4d0ca7893867dd4ef0313d39449a3e47c",
+    "bytes": 103755
+  },
+  {
+    "file": "order-map.html",
+    "url": "https://www.waterboards.ca.gov/water_issues/programs/npdes/permit_search.html",
+    "sha256": "78cd7cee8f0b9f42b2d570f37ea500b9157327a09fcb2dfba28a2100f33fd263",
+    "bytes": 53937
+  },
+  {
+    "file": "region3.html",
+    "url": "https://ciwqs.waterboards.ca.gov/ciwqs/readOnly/CiwqsReportServlet?placeID=867862&reportName=facilityAtAGlance",
+    "sha256": "a716112c0a988e3832c2a296b4fe80b140a3972fa54f0df2d5adf3dab164fc77",
+    "bytes": 28818
+  },
+  {
+    "file": "tahoe-facility.html",
+    "url": "https://ciwqs.waterboards.ca.gov/ciwqs/readOnly/CiwqsReportServlet?placeID=209558&reportName=facilityAtAGlance",
+    "sha256": "efb6bfce7f2ed692fcf1bec2b7d58a9cd5e04e2a33be2a71a5a12cf8c0af63ca",
+    "bytes": 38670
+  },
+  {
+    "file": "tahoe-order.pdf",
+    "url": "https://www.waterboards.ca.gov/lahontan/water_issues/available_documents/misc/91-31.pdf",
+    "sha256": "ca830841229c616679f87047a30ff440b713f473ec1fca15618501971503fe86",
+    "bytes": 132943
+  },
+  {
+    "file": "stormwater-1992.pdf",
+    "url": "https://www.waterboards.ca.gov/board_decisions/adopted_orders/water_quality/1992/wq1992_08.pdf",
+    "sha256": "268d4052bede845421a45a73c74b2a5421728798de78e584cd7a9e6172a31cf2",
+    "bytes": 2166920
+  },
+  {
+    "file": "current-register.csv",
+    "url": "https://hub.arcgis.com/api/download/v1/items/c87fc26da2f74c1db4b146b9c259ee4e/csv?layers=0",
+    "sha256": "7babf5da601b4c2ae92bf8c81c91e4549da3d69476405b65d68fdd51420ebef9",
+    "bytes": 22948555
+  }
+]

@@ -25,16 +25,21 @@ URL = "https://example.test/download"
 
 
 @pytest.fixture
-def minio():
+def s3_client():
     settings = Settings(
         permits_env="local", s3_endpoint="http://127.0.0.1:9000", _env_file=None
     )
     with closing(create_s3_client(settings)) as client:
-        yield client, settings.s3_bucket
+        yield client
 
 
-def test_conditional_put_includes_the_sha256_checksum(minio):
-    client, bucket = minio
+@pytest.fixture
+def minio(s3_client, raw_fixture_bucket):
+    return s3_client, raw_fixture_bucket
+
+
+def test_conditional_put_includes_the_sha256_checksum(s3_client):
+    client, bucket = s3_client, "stubbed-bucket"
     body = b"one permit\n"
     digest = sha256(body)
     key = f"raw/sha256/{digest.hexdigest()[:2]}/{digest.hexdigest()}"
@@ -67,8 +72,8 @@ def test_conditional_put_includes_the_sha256_checksum(minio):
         s3.assert_no_pending_responses()
 
 
-def test_read_seed_rejects_forged_address_and_corrupt_body(minio):
-    client, bucket = minio
+def test_read_seed_rejects_forged_address_and_corrupt_body(s3_client):
+    client, bucket = s3_client, "stubbed-bucket"
     store = RawStore(client, bucket)
     digest = sha256(b"expected").hexdigest()
     with Stubber(client) as s3:

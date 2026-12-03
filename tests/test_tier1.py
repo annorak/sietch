@@ -119,6 +119,43 @@ def test_file_archives_need_reviewed_history_even_after_every_download(reviewed)
     )
 
 
+@pytest.mark.parametrize("start", [None, date(2020, 1, 1)])
+def test_limited_snapshot_finishes_only_after_all_files_and_remains_partial(db, start):
+    from psycopg.types.json import Jsonb
+
+    urls = ["https://example.test/one.csv", "https://example.test/two.csv"]
+    gap = "Earlier permits are held in a separate register"
+    config = {"urls": urls, "format": "csv", "bulk_review": {"history_gap": gap}}
+    end = date(2020, 1, 31)
+    db.execute(
+        "UPDATE sources SET platform='bulk_file', host='example.test', "
+        "config=%s, date_from=%s, date_to=%s",
+        (Jsonb(config), start, end),
+    )
+    db.execute("INSERT INTO cells (issuer_id,permit_type) VALUES ('city','test_type')")
+    db.execute("INSERT INTO source_cells VALUES ('portal','city','test_type')")
+    q = Queue(db, max_claim_seconds=3600, on_source_finished=run_tier1)
+    with db.cursor(row_factory=class_row(Source)) as cur:
+        source = cur.execute("SELECT * FROM sources").fetchone()
+    for url in urls:
+        q.enqueue(source, [TaskSpec("file", {"url": url, "format": "csv"})])
+        assert q.finish(q.claim("http", "worker"), Result(Outcome.DONE))
+        result = {r.name: r for r in run_tier1(db, "portal")}
+        if url == urls[0]:
+            assert result["window_coverage"].details["missing_files"] == urls[1:]
+            assert not result["window_coverage"].passed
+    assert all(r.passed for r in result.values())
+    assert db.execute("SELECT status FROM sources").fetchone() == ("done",)
+    assert db.execute(
+        "SELECT status,covered_from,covered_to,reason FROM cells"
+    ).fetchone() == (
+        "partial",
+        start,
+        end if start else None,
+        gap,
+    )
+
+
 def test_worker_completion_persists_checks_and_cell_coverage(db):
     db.execute(
         "UPDATE sources SET host='example.test', date_from='2020-01-01', date_to='2020-01-31'"

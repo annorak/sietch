@@ -1,0 +1,10 @@
+{
+  "checked_at": "2026-12-03T19:30:06.380204+00:00",
+  "snapshot_id": 1251620116211712208,
+  "table": "raw.fetches",
+  "bucket": "permits-local",
+  "manifest_rows": 200,
+  "distinct_objects_checked": 193,
+  "bytes_read": 1701735658,
+  "errors": []
+}

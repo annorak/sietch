@@ -88,6 +88,7 @@ class Verification:
     config: Params = field(default_factory=dict)
     final_url: str | None = None
     earliest_date: str | None = None
+    latest_date: date | None = None
     reported_total: int | None = None
     blocked: bool = False
 

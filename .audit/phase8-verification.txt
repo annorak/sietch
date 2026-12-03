@@ -1,0 +1,68 @@
+Phase 8 verification
+
+Latest local run, December 3, 2026, for BACKFILL_AS_OF 2026-11-30
+
+  .venv/bin/pytest -q
+    1415 passed, 12 skipped, 21 deselected, 1 warning in 1309.59s.
+    The default suite excludes live smoke tests. The warning is a Starlette
+    deprecation in FastAPI's test client.
+  .venv/bin/ruff check .                 All checks passed.
+  .venv/bin/ruff format --check .        221 files already formatted.
+  .venv/bin/mypy                         No issues in 108 source files.
+  uv lock --check                        95 packages resolved.
+  uv build --offline                     Source distribution and wheel built.
+    The wheel contains the signoff command, Tier 2, coverage and shared bulk
+    file modules, and migration 0011.
+  git diff --check                       Passed.
+
+  .venv/bin/permits checks run --tier 1
+    28 passed across 7 sources. Exit 0. See m1-tier1.jsonl.
+  .venv/bin/permits checks run --tier 2 --bps-seed .audit/phase8-bps-annual.csv
+    Mesa number_gaps and bps_benchmark failed. Exit 1. See m1-tier2.jsonl.
+  .venv/bin/permits reconcile --publish
+    After the full suite, 0 missing and 94 unmatched. The unmatched keys
+    equal the original 103 minus the 9 verified reacquisitions.
+  .venv/bin/permits report signoff --output .audit/phase8-signoff.md
+    3 green, 4 red. Exit 1. See m1-blockers.md for the remaining evidence.
+  Full-archive read
+    193 distinct objects, 1,701,735,658 bytes. Every SHA-256, length and key
+    matched the corresponding manifest records. See m1-archive-integrity.json.
+
+Earlier implementation verification before loading the public sources
+
+Local stack
+  .audit/phase8-signoff.md
+  Exit 1 (M1 blocked)
+
+Local reconciliation attempt
+  .venv/bin/permits reconcile --publish
+  Exit 1: NoSuchTableError: Table does not exist: raw.fetches
+
+Repository regression suite (collected before integration of the new Tier 2 and sign-off cases)
+  .venv/bin/pytest -q --ignore=tests/test_phase8_stack.py
+  1286 passed, 12 skipped, 21 deselected, 1 warning in 1254.62s (0:20:54)
+  The warning is the FastAPI TestClient dependency's Starlette deprecation notice.
+
+uv lock --check
+  Resolved 95 packages in 8ms
+
+.venv/bin/ruff check .
+  All checks passed!
+
+.venv/bin/ruff format --check .
+  215 files already formatted
+
+.venv/bin/mypy
+  Success: no issues found in 107 source files
+
+git diff --check
+  exit 0
+
+Sign-off CLI, coverage and stack fixtures
+  88 passed in 470.30s (0:07:50)
+
+Final Tier 2 suite, measured-evidence regressions and stack fixture
+  58 passed in 47.58s
+
+Final coverage suite
+  25 passed in 90.67s (0:01:30)

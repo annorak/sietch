@@ -14,11 +14,13 @@ from permits.cli import app
 pytest_plugins = ("test_migrations",)
 
 
-def test_seed_files_to_grouped_report(database_url, monkeypatch, tmp_path):
+def test_seed_files_to_grouped_report(
+    database_url, monkeypatch, tmp_path, raw_fixture_bucket
+):
     migrate(database_url, "upgrade", "head")
     monkeypatch.setenv("PERMITS_ENV", "local")
     monkeypatch.setenv("DATABASE_URL", database_url)
-    monkeypatch.setenv("S3_BUCKET", "permits-local")
+    monkeypatch.setenv("S3_BUCKET", raw_fixture_bucket)
     monkeypatch.setenv("S3_ENDPOINT", "http://127.0.0.1:9000")
     runner = CliRunner()
 

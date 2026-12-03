@@ -1,0 +1,1238 @@
+{
+  "as_of": "2026-11-30",
+  "sources": {
+    "us-ca-agency-cec": {
+      "permit_type": "energy_facility_siting",
+      "cell_status": "partial",
+      "reason": "Archived the statewide CEC project index and 104 published project pages. Some projects are exempt, withdrawn or pending. Historical docket-only entries and the completeness of the earlier record remain unresolved.",
+      "records": [
+        {
+          "url": "https://www.energy.ca.gov/programs-and-topics/topics/power-plants/power-plant-compliance-and-siting",
+          "kind": "index",
+          "title": "Power Plant Compliance and Siting",
+          "sha256": "f3c2746ffcb3a4750d908f691db2afb7d7337d460c822392100e9ea3afa2cd8e",
+          "bytes": 139572,
+          "manifest_fetch_id": "2b4739eb-617f-43af-945d-9cf2a13ca0d7"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/solar-thermal/segs-viii-harper-lake",
+          "kind": "project",
+          "title": "SEGS VIII - Harper Lake | California Energy Commission",
+          "sha256": "23cd0fc7917f47d8ff178f0ae99e5b2a2dcf5f267acddc1305d78f8ddbc73daa",
+          "bytes": 72270,
+          "project_status": "Terminated",
+          "docket": "88-AFC-01C",
+          "explicit_certification_date": "1989-03-29",
+          "manifest_fetch_id": "22b53f0d-69e4-4077-bef8-29e45ff14c40"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/alamitos-energy-center",
+          "kind": "project",
+          "title": "Alamitos Energy Center | California Energy Commission",
+          "sha256": "c8cc70be59539dfdd6a23850431328cb15f7305a355a9e3dd8984768a02d33cf",
+          "bytes": 64390,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "13-AFC-01C",
+          "explicit_certification_date": "2017-04-12",
+          "manifest_fetch_id": "b9d9f2fe-5b06-4ba8-bd99-bd2b9dc9d66e"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/almond-2-power-plant",
+          "kind": "project",
+          "title": "Almond 2 Power Plant | California Energy Commission",
+          "sha256": "3cd670349d04cf4278b0d85e12b3dc96cde89da52b10685ff648d14e31f1baf8",
+          "bytes": 63369,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "09-AFC-02C",
+          "manifest_fetch_id": "257a5081-68d8-4a91-a29b-75d41edfff36"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/blythe-energy-project",
+          "kind": "project",
+          "title": "Blythe Energy Project | California Energy Commission",
+          "sha256": "785c7bb4cbe59244cdb13cd04bde440a5c3b68fc495a29f9cbf9fa28a8e0ba91",
+          "bytes": 68384,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "99-AFC-08C",
+          "manifest_fetch_id": "bea0020e-84b9-48e8-a470-3de6707348fe"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/campbell-power-plant",
+          "kind": "project",
+          "title": "Campbell Power Plant | California Energy Commission",
+          "sha256": "0090420d83109fa24ff498ffbd67cc067df4312e1bfd057893aa9d02d0c89ccb",
+          "bytes": 66188,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "93-AFC-03C",
+          "manifest_fetch_id": "c81d5ba6-cd19-495c-aa25-5283ad49f32f"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/canyon-power-plant",
+          "kind": "project",
+          "title": "Canyon Power Plant | California Energy Commission",
+          "sha256": "22155e1f015fcc39a23b1a99400bc02ab2d9777bb9aa3995aaa38d5a63d88fb4",
+          "bytes": 62740,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "07-AFC-09C",
+          "explicit_certification_date": "2010-03-17",
+          "manifest_fetch_id": "6bbfc617-7306-422f-9774-a04d8d0fedc3"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/carlsbad-energy-center",
+          "kind": "project",
+          "title": "Carlsbad Energy Center | California Energy Commission",
+          "sha256": "da76b47dbd867f6ca9bb4828240cff0e66b30d0a366ddfb24363cf2b6e216c20",
+          "bytes": 65215,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "07-AFC-06C",
+          "explicit_certification_date": "2015-07-30",
+          "manifest_fetch_id": "0be0c54e-cb1a-40ac-838f-8498f8102332"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/colusa-generating-station",
+          "kind": "project",
+          "title": "Colusa Generating Station | California Energy Commission",
+          "sha256": "0cbb883175b70cee4531089d0f1ad80adef91e5227472b755aa64a9460494400",
+          "bytes": 69946,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "06-AFC-09C",
+          "explicit_certification_date": "2008-04-23",
+          "manifest_fetch_id": "fadf4f1d-ba1b-4c77-b412-b6fe995cde85"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/cosumnes-power-plant",
+          "kind": "project",
+          "title": "Cosumnes Power Plant | California Energy Commission",
+          "sha256": "5176c51a6d9341d5154b2abaa88f84b60632add13fa4aa30a09ed9559eb64700",
+          "bytes": 64899,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "01-AFC-19C",
+          "explicit_certification_date": "2003-09-09",
+          "manifest_fetch_id": "2e43c4df-bdce-4d02-a6ab-12355f77e67b"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/crockett-cogeneration-project",
+          "kind": "project",
+          "title": "Crockett Cogeneration Project | California Energy Commission",
+          "sha256": "6af50cea2c812f338eeafefccebff6b1bcec0b6368233c6aa3a1d83b9d2707dc",
+          "bytes": 65134,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "92-AFC-01C",
+          "explicit_certification_date": "1993-04-26",
+          "manifest_fetch_id": "60ca153b-8d71-4364-b93f-976f047cd5e4"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/delta-energy-center",
+          "kind": "project",
+          "title": "Delta Energy Center | California Energy Commission",
+          "sha256": "87cf801e683cb525bc4c623c4ddc74318859d5d8c1b0535511455afa945caa43",
+          "bytes": 66101,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "98-AFC-03C",
+          "explicit_certification_date": "2000-02-09",
+          "manifest_fetch_id": "4edbc528-4399-41b2-a283-9d0fff7dc3d2"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/donald-von-raesfeld-project",
+          "kind": "project",
+          "title": "Donald Von Raesfeld Project | California Energy Commission",
+          "sha256": "61cf301213b95cd51a96b9f8237b24493ae18871b8b9a54aa108ee14455efd03",
+          "bytes": 63143,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "02-AFC-03C",
+          "explicit_certification_date": "2003-09-09",
+          "manifest_fetch_id": "d2d95f37-c8e9-411d-92d0-603e15e8a8bb"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/elk-hills-power-project",
+          "kind": "project",
+          "title": "Elk Hills Power Project | California Energy Commission",
+          "sha256": "8201f8c87dd749a8384606a72a084b1ea0162622c076db352505bfbb1dcd2519",
+          "bytes": 67044,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "99-AFC-01C",
+          "explicit_certification_date": "2000-12-06",
+          "manifest_fetch_id": "9ed3c55e-f01d-48f7-ba06-e87ee20197c3"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/gateway-generating-station",
+          "kind": "project",
+          "title": "Gateway Generating Station | California Energy Commission",
+          "sha256": "240026023871a4c1bb27a9f2edf9af6eb67a45b11714a2539c164efd003036dd",
+          "bytes": 68727,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "00-AFC-01C",
+          "explicit_certification_date": "2001-05-30",
+          "manifest_fetch_id": "4a842509-fcc4-42c2-8155-d2af2c4b064b"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/cogeneration/gilroy-cogeneration-project",
+          "kind": "project",
+          "title": "Gilroy Cogeneration Project | California Energy Commission",
+          "sha256": "5744c3a6a8c33d8f2487ecff60db3d70a94dcd68e64a0a31c7ca0a28577653a6",
+          "bytes": 63939,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "84-AFC-04C",
+          "explicit_certification_date": "1985-11-13",
+          "manifest_fetch_id": "47762831-9738-4b09-8105-d0434c756ca0"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/henrietta-peaker-project",
+          "kind": "project",
+          "title": "Henrietta Peaker Project | California Energy Commission",
+          "sha256": "25cebe1d350d6701df717c463e9918007ff17dc667cea1b05e119fa1e6a483f2",
+          "bytes": 67486,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "01-AFC-18C",
+          "explicit_certification_date": "2002-03-07",
+          "manifest_fetch_id": "c0d1a521-1a4c-4f27-888a-3b69e5b233f7"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/high-desert-power-plant",
+          "kind": "project",
+          "title": "High Desert Power Plant | California Energy Commission",
+          "sha256": "e9ffc555948e3c796ab2cf88f72e21823b0d272d23e0abd53b4d138ad34da785",
+          "bytes": 69084,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "97-AFC-01C",
+          "explicit_certification_date": "2000-05-03",
+          "manifest_fetch_id": "6d08d522-00a0-4050-9e2c-2e59169a794d"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/reciprocating-engine/humboldt-bay-generating-station",
+          "kind": "project",
+          "title": "Humboldt Bay Generating Station | California Energy Commission",
+          "sha256": "afd3a6e3d266132d7752fc375abce8ff6699ac38589bbc2ec07f952c344e7268",
+          "bytes": 65529,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "06-AFC-07C",
+          "explicit_certification_date": "2008-09-24",
+          "manifest_fetch_id": "fc2a724d-dab0-443f-b928-64bfa6af1d4e"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/huntington-beach-energy-project",
+          "kind": "project",
+          "title": "Huntington Beach Energy Project | California Energy Commission",
+          "sha256": "718a89e6669f2c9676e431237d69f53b42680923473786a569a3ec97f4c42bd0",
+          "bytes": 64329,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "12-AFC-02C",
+          "explicit_certification_date": "2017-04-12",
+          "manifest_fetch_id": "ccd3b7de-909b-47a7-a853-d9833ac1fff4"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/huntington-beach-generating-station",
+          "kind": "project",
+          "title": "Huntington Beach Generating Station | California Energy Commission",
+          "sha256": "f62d68ebd23efed2db61c92ef89e4795e97b42384e7a0607e626443863f4a242",
+          "bytes": 63362,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "00-AFC-13C",
+          "explicit_certification_date": "2001-05-10",
+          "manifest_fetch_id": "38b6f7b6-4b27-427e-9a67-9f62e29c8d1d"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/kern-river-cogeneration-facility",
+          "kind": "project",
+          "title": "Kern River Cogeneration Facility | California Energy Commission",
+          "sha256": "446af9cfba14c32c3fac67fffda8d87e3be37d1b1126df5262a5d4f23f4642c7",
+          "bytes": 70194,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "82-AFC-02C",
+          "explicit_certification_date": "1983-08-24",
+          "manifest_fetch_id": "63b6a94e-8660-413c-ae14-da1eb9d25ca0"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/king-city-cogeneration-project",
+          "kind": "project",
+          "title": "King City Cogeneration Project | California Energy Commission",
+          "sha256": "444407ae75de7f64212bc40b5de8a082dcbffb865cccd390d684d1cf1c66d6cc",
+          "bytes": 73601,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "85-AFC-05C",
+          "explicit_certification_date": "1987-07-08",
+          "manifest_fetch_id": "cd5d18f8-e06d-4237-8f70-e4f6d2c25e7b"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/la-paloma-generating-plant",
+          "kind": "project",
+          "title": "La Paloma Generating Plant | California Energy Commission",
+          "sha256": "e62e4fcc23fe29f5355f266f11fb7f0ca19b1d2d5147af4926a8ebcff837860b",
+          "bytes": 65984,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "98-AFC-02C",
+          "explicit_certification_date": "1999-10-06",
+          "manifest_fetch_id": "1a84da46-21fd-47c2-9ce8-3c014e46cfab"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/lodi-energy-center",
+          "kind": "project",
+          "title": "Lodi Energy Center | California Energy Commission",
+          "sha256": "30467691bd62aae73ec33c7c148cea06894ed907bd07a399afda76e0ab336f2d",
+          "bytes": 66421,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "08-AFC-10C",
+          "explicit_certification_date": "2010-04-21",
+          "manifest_fetch_id": "4ad1f68a-16b6-4703-a3fa-3ad4b035572e"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/los-esteros-critical-energy-facility",
+          "kind": "project",
+          "title": "Los Esteros Critical Energy Facility | California Energy Commission",
+          "sha256": "372acb75402a056fa1f395253c8ad8475660d7d4bf6ee42abcdf9a2299dc3d3f",
+          "bytes": 64999,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "03-AFC-02C",
+          "explicit_certification_date": "2006-10-11",
+          "manifest_fetch_id": "a8e91dc8-b99d-44b2-932b-01b2c5903de7"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/los-medanos-energy-center",
+          "kind": "project",
+          "title": "Los Medanos Energy Center | California Energy Commission",
+          "sha256": "f1c1cd9efac9dfa4ae209cbadc31d7ff90b13161cd1eeb61b4e7c90ddf502582",
+          "bytes": 68490,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "98-AFC-01C",
+          "explicit_certification_date": "1999-08-17",
+          "manifest_fetch_id": "9add9d39-4e6d-4c36-8bb9-9c418ddb2dd9"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/magnolia-power-project",
+          "kind": "project",
+          "title": "Magnolia Power Project | California Energy Commission",
+          "sha256": "6813f623a62b9b7bf05b06f0637132d2ead15ee654a780ea2c7919a741fa70a2",
+          "bytes": 67010,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "01-AFC-06C",
+          "explicit_certification_date": "2003-03-05",
+          "manifest_fetch_id": "6cf3ec63-fcc1-45c6-ab5e-423bf92648fe"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/malburg-generating-station",
+          "kind": "project",
+          "title": "Malburg Generating Station | California Energy Commission",
+          "sha256": "b41374f2701ea61dac39dc5bb16f30a5b6bf51f49b9d6d9c829619ab5ec905c4",
+          "bytes": 67209,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "01-AFC-25C",
+          "explicit_certification_date": "2003-05-20",
+          "manifest_fetch_id": "78923419-17d8-40ae-8e38-7b4e2e0e79b0"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/mariposa-energy-project",
+          "kind": "project",
+          "title": "Mariposa Energy Project | California Energy Commission",
+          "sha256": "8b3a404052e7a3a57a08ab4339f48f6f7fd98891f7d1a45cb3d3626ab7259294",
+          "bytes": 66159,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "09-AFC-03C",
+          "explicit_certification_date": "2011-05-18",
+          "manifest_fetch_id": "801593ee-e5a0-402e-a14f-f8868a605d8b"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/marsh-landing-generating-station",
+          "kind": "project",
+          "title": "Marsh Landing Generating Station | California Energy Commission",
+          "sha256": "5188380b58b381ad3efb93ffdd354312ebfff67a62b7c45e718a96116f340e43",
+          "bytes": 67796,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "08-AFC-03C",
+          "explicit_certification_date": "2010-08-25",
+          "manifest_fetch_id": "40293eeb-ed9d-491a-afcc-fd0249066d05"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/metcalf-energy-center",
+          "kind": "project",
+          "title": "Metcalf Energy Center | California Energy Commission",
+          "sha256": "1cd36b914d1172291e4b178deda369298a7a9eda81bd18310a98819c5b4d5897",
+          "bytes": 64541,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "99-AFC-03C",
+          "explicit_certification_date": "2001-09-24",
+          "manifest_fetch_id": "30edabdf-2900-4cb2-b1e9-d00a176a9adf"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/midway-peaking-project",
+          "kind": "project",
+          "title": "Midway Peaking Project | California Energy Commission",
+          "sha256": "154943b6c84c30673bb6a8fd2fc9b6892be5bc6dd91548d0e36c613739d9768f",
+          "bytes": 65117,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "06-AFC-10C",
+          "explicit_certification_date": "2008-01-16",
+          "manifest_fetch_id": "a3c5f96e-ae4a-4772-a8bb-d88cf72eeb19"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/midway-sunset-cogeneration-project",
+          "kind": "project",
+          "title": "Midway Sunset Cogeneration Project | California Energy Commission",
+          "sha256": "d8ac650295a6e16792914a8549ba64557ba3202141e5252901f5a457c8123131",
+          "bytes": 69869,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "85-AFC-03C",
+          "manifest_fetch_id": "81bd58bc-8708-49a0-b305-f7dde132ff89"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/moss-landing-power-plant",
+          "kind": "project",
+          "title": "Moss Landing Power Plant | California Energy Commission",
+          "sha256": "01c7b41742624b207c30e197bf699c6428b1c505cdb03856bb5067fcc77ca243",
+          "bytes": 66722,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "99-AFC-04C",
+          "explicit_certification_date": "2000-10-25",
+          "manifest_fetch_id": "226c9514-6834-4a7c-b104-f50d8a92006a"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/mountainview-generating-station",
+          "kind": "project",
+          "title": "Mountainview Generating Station | California Energy Commission",
+          "sha256": "242613ad3a4fdc2d8e3dcd4d115fc75a1649464f6eb3108869ff3dff970e6621",
+          "bytes": 68364,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "00-AFC-02C",
+          "explicit_certification_date": "2001-03-21",
+          "manifest_fetch_id": "5477b626-eb00-4ce8-9e18-ea0833f7232c"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/orange-grove-energy-center",
+          "kind": "project",
+          "title": "Orange Grove Energy Center | California Energy Commission",
+          "sha256": "3ad5c95b87cb2b201f721066b09755bf61b50b9459dbf1cd23d8792ba04f63ea",
+          "bytes": 63341,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "08-AFC-04C",
+          "explicit_certification_date": "2009-04-08",
+          "manifest_fetch_id": "6a57e980-5044-4643-b2ee-e34439531bf0"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/otay-mesa-energy-center",
+          "kind": "project",
+          "title": "Otay Mesa Energy Center | California Energy Commission",
+          "sha256": "78866d09ba58d68fc0a12307ad4198fb8ae48a476b5aa587d23767d346ecaaa0",
+          "bytes": 70759,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "99-AFC-05C",
+          "explicit_certification_date": "2001-04-18",
+          "manifest_fetch_id": "e9b0f519-1a8d-4b3b-80ab-d3563cc5622c"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/palomar-energy-project",
+          "kind": "project",
+          "title": "Palomar Energy Project | California Energy Commission",
+          "sha256": "3aec9b96c2f88e509337ea5d9a6b7fee5b855e6ab40ec32d08628aac8868929f",
+          "bytes": 67938,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "01-AFC-24C",
+          "explicit_certification_date": "2003-08-06",
+          "manifest_fetch_id": "ff98b0a5-437f-43f5-8ad9-95616c27e69e"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/panoche-energy-center",
+          "kind": "project",
+          "title": "Panoche Energy Center | California Energy Commission",
+          "sha256": "d0f34ecde39df2d57a89de123fc08e98fea7cb9aa52ce1fd152f5018b71a1d64",
+          "bytes": 62503,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "06-AFC-05C",
+          "explicit_certification_date": "2007-12-19",
+          "manifest_fetch_id": "8c516860-35f1-4a49-8332-47a15d524c5e"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/pastoria-energy-facility",
+          "kind": "project",
+          "title": "Pastoria Energy Facility | California Energy Commission",
+          "sha256": "0e43dba32dbaf658e80dceacda993db90e528a7d792a56adcadd319d1dcb58ff",
+          "bytes": 66187,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "99-AFC-07C",
+          "explicit_certification_date": "2000-12-20",
+          "manifest_fetch_id": "f01b1dc6-200d-45f0-b2d0-2d91d6029eea"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/pio-pico-energy-center",
+          "kind": "project",
+          "title": "Pio Pico Energy Center | California Energy Commission",
+          "sha256": "e63b19a7bfc8a605784d22ef9253c07ee54b524c957b232578f98e3e9d340366",
+          "bytes": 64998,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "11-AFC-01C",
+          "explicit_certification_date": "2012-09-12",
+          "manifest_fetch_id": "e4365901-3256-4a50-a196-cabe29460b3e"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/procter-and-gamble-power-plant",
+          "kind": "project",
+          "title": "Procter and Gamble Power Plant | California Energy Commission",
+          "sha256": "50c324b551f3a9157884c4f4d00e1e184d64afe6ea6f0711f7d238a44e268dfd",
+          "bytes": 64828,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "93-AFC-02C",
+          "explicit_certification_date": "1994-11-16",
+          "manifest_fetch_id": "5524eb2a-4a4e-4be3-a2e2-4469c7843b34"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/roseville-energy-park",
+          "kind": "project",
+          "title": "Roseville Energy Park | California Energy Commission",
+          "sha256": "a50460f664a28620590321accd21ba7d71d60ff09922d4a25f430ddc06d89046",
+          "bytes": 66401,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "03-AFC-01C",
+          "explicit_certification_date": "2005-04-13",
+          "manifest_fetch_id": "657c3d4c-47bb-4a2c-be87-a9c04bea0b12"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/roseville-state-power-augmentation-power-site",
+          "kind": "project",
+          "title": "Roseville State Power Augmentation Power Site | California Energy Commission",
+          "sha256": "043c9b6bca2cba572c2e09e45517a7679f73413fe77de16eb9740c97e40b1033",
+          "bytes": 60989,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "21-TPG-01",
+          "manifest_fetch_id": "8feb2369-3cd5-422b-a71a-c0c76d200968"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/russell-city-energy-center",
+          "kind": "project",
+          "title": "Russell City Energy Center | California Energy Commission",
+          "sha256": "15286137100c547912799481b65db97ebe4820b56f623afb5d902bff5536cf62",
+          "bytes": 70960,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "01-AFC-07C",
+          "explicit_certification_date": "2002-09-11",
+          "manifest_fetch_id": "cf66f6f4-5558-4c64-81d6-4e2887158330"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/sentinel-energy-center",
+          "kind": "project",
+          "title": "Sentinel Energy Center | California Energy Commission",
+          "sha256": "d60a5ec51a1431d5ba00b9e8e6d430c6af9a0f60f3b1f3dd1ccb79217e19b8cb",
+          "bytes": 64350,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "07-AFC-03C",
+          "explicit_certification_date": "2010-12-01",
+          "manifest_fetch_id": "4631a30f-9287-402f-8a5a-71df6f1e7c52"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/stanton-energy-reliability-center",
+          "kind": "project",
+          "title": "Stanton Energy Reliability Center | California Energy Commission",
+          "sha256": "9d889812494b4fb088a574ddba77bee2051daa52696606d2a512c62756564e5e",
+          "bytes": 63829,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "16-AFC-01C",
+          "explicit_certification_date": "2018-11-07",
+          "manifest_fetch_id": "b3afddf4-d6b9-49a2-a24e-5a67fb37adf5"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/sunrise-power-project",
+          "kind": "project",
+          "title": "Sunrise Power Project | California Energy Commission",
+          "sha256": "bff80f6e9d3f444f7a5f8554689182cbe7dff539074df99d8bb8da675a144ff3",
+          "bytes": 64340,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "98-AFC-04C",
+          "manifest_fetch_id": "e0c4840e-0dc7-49dc-8fa0-aa82d26a9d99"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/sutter-energy-center",
+          "kind": "project",
+          "title": "Sutter Energy Center | California Energy Commission",
+          "sha256": "8e91140141e20a35e58f87537cb55397f9492d5747f33ac0098db2f31a71b4a2",
+          "bytes": 64220,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "97-AFC-02C",
+          "explicit_certification_date": "1999-04-04",
+          "manifest_fetch_id": "7e2ec020-7ade-4f6a-a192-b7fa016dd7c1"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/cogeneration/sycamore-cogeneration-facility",
+          "kind": "project",
+          "title": "Sycamore Cogeneration Facility | California Energy Commission",
+          "sha256": "44a5de076ae1f079d9fc465effc80e6a5ff2b22b113ae95248d755caf311d2b1",
+          "bytes": 78396,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "84-AFC-06C",
+          "explicit_certification_date": "1986-12-10",
+          "manifest_fetch_id": "864d747e-ab67-43fc-a450-53890366e671"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/tracy-combined-cycle-power-plant",
+          "kind": "project",
+          "title": "Tracy Combined-Cycle Power Plant | California Energy Commission",
+          "sha256": "6839e622d5b52e89d7f8495d23c871820234aaa9cdedfc477a0323b95f90c27f",
+          "bytes": 70019,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "08-AFC-07C",
+          "explicit_certification_date": "2010-03-24",
+          "manifest_fetch_id": "27c8c03e-ef2b-4d37-b761-2d2a5fa568a0"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/valero-cogeneration-project",
+          "kind": "project",
+          "title": "Valero Cogeneration Project | California Energy Commission",
+          "sha256": "1b044fac6b9538d872fd4662e1aba35afb7ae92341bf77ff9c004e20f9031537",
+          "bytes": 63163,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "01-AFC-05C",
+          "explicit_certification_date": "2001-10-31",
+          "manifest_fetch_id": "0d5003c5-bfc1-42fa-a03b-ff4670cb202c"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/walnut-creek-energy-park",
+          "kind": "project",
+          "title": "Walnut Creek Energy Park | California Energy Commission",
+          "sha256": "032d01bea03026b77ac82cb4f7253fe81adda5c6af9e6c66ce0af2ba53ad55e5",
+          "bytes": 68505,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "05-AFC-02C",
+          "explicit_certification_date": "2008-02-27",
+          "manifest_fetch_id": "1326dd6c-8c90-49ce-85dc-781c1a99fceb"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/walnut-energy-center",
+          "kind": "project",
+          "title": "Walnut Energy Center | California Energy Commission",
+          "sha256": "a19a16a65cf88381a167bc3fc942d0fcdd5c15016318a09df65f34230c495df5",
+          "bytes": 66997,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "02-AFC-04C",
+          "explicit_certification_date": "2004-02-18",
+          "manifest_fetch_id": "e9bd2b60-0229-4b62-8027-606f668ab75c"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/combined-cycle/watson-cogeneration-project",
+          "kind": "project",
+          "title": "Watson Cogeneration Project | California Energy Commission",
+          "sha256": "7a8efa5cabbc211ca03df19fc07694d2b4f06a9c7c115849a1b5c0ce4359cc70",
+          "bytes": 70715,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "85-AFC-01C",
+          "explicit_certification_date": "1986-09-17",
+          "manifest_fetch_id": "3838bf97-c59e-42f5-bc3f-831b7615af75"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/solar-thermal/genesis-solar-energy-project",
+          "kind": "project",
+          "title": "Genesis Solar Energy Project | California Energy Commission",
+          "sha256": "5e40ca3efa00121027aba3f1c4b62b2b3c10f20838a22181b62cd1d808682701",
+          "bytes": 65732,
+          "project_status": "Operational (Solar Thermal)",
+          "docket": "09-AFC-08C",
+          "explicit_certification_date": "2010-09-29",
+          "manifest_fetch_id": "25f406d3-55e5-404b-991d-849b8d571baf"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/solar-thermal/ivanpah-solar-electric-generating-system",
+          "kind": "project",
+          "title": "Ivanpah Solar Electric Generating System | California Energy Commission",
+          "sha256": "51e5967a5f0dc3858d2a789c100b030edfd5ff42f6fdd0268cf14d83d5020ab5",
+          "bytes": 65124,
+          "project_status": "Operational (Solar Thermal)",
+          "docket": "07-AFC-05C",
+          "explicit_certification_date": "2010-09-22",
+          "manifest_fetch_id": "078e503c-fe23-424c-988e-7acd43df2067"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/solar-thermal/mojave-solar-project",
+          "kind": "project",
+          "title": "Mojave Solar Project | California Energy Commission",
+          "sha256": "42cc4ab83a92783e0df63b7233357e7afdfa8d27347fe7efb665452bb0986a31",
+          "bytes": 64382,
+          "project_status": "Operational (Solar Thermal)",
+          "docket": "09-AFC-05C",
+          "explicit_certification_date": "2010-09-08",
+          "manifest_fetch_id": "87b0be70-c7ce-48af-810c-fb0c1bbf865c"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/solar-photovoltaic-pv/blythe-solar-power-project",
+          "kind": "project",
+          "title": "Blythe Solar Power Project | California Energy Commission",
+          "sha256": "87b7d1715ad99dfd7ec21751e3bf5cea0eb50a631580e6867b6ebfb13b7a5712",
+          "bytes": 65283,
+          "project_status": "Operational (Photovoltaic)",
+          "docket": "09-AFC-06C",
+          "explicit_certification_date": "2010-09-15",
+          "manifest_fetch_id": "d1d6bbff-5ae6-436a-8326-ce21128b1cc4"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/steam-turbine/calistoga-geothermal-project-unit-19",
+          "kind": "project",
+          "title": "Calistoga Geothermal Project - Unit 19 | California Energy Commission",
+          "sha256": "28b2ad2adcd7f50e94152082884a6b0922372e7f156d280877a1363a68708b78",
+          "bytes": 65762,
+          "project_status": "Operational (Geothermal)",
+          "docket": "81-AFC-01C",
+          "manifest_fetch_id": "20d7cab2-8b73-422d-ada9-3e9fcd17f231"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/steam-turbine/grant-geothermal-project-unit-20",
+          "kind": "project",
+          "title": "Grant Geothermal Project - Unit 20 | California Energy Commission",
+          "sha256": "6830796aeb64bfdedb4981b3c1850590e9c9b0a45f7fa56530df0c31e38fd249",
+          "bytes": 65518,
+          "project_status": "Operational (Geothermal)",
+          "docket": "82-AFC-01C",
+          "explicit_certification_date": "1983-02-09",
+          "manifest_fetch_id": "964fc447-bc82-4cee-9a51-d21fa32ed775"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/steam-turbine/lake-view-geothermal-project-unit-17",
+          "kind": "project",
+          "title": "Lake View Geothermal Project - Unit 17 | California Energy Commission",
+          "sha256": "22d88789cc19c9d841e48e9b5f335b1d3138c07efcb8e0c31e40b71dabeba92b",
+          "bytes": 64773,
+          "project_status": "Operational (Geothermal)",
+          "docket": "79-AFC-01C",
+          "explicit_certification_date": "1979-09-20",
+          "manifest_fetch_id": "9f17e50a-5357-43a3-bca0-eedc2f532176"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/steam-turbine/ncpa-geothermal-plant-no-1",
+          "kind": "project",
+          "title": "NCPA Geothermal Plant No. 1 | California Energy Commission",
+          "sha256": "02e7031488e51da5616cd17ffb1ebbdfca63cebe588589735513ead4b01b7dc9",
+          "bytes": 64399,
+          "project_status": "Operational (Geothermal)",
+          "docket": "79-AFC-02C",
+          "explicit_certification_date": "1980-03-12",
+          "manifest_fetch_id": "e0f44fc7-5b01-4e31-b0b5-984099ea31bb"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/steam-turbine/ncpa-geothermal-plant-no-2",
+          "kind": "project",
+          "title": "NCPA Geothermal Plant No. 2 | California Energy Commission",
+          "sha256": "25a068058935d0ee7582d1ab916720a575c38e8fc0c8d9026c780dfd445fc7b9",
+          "bytes": 64165,
+          "project_status": "Operational (Geothermal)",
+          "docket": "81-AFC-03C",
+          "explicit_certification_date": "1982-12-29",
+          "manifest_fetch_id": "fbbda9b2-bf24-4fc4-a532-9388c22d924e"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/steam-turbine/quicksilver-geothermal-project-unit-16",
+          "kind": "project",
+          "title": "Quicksilver Geothermal Project - Unit 16 | California Energy Commission",
+          "sha256": "8d6713aa10dddcbbf1039cdafba7520d01d1fe90a26733fe07a80b82f9060cae",
+          "bytes": 65376,
+          "project_status": "Operational (Geothermal)",
+          "docket": "79-AFC-05C",
+          "explicit_certification_date": "1981-09-30",
+          "manifest_fetch_id": "a25e4c8b-4c77-48f3-9073-0aef336c1c9a"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/steam-turbine/socrates-geothermal-project-unit-18",
+          "kind": "project",
+          "title": "Socrates Geothermal Project - Unit 18 | California Energy Commission",
+          "sha256": "d12c39c9871fceb2b033e4e7cef2e251300881b76989a1f4c554ecfe738b6bd0",
+          "bytes": 65782,
+          "project_status": "Operational (Geothermal)",
+          "docket": "79-AFC-03C",
+          "explicit_certification_date": "1980-05-07",
+          "manifest_fetch_id": "3f2a3b78-7cf5-45ab-9515-6df462e5828c"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/steam-turbine/sonoma-geothermal-project-unit-3",
+          "kind": "project",
+          "title": "Sonoma Geothermal Project - Unit 3 | California Energy Commission",
+          "sha256": "794e168f1420d080a12d80194e947de1dccb3aaa1cfccdb1aad6f331a3ab8964",
+          "bytes": 66819,
+          "project_status": "Operational (Geothermal)",
+          "docket": "80-AFC-01C",
+          "explicit_certification_date": "1981-03-25",
+          "manifest_fetch_id": "261fb1df-9943-445f-994c-5dd34df57bfa"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/pipeline/smud-cogeneration-gas-pipeline-project",
+          "kind": "project",
+          "title": "SMUD Cogeneration Gas Pipeline Project | California Energy Commission",
+          "sha256": "eda416e0d388e8f17cc161e93df3c3b18d15b3c2ceaeba464effae4f1c9ac667",
+          "bytes": 63129,
+          "project_status": "Pipeline",
+          "docket": "92-AFC-02PC",
+          "explicit_certification_date": "1994-05-11",
+          "manifest_fetch_id": "7e04e4cf-37f3-4099-8eb0-d023314cb1c7"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/border-project",
+          "kind": "project",
+          "title": "Border Project | California Energy Commission",
+          "sha256": "89e1f95dd56fc5656ee373aaca56d5f22c8d3975e4a2ac0e0543ac4c3a919c6a",
+          "bytes": 64976,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "01-EP-14C",
+          "explicit_certification_date": "2001-07-11",
+          "manifest_fetch_id": "6a3d7571-41d2-4c96-afb1-ef6f083fd81a"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/century-energy-facility",
+          "kind": "project",
+          "title": "Century Energy Facility | California Energy Commission",
+          "sha256": "e457cbd1bc387499e6b522b895ff8ecf9d37387078ece8dcc7711466ebaaf3cb",
+          "bytes": 64198,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "01-EP-04C",
+          "explicit_certification_date": "2001-04-25",
+          "manifest_fetch_id": "90f88ef0-d4e9-4542-b0e8-f3ca5191fa25"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/drews-energy-facility",
+          "kind": "project",
+          "title": "Drews Energy Facility | California Energy Commission",
+          "sha256": "e3905ddf95effb1e8360b1bdc9f0f6138aabad1ce5d891698cbaf28eec16bcc1",
+          "bytes": 64829,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "01-EP-05C",
+          "explicit_certification_date": "2001-04-25",
+          "manifest_fetch_id": "d210f064-b5da-46d1-afaf-ff04bccdbc52"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/enterprise-emergency-peaker-project",
+          "kind": "project",
+          "title": "Enterprise Emergency Peaker Project | California Energy Commission",
+          "sha256": "787ad6c547bbddf95a13ea7b10a354b37c84ade54c345bd8229f74b863a8f57d",
+          "bytes": 64262,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "01-EP-10C",
+          "manifest_fetch_id": "98cdad97-96a6-4510-a6fd-fbd5e0cd93c1"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/gilroy-energy-center",
+          "kind": "project",
+          "title": "Gilroy Energy Center | California Energy Commission",
+          "sha256": "4eae854af987ac08816ca5fb71483c93546201e103d90ad47b0d8d1ed564e6d2",
+          "bytes": 62898,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "01-EP-08C",
+          "explicit_certification_date": "2001-05-21",
+          "manifest_fetch_id": "0f6d022d-6d9b-409f-8a52-a351f59bfa23"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/hanford-energy-park-peaker-plant",
+          "kind": "project",
+          "title": "Hanford Energy Park Peaker Plant | California Energy Commission",
+          "sha256": "ddfbf5c82d71d5bb803c4b1f890edadec4487c4f205244f10250c69952ccbd42",
+          "bytes": 64827,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "01-EP-07C",
+          "explicit_certification_date": "2001-05-10",
+          "manifest_fetch_id": "6aae598c-ad96-4acb-bb52-ebad4ddcd98d"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/indigo-energy-facility",
+          "kind": "project",
+          "title": "Indigo Energy Facility | California Energy Commission",
+          "sha256": "649602649e289f7ca88b44f61ad00508feb9792be2c610db9c4d25880294913d",
+          "bytes": 64096,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "01-EP-02C",
+          "explicit_certification_date": "2001-04-04",
+          "manifest_fetch_id": "e1ecc98b-76a6-419e-81b8-8d063864de5a"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/king-city-energy-center",
+          "kind": "project",
+          "title": "King City Energy Center | California Energy Commission",
+          "sha256": "79752d590cf7a42fc97309e2930b353d90a880b594d16ba7210581efac6977a1",
+          "bytes": 64494,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "01-EP-06C",
+          "explicit_certification_date": "2001-05-02",
+          "manifest_fetch_id": "a55dc830-4bea-45f3-b940-141a327f70ec"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/larkspur-energy-facility",
+          "kind": "project",
+          "title": "Larkspur Energy Facility | California Energy Commission",
+          "sha256": "b9c6a1f28b32bbe27ddeb470de7c16e083c68e6114cbb659f42f9804f224434d",
+          "bytes": 64628,
+          "project_status": "Operational (Natural Gas-Fired)",
+          "docket": "01-EP-01C",
+          "explicit_certification_date": "2001-04-04",
+          "manifest_fetch_id": "6b652cfa-b9bf-4ee7-b66b-21bf1114aa73"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/backup-generating-system/avaio-pittsburg-backup-generating-facility-pbgf",
+          "kind": "project",
+          "title": "AVAIO Pittsburg Backup Generating Facility (PBGF) | California Energy Commission",
+          "sha256": "e76f00c3e416ffb732015e883454bf1e61640b4c457bdb6db14e3bea90b1dcbd",
+          "bytes": 61654,
+          "project_status": "Exempted",
+          "docket": "24-SPPE-01",
+          "manifest_fetch_id": "f0560bbd-ded0-4a66-94df-efe7b041259a"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/simple-cycle/belridge-cogeneration-project",
+          "kind": "project",
+          "title": "Belridge Cogeneration Project | California Energy Commission",
+          "sha256": "73f7640fe0cc646454314b83e75608bd5dcbef2d0354c93282b46e7260e25af1",
+          "bytes": 53150,
+          "project_status": "Exempted",
+          "docket": "86-SPPE-02",
+          "manifest_fetch_id": "d8e66b92-8a01-4276-adff-67d2029de32c"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/backup-generating-system/bowers-backup-generating-facility",
+          "kind": "project",
+          "title": "Bowers Backup Generating Facility | California Energy Commission",
+          "sha256": "11b0abf7c664ee35559c3c8ecf49953ff505a361185934e01dae28426f9ff379",
+          "bytes": 61887,
+          "project_status": "Exempted",
+          "docket": "22-SPPE-01",
+          "manifest_fetch_id": "2f1e70f7-28b2-4f75-a4e4-9893aea4d04b"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/backup-generating-system/lafayette-backup-generating-facility",
+          "kind": "project",
+          "title": "Lafayette Backup Generating Facility | California Energy Commission",
+          "sha256": "d2bd882b82050d57103bafe8fb0cf59bbd94022380b41117054b593f52634897",
+          "bytes": 62562,
+          "project_status": "Exempted",
+          "docket": "20-SPPE-02",
+          "manifest_fetch_id": "1554bedc-cf15-4bf7-a80f-2d2be8890d32"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/backup-generating-system/martin-backup-generating-facility-mbgf",
+          "kind": "project",
+          "title": "Martin Backup Generating Facility (MBGF) | California Energy Commission",
+          "sha256": "e40e5f6ab2f4628991ed465718be6e68f6db2b583dc3a24e78d905c5a7ae1f71",
+          "bytes": 60554,
+          "project_status": "Exempted",
+          "docket": "22-SPPE-03",
+          "manifest_fetch_id": "d24f50bf-2745-424e-b634-2ad194fb3c5c"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/backup-generating-system/san-jose-data-center",
+          "kind": "project",
+          "title": "San Jose Data Center | California Energy Commission",
+          "sha256": "05ea7c3acf0a2e9d766e32f79ccc190b36a03b55f2ef49a19b6b5f0251ba497d",
+          "bytes": 66562,
+          "project_status": "Exempted",
+          "docket": "19-SPPE-04",
+          "manifest_fetch_id": "8f799ca1-251e-437a-be0f-3631e4b7f574"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/backup-generating-system/stack-svy03a-data-center-campus",
+          "kind": "project",
+          "title": "STACK SVY03A Data Center Campus | California Energy Commission",
+          "sha256": "33655c68ecdc6b25343660cdb5d6d57e616521f9f6c44f9a2306d6b09d4269f1",
+          "bytes": 59660,
+          "project_status": "Exempted",
+          "docket": "23-SPPE-01",
+          "manifest_fetch_id": "de9fa8f1-43ad-419c-bedb-f27111486e07"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/battery-storage-system/potentia-viridi-battery-energy-storage-system",
+          "kind": "project",
+          "title": "Potentia-Viridi Battery Energy Storage System | California Energy Commission",
+          "sha256": "ffd285ae75f2e76950f8cc98a381e0e0322aa05aa2ec6ad3bf2269304db9da98",
+          "bytes": 71619,
+          "project_status": "Compliance - Pre-Construction",
+          "docket": "24-OPT-04C",
+          "manifest_fetch_id": "7486fcad-7d8c-4e3f-8575-663b63b86165"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/solar-photovoltaic-pv-battery-energy-storage/soda-mountain-solar-project",
+          "kind": "project",
+          "title": "Soda Mountain Solar Project | California Energy Commission",
+          "sha256": "6bcf864c4e0eaece68f2948c966bd0885341312ec6f43f29f6531d1ea2fad1f7",
+          "bytes": 73647,
+          "project_status": "Compliance - Pre-Construction",
+          "docket": "24-OPT-03C",
+          "manifest_fetch_id": "52e4619c-a02d-4292-9fbb-c88c11df4e44"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/energy-storage-system/willow-rock-energy-storage-center",
+          "kind": "project",
+          "title": "Willow Rock Energy Storage Center | California Energy Commission",
+          "sha256": "82777b348f346d25a2ddfe39490dd54c150cdfe0b5ed18969e8e21543b73d9f1",
+          "bytes": 81764,
+          "project_status": "Compliance - Pre-Construction",
+          "docket": "21-AFC-02C",
+          "explicit_certification_date": "2025-12-19",
+          "manifest_fetch_id": "085be085-5e9b-4108-906b-d0103fe7da3c"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/solar-photovoltaic-pv-battery-energy-storage/darden-clean-energy-project",
+          "kind": "project",
+          "title": "Darden Clean Energy Project | California Energy Commission",
+          "sha256": "e58cf66d0e142d498203f9cabd6ea4f81e580e60eeda0bd0306902bffe20a819",
+          "bytes": 73426,
+          "project_status": "Compliance - Construction",
+          "docket": "23-OPT-02C",
+          "explicit_certification_date": "2025-06-12",
+          "manifest_fetch_id": "0afb4263-d704-49db-97f8-f2b64bd7547d"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/steam-turbine/black-rock-geothermal-project-brgp",
+          "kind": "project",
+          "title": "Black Rock Geothermal Project (BRGP) | California Energy Commission",
+          "sha256": "41242661e8637805107e0bdfc2c17a0e2e5d3d5841af363dea4e14b7b93fe7a3",
+          "bytes": 71301,
+          "project_status": "Under Review",
+          "docket": "23-AFC-03",
+          "manifest_fetch_id": "8c88aabb-c776-4bca-a1ac-289ab56519ca"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/backup-generating-system/charcot-avenue-backup-generating-facility",
+          "kind": "project",
+          "title": "Charcot Avenue Backup Generating Facility | California Energy Commission",
+          "sha256": "6135895fe7293d9fccbdd8aa7a53e8ba791d347cafe5cb5dfc5502a7b364592f",
+          "bytes": 60785,
+          "project_status": "Under Review",
+          "docket": "26-SPPE-03",
+          "manifest_fetch_id": "e3d31e09-1a04-4dfe-a090-c72bf1d08b1a"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/battery-storage-system/corby-battery-energy-storage-system-project",
+          "kind": "project",
+          "title": "Corby Battery Energy Storage System Project | California Energy Commission",
+          "sha256": "eef149c2c47ca83671ac0cc1dad5d4b4525e56b45e3d56467c03b4e34f290351",
+          "bytes": 67512,
+          "project_status": "Under Review",
+          "docket": "24-OPT-05",
+          "manifest_fetch_id": "b677d6da-4bd4-45ca-889c-09b232451933"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/steam-turbine/elmore-north-geothermal-project-engp",
+          "kind": "project",
+          "title": "Elmore North Geothermal Project (ENGP) | California Energy Commission",
+          "sha256": "0c04bd6ba7b675af1cb9af6273163e85db61a956b40d00c818e678a6bd27d8e6",
+          "bytes": 71718,
+          "project_status": "Under Review",
+          "docket": "23-AFC-02",
+          "manifest_fetch_id": "3433fca2-de63-4f52-882e-902eeab95e86"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/steam-turbine/morton-bay-geothermal-project-mbgp",
+          "kind": "project",
+          "title": "Morton Bay Geothermal Project (MBGP) | California Energy Commission",
+          "sha256": "ab4660816d2d7ba38c2926790b86e26eefc3d2935851f4a881572c00fd75ab33",
+          "bytes": 70936,
+          "project_status": "Under Review",
+          "docket": "23-AFC-01",
+          "manifest_fetch_id": "d9d757a5-3791-4a72-a60b-14ef71bed91d"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/backup-generating-system/northtown-backup-generating-facility",
+          "kind": "project",
+          "title": "NorthTown Backup Generating Facility | California Energy Commission",
+          "sha256": "10769b22ea03b905eac5c9fb2a5a185bee4da6210aa03eb9a6623f6396ace947",
+          "bytes": 61799,
+          "project_status": "Under Review",
+          "docket": "25-SPPE-02",
+          "manifest_fetch_id": "487b2ded-0184-4496-8780-e2fd6a3eeb4b"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/solar-photovoltaic-pv-battery-energy-storage/perkins-renewable-energy-project",
+          "kind": "project",
+          "title": "Perkins Renewable Energy Project | California Energy Commission",
+          "sha256": "1117492d648f6c0675792226f39625d4f592fff3ab982463515ff33ad81214f9",
+          "bytes": 65114,
+          "project_status": "Under Review",
+          "docket": "24-OPT-01",
+          "manifest_fetch_id": "4e8c4aab-208a-4b3e-9370-a649b443a880"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/battery-storage-system/prairie-song-reliability-project",
+          "kind": "project",
+          "title": "Prairie Song Reliability Project | California Energy Commission",
+          "sha256": "162e679d7d7c34e9a98b2d9b530c5db1df7fb3a34f5dcece1a862584e802b4dc",
+          "bytes": 65272,
+          "project_status": "Under Review",
+          "docket": "25-OPT-02",
+          "manifest_fetch_id": "8a551fc7-fadc-4eb7-90be-40b0803c5644"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/backup-generating-system/rb-inyokern-data-center",
+          "kind": "project",
+          "title": "RB Inyokern Data Center | California Energy Commission",
+          "sha256": "52e01b735febba3a199a0c52ebd4af942ba9905a80ee85768cd23a228c587a8c",
+          "bytes": 62072,
+          "project_status": "Under Review",
+          "docket": "26-SPPE-01",
+          "manifest_fetch_id": "17cdd5d5-822f-4f8f-ac4a-607bd69cf07e"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/backup-generating-system/san-jose-data-center-04",
+          "kind": "project",
+          "title": "San Jos\u00e9 Data Center 04 | California Energy Commission",
+          "sha256": "c241a780c7875fefa0df97972d3c82681db943d281be369ae7a56e1f38bdeac7",
+          "bytes": 61656,
+          "project_status": "Under Review",
+          "docket": "22-SPPE-02",
+          "manifest_fetch_id": "feb009a6-7a40-4d7c-a733-b0ee1abb7748"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/battery-storage-system/seahawk-battery-energy-storage-system-bess",
+          "kind": "project",
+          "title": "Seahawk Battery Energy Storage System (BESS) | California Energy Commission",
+          "sha256": "146f1ff2f86c8fa24405aef98e9a7466266eadb7319868933e6d8e14ddc36959",
+          "bytes": 63410,
+          "project_status": "Under Review",
+          "docket": "26-OPT-02",
+          "manifest_fetch_id": "9af95270-cb68-4e2f-a7a1-16472909d6cb"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/backup-generating-system/silver-creek-backup-generating-facility-scbgf",
+          "kind": "project",
+          "title": "Silver Creek Backup Generating Facility (SCBGF) | California Energy Commission",
+          "sha256": "8c139e9af1e09f8f36ca7a70f13c9be449e9b4ce9ebe67efdff768d979333efe",
+          "bytes": 60849,
+          "project_status": "Under Review",
+          "docket": "26-SPPE-02",
+          "manifest_fetch_id": "f468c0e4-696c-4fd4-aa20-12e0b11f8bca"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/battery-storage-system/vaca-dixon-power-center-project",
+          "kind": "project",
+          "title": "Vaca Dixon Power Center Project | California Energy Commission",
+          "sha256": "5c4ab4bb1bf237ee77038854c81cd44bb939781b6de6efff86d1ac572b0a64aa",
+          "bytes": 61564,
+          "project_status": "Under Review",
+          "docket": "26-OPT-01",
+          "manifest_fetch_id": "148c5405-8b94-4fb8-91ea-921dc71848a7"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/backup-generating-system/vernon-backup-generating-facility-vbgf",
+          "kind": "project",
+          "title": "Vernon Backup Generating Facility (VBGF) | California Energy Commission",
+          "sha256": "808d2e5eed5ca54efd8c08c368dbd7079aaabe68a5aa4e473aba5a532afdd131",
+          "bytes": 61891,
+          "project_status": "Under Review",
+          "docket": "25-SPPE-01",
+          "manifest_fetch_id": "8a995612-1605-4824-8fa1-14977569e145"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/battery-storage-system/viracocha-hill-battery-energy-storage-system-project",
+          "kind": "project",
+          "title": "Viracocha-Hill Battery Energy Storage System Project | California Energy Commission",
+          "sha256": "23518a4a958cde1615679d43fe9d827082893df84592597e6b0c8e4188845eb6",
+          "bytes": 63494,
+          "project_status": "Under Review",
+          "docket": "25-OPT-01",
+          "manifest_fetch_id": "12d1c077-3e88-4713-b39a-6d0dda7c3f23"
+        },
+        {
+          "url": "https://www.energy.ca.gov/powerplant/steam-turbine/bottle-rock-geothermal-power-plant",
+          "kind": "project",
+          "title": "Bottle Rock Geothermal Power Plant | California Energy Commission",
+          "sha256": "47c2c6730272a0ab54b96ff833e8294b5721f0521890e60d41684adc2310b0a3",
+          "bytes": 68003,
+          "project_status": "Non-Operational",
+          "docket": "79-AFC-04C",
+          "manifest_fetch_id": "2e3f9ce0-f02a-4959-b18d-e1d7bbd1ff72"
+        },
+        {
+          "kind": "certification termination order attachment",
+          "url": "https://efiling.energy.ca.gov/GetDocument.aspx?tn=243041&DocumentContentId=76671",
+          "sha256": "c7ec3c8d0c1cf815941aa563312aaf4ec7f27e5e564e504e2762ee84a4e4a705",
+          "bytes": 469480,
+          "manifest_fetch_id": "31a02092-763c-48bd-a2f2-ac9d314c3b9d"
+        }
+      ],
+      "draft": {
+        "request_id": 18,
+        "request_from": "1974-01-01",
+        "request_to": "2026-11-30",
+        "status": "draft",
+        "note": "Please provide the existing index of state energy facility siting certifications, amendments, denials and terminations, including historical decisions available only through legacy dockets. We have the CEC public compliance and siting index and currently accessible project detail pages. Please identify earliest retained records and known omissions through the specified cutoff."
+      }
+    },
+    "us-ca-agency-dtsc": {
+      "permit_type": "hazardous_waste_rcra",
+      "cell_status": "partial",
+      "reason": "Archived signed DTSC hazardous-waste permit modification and renewal determination notices and state decision and appeals indexes. The official record documents individual decisions. A statewide historical register remains outstanding. EnviroStor access was restricted during review and the original DTSC notice site returned HTTP 403.",
+      "records": [
+        {
+          "url": "https://bes.dtsc.ca.gov/dtsc-permit-decision-reports/",
+          "kind": "decision index",
+          "title": "DTSC Permit Decision Reports | Board of Environmental Safety",
+          "sha256": "0694977d3d4e70f50baa5f3ab63307e00081685b11618f376a1906e5a54c74cb",
+          "bytes": 152884,
+          "manifest_fetch_id": "2670d131-552d-435f-8b98-0eea138b00fc"
+        },
+        {
+          "url": "https://bes.dtsc.ca.gov/pending-facility-permit-appeals/",
+          "kind": "appeals register",
+          "title": "Pending Facility Permit Appeals | Board of Environmental Safety",
+          "sha256": "534ef3dba03279550f4f35350c73baa047ffbfbadad26290693859e84c6e4a25",
+          "bytes": 234760,
+          "manifest_fetch_id": "2fa3a028-2df3-44ec-8a63-474266ff0646"
+        },
+        {
+          "kind": "renewal determination",
+          "url": "https://ceqanet.lci.ca.gov/2020069034/8",
+          "title": "Clean Harbors Buttonwillow, LLC \u2013 Hazardous Waste Facility Permit Renewal",
+          "sha256": "fda1e8dc717da3e93bb138c737691a5cdc08bd852fc7f4f1d4653d77ce30ceaf",
+          "bytes": 38740,
+          "manifest_fetch_id": "75ccf264-17f2-4d8a-bd5b-fbc4520b197c"
+        },
+        {
+          "kind": "modification determination",
+          "url": "https://ceqanet.lci.ca.gov/2020069034/7",
+          "title": "Clean Harbors Buttonwillow, LLC \u2013 Class 1* Permit Modification",
+          "sha256": "ada4c4a42abc450cdf69ab83a5e2f1d7d3f7f0d045c7f8820a20896c436f0afd",
+          "bytes": 32892,
+          "manifest_fetch_id": "54d4c089-08e7-4ca5-9391-0f4e513748cc"
+        },
+        {
+          "kind": "renewal determination signed attachment",
+          "url": "https://ceqanet.lci.ca.gov/2020069034/8/Attachment/aRboYP",
+          "sha256": "c28932af9ee54a6363419a8fe1b561f3caff5629f688f58f47915dd3416e8a76",
+          "bytes": 151593,
+          "manifest_fetch_id": "784c9ce9-e23f-494d-9d67-6330f300f3f2"
+        },
+        {
+          "kind": "modification determination signed attachment",
+          "url": "https://ceqanet.lci.ca.gov/2020069034/7/Attachment/u9RXPg",
+          "sha256": "ddfcc5866f40ddb8c4d061d334f50a0c7fc07526ea607a74ce054acf0cb6c895",
+          "bytes": 201525,
+          "manifest_fetch_id": "975c6d30-6a39-447b-8963-03065bd11c23"
+        }
+      ],
+      "draft": {
+        "request_id": 19,
+        "request_from": "1972-01-01",
+        "request_to": "2026-11-30",
+        "status": "draft",
+        "note": "Please provide the existing statewide facility-level hazardous waste permit and decision register, with facility ID, permit type, decision, decision date, effective or appeal status, and available history of active, expired, closed and post-closure authorizations. We already have the public Board of Environmental Safety decision and appeals lists and the two 2026 Buttonwillow determinations. Please identify retained earlier records and limitations through the specified cutoff."
+      }
+    }
+  },
+  "unavailable": [
+    {
+      "url": "https://dtsc.ca.gov/wp-content/uploads/sites/31/2026/06/2026-06-19-CHB-Final-Decision-Notice-ENG.pdf",
+      "status": 403,
+      "reason": "Client error '403 Forbidden' for url 'https://dtsc.ca.gov/wp-content/uploads/sites/31/2026/06/2026-06-19-CHB-Final-Decision-Notice-ENG.pdf'\nFor more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/403"
+    },
+    {
+      "url": "https://dtsc.ca.gov/event/notice-of-final-permit-decision-to-phillips-66-company/",
+      "status": null,
+      "reason": "host previously returned a policy/access block"
+    }
+  ],
+  "cec_project_status_counts": {
+    "Terminated": 1,
+    "Operational (Natural Gas-Fired)": 63,
+    "Operational (Solar Thermal)": 3,
+    "Operational (Photovoltaic)": 1,
+    "Operational (Geothermal)": 8,
+    "Pipeline": 1,
+    "Exempted": 7,
+    "Compliance - Pre-Construction": 3,
+    "Compliance - Construction": 1,
+    "Under Review": 15,
+    "Non-Operational": 1
+  },
+  "cec_explicit_dated_certifications": 71,
+  "cec_project_detail_requests": 104,
+  "dtsc_observations": [
+    "Two signed agency determinations in the state clearinghouse for SCH 2020069034 document 2026 modification and renewal actions.",
+    "The Board separately records Veolia on 2024-12-23, Phibro-Tech on 2025-02-28, Ecobat operating and post-closure decisions on 2025-11-21, and Buttonwillow on 2026-06-19. A pending appeal can affect effective status."
+  ],
+  "verified_manifest_snapshot_id": 8156615047019346911,
+  "verified_utc": "2026-12-03T19:14:37.535409+00:00"
+}

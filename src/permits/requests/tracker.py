@@ -82,13 +82,13 @@ class Tracker:
         *,
         issuer_id: str,
         permit_types: list[str],
-        date_from: date,
+        date_from: date | None,
         date_to: date,
         operator: str,
         note: str = "Created request draft",
     ) -> int:
         _identity(operator, note)
-        if date_from > date_to:
+        if date_from is not None and date_from > date_to:
             raise ValueError("The requested date range must be ordered.")
         with self.db.transaction():
             self._cells(issuer_id, permit_types)
