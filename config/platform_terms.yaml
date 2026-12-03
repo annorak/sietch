@@ -22,3 +22,12 @@ energov:
 opengov:
   status: pending_review
   note: Respect the citizen portal's robots policy. The official Permitting and Licensing API requires a key and Record Read permission.
+pdf_listing:
+  status: pending_review
+  note: Review the issuer's listing and linked report download terms.
+html_table:
+  status: pending_review
+  note: Review the issuer's terms for public table access and pagination.
+directory_index:
+  status: pending_review
+  note: Review the archive publisher's access and file reuse terms.

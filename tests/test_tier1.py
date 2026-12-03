@@ -70,6 +70,21 @@ def test_no_tasks_does_not_pass():
     assert not any(result.passed for result in checks([]).values())
 
 
+def test_long_pagination_chain_completes_without_recursive_partition_checks():
+    pages = [
+        task(
+            task_id=n,
+            parent_task_id=n - 1 if n > 1 else None,
+            kind="page",
+            params={"url": f"https://archive.test/?page={n}"},
+            count=1,
+            month_counts=None,
+        )
+        for n in range(1, 1501)
+    ]
+    assert all(result.passed for result in checks(pages).values())
+
+
 @pytest.mark.parametrize("reviewed", [False, True])
 def test_file_archives_need_reviewed_history_even_after_every_download(reviewed):
     bundle = task(

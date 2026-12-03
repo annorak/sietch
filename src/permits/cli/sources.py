@@ -17,7 +17,11 @@ from permits.cli.source_operations import (
     set_source_paused,
     verify_source,
 )
-from permits.connectors.registry import build_registry
+from permits.connectors.registry import (
+    LISTING_CONFIGS,
+    build_registry,
+    parse_listing_config,
+)
 from permits.core.config import Settings
 from permits.core.models import FetchRecord, Task
 from permits.core.source_registry import RegistryEntry
@@ -94,6 +98,10 @@ def add(
                 ],
             }
         )
+        if platform in LISTING_CONFIGS:
+            validated = parse_listing_config(platform, entry.url, entry.config)
+            entry.url = validated.url
+            entry.config = validated.model_dump(mode="json", exclude_unset=True)
         with _connect(ctx) as db:
             source_id = add_source(db, entry, _queue(ctx, db))
     except ValueError as error:

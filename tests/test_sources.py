@@ -1,5 +1,6 @@
 """Operator declarations, idempotent planning and source claim controls."""
 
+import json
 from datetime import date
 
 import pytest
@@ -13,6 +14,7 @@ from permits.cli.source_operations import (
     set_source_paused,
     verify_source,
 )
+from permits.cli.sources import sources_app
 from permits.core.source_registry import RegistryEntry
 from permits.db.queue import Queue
 
@@ -262,6 +264,135 @@ def test_cli_rejects_nonobject_config_before_connecting():
     )
     assert result.exit_code != 0
     assert "JSON object" in result.output
+
+
+@pytest.mark.parametrize(
+    ("platform", "config", "reason"),
+    [
+        ("pdf_listing", {"link_selector": "a["}, "Invalid CSS selector"),
+        ("pdf_listing", {"url": "https://other.test/"}, "match the declared"),
+        ("html_table", {"next_selector": 3}, "next_selector"),
+        ("html_table", {"table_seletor": "#permits"}, "table_seletor"),
+        ("directory_index", {"filename_pattern": "["}, "filename_pattern"),
+        ("directory_index", {"max_depth": -1}, "max_depth"),
+    ],
+)
+def test_cli_rejects_invalid_listing_config_before_connecting(platform, config, reason):
+    result = CliRunner().invoke(
+        sources_app,
+        [
+            "add",
+            "--platform",
+            platform,
+            "--issuer",
+            "city",
+            "--cells",
+            "test_type",
+            "--url",
+            "https://archive.test/permits/",
+            "--config",
+            json.dumps(config),
+        ],
+    )
+    assert result.exit_code == 2, result.output
+    assert reason in result.output
+
+
+@pytest.mark.parametrize(
+    ("platform", "config", "body", "task_kinds"),
+    [
+        (
+            "pdf_listing",
+            {"link_selector": ".weekly", "next_selector": "a.next"},
+            '<html><title>Test City</title><a class="weekly" href="issue.pdf">Week 1</a></html>',
+            ["file", "page", "page"],
+        ),
+        (
+            "html_table",
+            {"table_selector": "#weekly", "required_headers": ["ID"]},
+            (
+                '<html><title>Test City</title><table id="weekly"><tr><th>ID</th></tr>'
+                "<tr><td>P-1</td></tr></table></html>"
+            ),
+            ["page"],
+        ),
+        (
+            "directory_index",
+            {"filename_pattern": r"\.pdf$", "max_depth": 0},
+            (
+                "<html><title>Test City</title><h1>Index of /permits/</h1>"
+                '<pre><a href="issue.pdf">issue.pdf</a></pre></html>'
+            ),
+            ["directory", "file"],
+        ),
+    ],
+)
+def test_cli_listing_declaration_verifies_plans_and_runs(
+    db, source_queue, database_url, platform, config, body, task_kinds
+):
+    from test_discovery_verification import FixtureFetcher, fetched
+
+    from permits.checks.tier1 import run_tier1
+    from permits.connectors.registry import build_registry
+    from permits.core.config import Settings
+    from permits.discovery.verify import VerifyConnector
+
+    url = "https://archive.test/permits/"
+    result = CliRunner().invoke(
+        sources_app,
+        [
+            "add",
+            "--issuer",
+            "city",
+            "--platform",
+            platform,
+            "--cells",
+            "test_type",
+            "--url",
+            url,
+            "--config",
+            json.dumps(config),
+        ],
+        obj=Settings(database_url=database_url),
+    )
+    assert result.exit_code == 0, result.output
+    source_id = result.output.split(":", 1)[0]
+    probe = source_queue.claim("discovery", "verifier")
+    assert probe is not None and probe.params["config"] == {"url": url, **config}
+    first_page = body
+    if platform == "pdf_listing":
+        first_page = body.replace(
+            "</html>", '<a class="next" href="?page=2">Older</a></html>'
+        )
+    fetch = FixtureFetcher(
+        {
+            url: fetched(url, first_page.encode(), "text/html"),
+            url + "?page=2": fetched(url + "?page=2", body.encode(), "text/html"),
+            url + "issue.pdf": fetched(
+                url + "issue.pdf", b"%PDF-1.4\n%%EOF", "application/pdf"
+            ),
+        }
+    )
+    decision = VerifyConnector().run(probe, fetch)
+    assert decision.verification.status == "verified", decision.verification.reason
+    assert source_queue.finish(probe, decision)
+    assert plan_source(db, source_id, source_queue, date(2026, 11, 30)) == 1
+    assert plan_source(db, source_id, source_queue, date(2026, 11, 30)) == 0
+    connector = build_registry()[platform]
+    finished = []
+    for _ in task_kinds:
+        claimed = source_queue.claim("http", "worker")
+        assert claimed is not None and claimed.source_id == source_id
+        assert {k: claimed.source.config[k] for k in config} == config
+        assert source_queue.finish(claimed, connector.run(claimed, fetch))
+        finished.append(claimed.kind)
+    assert sorted(finished) == task_kinds
+    assert source_queue.claim("http", "worker") is None
+    checks = {item.name: item.passed for item in run_tier1(db, source_id)}
+    assert checks["task_states"] and checks["slice_counts"]
+    assert not checks[
+        "window_coverage"
+    ]  # These pages do not establish an earliest date.
 
 
 def test_verify_preserves_ready_probe_attempts_and_backoff(db, source_queue):

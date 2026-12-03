@@ -81,7 +81,11 @@ def evaluate_checks(
         or task["status"] == "split"
         and not children.get(task["task_id"])
     ]
-    coverage_tasks, invalid_partitions = _coverage_tasks(tasks, children, saved)
+    # A pagination chain can be thousands of pages deep without any split partitions.
+    coverage_tasks = leaves
+    invalid_partitions: list[int] = []
+    if len(leaves) != len(tasks):
+        coverage_tasks, invalid_partitions = _coverage_tasks(tasks, children, saved)
     mismatches.extend(invalid_partitions)
     return [
         CheckResult(

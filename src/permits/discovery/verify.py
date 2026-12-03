@@ -13,13 +13,16 @@ from permits.connectors import (
     arcgis,
     bulk_file,
     ckan,
+    directory_index,
     energov,
+    html_table,
     opengov,
     pdf_listing,
     socrata,
 )
 from permits.connectors.base import Connector
 from permits.connectors.mock import MockConnector
+from permits.connectors.registry import LISTING_CONFIGS, parse_listing_config
 from permits.core.config import load_settings
 from permits.core.models import (
     Candidate,
@@ -140,7 +143,7 @@ class VerifyConnector:
     """Complete candidate decisions as data; transient Fetcher errors remain retryable."""
 
     platform = "discovery-verify"
-    version = "1"
+    version = "2"
 
     def __init__(
         self,
@@ -162,6 +165,8 @@ class VerifyConnector:
                 "energov": energov,
                 "accela": accela,
                 "pdf_listing": pdf_listing,
+                "html_table": html_table,
+                "directory_index": directory_index,
                 "bulk_file": bulk_file,
             }
         )
@@ -308,9 +313,27 @@ class VerifyConnector:
                 task.params.get("finder") == "operator-declaration"
                 and task.params.get("platform_guess") == "mock"
             )
+            reviewed = task.params.get("config")
+            declared_listing = (
+                isinstance(guess, str)
+                and guess in LISTING_CONFIGS
+                and task.params.get("finder")
+                in {"operator-declaration", "finder-registry"}
+            )
             platform = (
                 "mock" if declared_mock else match_platform(url, None, self._rules)
             )
+            if declared_listing and isinstance(guess, str):
+                if platform is not None and platform != guess:
+                    return self._decision(
+                        "needs_review",
+                        "Observed platform differs from declaration",
+                        platform=platform,
+                        final_url=url,
+                    )
+                # Generic indexes can have any URL. The configured probe checks
+                # the selected page shape before the issuer comparison below.
+                platform = guess
             if (
                 platform == "bulk_file"
                 or platform is None
@@ -363,12 +386,30 @@ class VerifyConnector:
                     platform=connector.platform,
                     final_url=final_url,
                 )
-            probe = connector.probe(final_url, fetch)
+            if declared_listing:
+                if not isinstance(reviewed, dict):
+                    raise ShapeError("Expected a reviewed listing configuration")
+                try:
+                    config_model = parse_listing_config(platform, url, reviewed)
+                except ValueError as error:
+                    raise ShapeError(f"Invalid listing declaration: {error}") from error
+                if isinstance(config_model, pdf_listing.PdfListingConfig):
+                    probe = pdf_listing.probe_configured(config_model, fetch)
+                elif isinstance(config_model, html_table.HtmlTableConfig):
+                    probe = html_table.probe_configured(config_model, fetch)
+                else:
+                    assert isinstance(
+                        config_model, directory_index.DirectoryIndexConfig
+                    )
+                    probe = directory_index.probe_configured(config_model, fetch)
+            else:
+                probe = connector.probe(final_url, fetch)
             observed_url = probe.config.get("url", probe.config.get("base_url"))
             if isinstance(observed_url, str):
                 final_url = observed_url
             if (
                 not declared_mock
+                and not declared_listing
                 and match_platform(final_url, None, self._rules) != platform
             ):
                 if (
@@ -439,7 +480,6 @@ class VerifyConnector:
                 "issuer_match_score": score,
                 "observed_issuer": probe.issuer_hint,
             }
-            reviewed = task.params.get("config")
             if task.params.get("finder") in {
                 "finder-registry",
                 "operator-declaration",

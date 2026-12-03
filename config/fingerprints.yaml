@@ -21,3 +21,7 @@ ckan:
   page_markers: ['"ckan_version"', 'data-module="api-info"']
 pdf_listing:
   permit_pdf_links: true
+html_table:
+  page_markers: ['<th>Permit number</th>', '<th>Permit ID</th>', '<th>Permit #</th>']
+directory_index:
+  page_markers: ['<title>Index of /', '<h1>Index of /']

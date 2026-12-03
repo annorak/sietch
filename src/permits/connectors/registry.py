@@ -7,13 +7,32 @@ from permits.connectors import (
     arcgis,
     bulk_file,
     ckan,
+    directory_index,
     energov,
+    html_table,
     opengov,
+    pdf_listing,
     socrata,
 )
 from permits.connectors.base import Connector
+from permits.connectors.listing import ListingConfig, http_url
 from permits.connectors.mock import MockConnector
 from permits.core.config import load_settings
+from permits.core.models import Params
+
+LISTING_CONFIGS: dict[str, type[ListingConfig]] = {
+    pdf_listing.platform: pdf_listing.PdfListingConfig,
+    html_table.platform: html_table.HtmlTableConfig,
+    directory_index.platform: directory_index.DirectoryIndexConfig,
+}
+
+
+def parse_listing_config(platform: str, url: str, params: Params) -> ListingConfig:
+    """Bind a reviewed configuration to the URL being declared and verified."""
+    config = LISTING_CONFIGS[platform].model_validate({"url": url, **params})
+    if config.url != http_url(url):
+        raise ValueError("The listing config URL must match the declared source URL")
+    return config
 
 
 def build_registry(
@@ -31,6 +50,9 @@ def build_registry(
             accela,
             energov,
             opengov,
+            pdf_listing,
+            html_table,
+            directory_index,
         )
     disabled = load_settings().disabled_platforms
     seen: set[str] = set()

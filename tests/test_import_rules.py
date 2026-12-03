@@ -36,6 +36,7 @@ ALLOWED: dict[str, set[str]] = {
 PARSING = {
     "__future__",
     "abc",
+    "bs4",
     "collections",
     "csv",
     "dataclasses",
@@ -48,7 +49,9 @@ PARSING = {
     "itertools",
     "json",
     "math",
+    "pydantic",
     "re",
+    "soupsieve",
     "typing",
     "urllib.parse",
     "uuid",

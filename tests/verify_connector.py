@@ -11,19 +11,21 @@ import pytest
 import yaml
 from test_import_rules import violations
 
+from permits.discovery.fingerprints import load_fingerprints
+
 ROOT = Path(__file__).resolve().parents[1]
 CHECKS = {
     "fixtures": "Fixture suite",
     "done": "DONE",
     "rate_limit": "RETRY (429)",
     "unavailable": "RETRY (503)",
-    "split": "SPLIT",
+    "split": "Pagination or SPLIT",
     "login": "BLOCKED (login)",
     "captcha": "BLOCKED (CAPTCHA)",
     "gone": "GONE (404)",
     "missing_fields": "BROKEN (missing fields)",
     "fake_success": "Fake-success 200",
-    "split_coverage": "SPLIT exact coverage",
+    "split_coverage": "Exact child coverage",
     "counts": "Saved and reported counts",
     "interface": "Registered interface",
     "imports": "Connector imports",
@@ -56,29 +58,17 @@ def test_connector_imports(connector):
     assert not errors, "\n".join(errors)
 
 
-@pytest.mark.parametrize(
-    ("filename", "fields"),
-    [
-        pytest.param(
-            "fingerprints.yaml",
-            ("url_pattern", "page_marker"),
-            marks=pytest.mark.connector_check("fingerprints.yaml"),
-        ),
-        pytest.param(
-            "platform_terms.yaml",
-            ("status",),
-            marks=pytest.mark.connector_check("platform_terms.yaml"),
-        ),
-    ],
-)
-def test_platform_entry(connector_platform, filename, fields):
-    with (ROOT / "config" / filename).open(encoding="utf-8") as stream:
+@pytest.mark.connector_check("fingerprints.yaml")
+def test_platform_fingerprint(connector_platform):
+    assert connector_platform in load_fingerprints(ROOT / "config/fingerprints.yaml")
+
+
+@pytest.mark.connector_check("platform_terms.yaml")
+def test_platform_terms(connector_platform):
+    with (ROOT / "config/platform_terms.yaml").open(encoding="utf-8") as stream:
         entries = yaml.safe_load(stream)
-    entry = entries[connector_platform]
-    assert isinstance(entry, dict)
-    assert any(
-        isinstance(entry.get(field), str) and entry[field].strip() for field in fields
-    ), f"{filename} requires one of {fields}"
+    status = entries[connector_platform]["status"]
+    assert isinstance(status, str) and status.strip()
 
 
 class FixtureReport:
