@@ -52,3 +52,43 @@
 - Never access S3, Postgres, or the network directly from a connector. Use the Fetcher.
 - Never automate around CAPTCHAs or logins. Return `BLOCKED` when either prevents access.
 - Never mark a doubtful response `DONE`. Return `RETRY` or `BROKEN` when validation is inconclusive.
+
+## Principles
+
+- DRY. Give each rule one authoritative implementation.
+- YAGNI. Add options, flags, and abstractions only when a current requirement needs them.
+- KISS. Choose the simplest solution that meets the requirement. Prefer deleting code to adding it.
+
+## Patterns
+
+Use a pattern from [Refactoring Guru's design patterns](https://refactoring.guru/design-patterns) only when it removes duplication or replaces a growing conditional.
+Name the pattern in the PR description. If it shapes a module boundary, also name it in `docs/ARCHITECTURE.md`.
+
+- **Strategy** selects among per-platform connectors, finders, or behaviors in a policy table.
+- **Template Method** keeps the steps of a run in one place. The `run_window` helper delegates counting and export to the connector.
+- **Adapter** puts third-party APIs behind project interfaces.
+- **Proxy** applies policy checks before a request reaches the network.
+- **Chain of Responsibility** orders the validators and the steps in the discovery ladder.
+
+## Code smells to reject in review
+
+Reject changes that introduce these [Refactoring Guru code smells](https://refactoring.guru/refactoring/smells).
+
+| Category | Smells |
+| --- | --- |
+| Bloaters | Long Method, Large Class, Primitive Obsession, Long Parameter List, Data Clumps |
+| Object-Orientation Abusers | Switch Statements, Temporary Field, Refused Bequest, Alternative Classes with Different Interfaces |
+| Change Preventers | Divergent Change, Shotgun Surgery, Parallel Inheritance Hierarchies |
+| Dispensables | Duplicate Code, Dead Code, Lazy Class, Data Class, Speculative Generality, comments that explain unclear code |
+| Couplers | Feature Envy, Inappropriate Intimacy, Message Chains, Middle Man |
+
+## Coverage rules
+
+- Never drop a record silently. Count every exclusion by reason in the source's Tier 1 evidence, including undated rows, rows after `BACKFILL_AS_OF`, and skipped links.
+- Keep raw snapshots whole, including undated and post-cutoff rows. Apply the cutoff to requested date windows and leave snapshot date filtering to the parser.
+- If one item fails, record the failure and continue with the remaining items unless the escalation policy requires stopping the source.
+- Route every automated network request for discovery and collection through the Fetcher so host politeness, applicable robots.txt rules, and response validation apply.
+
+## Bug workflow
+
+Reproduce the bug with a regression test. Run it and confirm it fails for the reported behavior before changing the code. Fix the bug and rerun the test.
