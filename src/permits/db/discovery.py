@@ -1,5 +1,6 @@
 """Discovery effects committed inside the queue's owned-finish transaction."""
 
+from collections.abc import Callable
 from datetime import date
 from urllib.parse import urlsplit
 
@@ -19,6 +20,13 @@ from permits.core.models import (
 )
 
 _CELLS = TypeAdapter(list[tuple[str, str]])
+PLAN_FAILURE_PREFIX = "Planning failed: "
+PLANNING_HOLD_SQL = """(
+    s.status='paused' AND starts_with((
+        SELECT e.reason FROM ops_source_events e WHERE e.source_id=s.source_id
+        ORDER BY e.event_id DESC LIMIT 1
+    ), %s)
+)"""
 BUILTIN_FINDER_PLATFORMS = [finder.value for finder in BuiltinFinder]
 ISSUER_ROUTE_SQL = """(
     jsonb_typeof(sources.config #> '{issuer_task,kind}') = 'string'
@@ -170,8 +178,9 @@ def apply_verification(
     task: Task,
     verification: Verification,
     backfill_as_of: date | None,
+    plan_verified_source: Callable[[str], None],
 ) -> None:
-    """Persist probe evidence without claiming that any records were downloaded."""
+    """Persist the probe, link cells and plan collection in the finish transaction."""
     candidate_id = task.params["candidate_id"]
     row = connection.execute(
         "UPDATE candidates SET status = %s, reject_reason = %s "
@@ -265,6 +274,7 @@ def apply_verification(
             "AND status IN ('expected', 'searching', 'blocked', 'no_online_source')",
             (verification.reason, cell_issuer, permit_type),
         )
+    plan_verified_source(source_id)
 
 
 def _block_cells(
@@ -282,8 +292,9 @@ def _block_cells(
             "AND c.status IN ('expected', 'searching', 'no_online_source') "
             "AND NOT EXISTS (SELECT 1 FROM source_cells sc JOIN sources s USING (source_id) "
             "WHERE sc.issuer_id = c.issuer_id AND sc.permit_type = c.permit_type "
-            "AND s.status IN ('active', 'done')) RETURNING c.issuer_id",
-            (reason, issuer_id, permit_type),
+            f"AND (s.status IN ('active', 'done') OR {PLANNING_HOLD_SQL})) "
+            "RETURNING c.issuer_id",
+            (reason, issuer_id, permit_type, PLAN_FAILURE_PREFIX),
         ).fetchone()
         if row is not None:
             affected.setdefault(issuer_id, []).append(permit_type)

@@ -1,30 +1,45 @@
 """Operator source declarations and planning using the existing discovery queue."""
 
 import re
+from collections import Counter, defaultdict
 from dataclasses import replace
-from datetime import date
 
 from psycopg import Connection
-from psycopg.rows import class_row
 
+from permits.cli.planning import (
+    get_source,
+    is_planning_hold,
+    plan_source,
+    set_event_reason,
+)
 from permits.connectors.registry import build_registry
-from permits.core.config import DEFAULT_EMPTY_MONTH_NEIGHBOR_THRESHOLD
-from permits.core.models import Source
+from permits.core.config import Settings, load_settings
 from permits.core.source_registry import RegistryEntry
 from permits.db.discovery import insert_candidates, verification_task, verifier_source
 from permits.db.queue import Queue
 
 
-def get_source(db: Connection, source_id: str, *, lock: bool = False) -> Source:
-    with db.cursor(row_factory=class_row(Source)) as cursor:
-        source = cursor.execute(
-            "SELECT * FROM sources WHERE source_id=%s"
-            + (" FOR UPDATE" if lock else ""),
-            (source_id,),
-        ).fetchone()
-    if source is None:
-        raise ValueError(f"Unknown or unverified source {source_id}")
-    return source
+def plan_unplanned_sources(
+    db: Connection, queue: Queue, settings: Settings
+) -> dict[str, Counter[str]]:
+    """Recover active permit sources that have no task history."""
+    counts: defaultdict[str, Counter[str]] = defaultdict(Counter)
+    with db.execute(
+        "SELECT s.platform, s.source_id FROM sources s "
+        "WHERE s.issuer_id IS NOT NULL AND s.status='active' "
+        "AND s.platform <> ALL(%s::text[]) "
+        "AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.source_id=s.source_id) "
+        "ORDER BY s.source_id",
+        (sorted(settings.disabled_platforms),),
+    ) as sources:
+        for platform, source_id in sources:
+            result = plan_source(
+                db, source_id, queue, settings.backfill_as_of, mode="initial"
+            )
+            counts[platform]["sources_checked"] += 1
+            counts[platform]["tasks_added"] += result.added
+            counts[platform]["needs_review"] += int(result.error is not None)
+    return counts
 
 
 def add_source(db: Connection, entry: RegistryEntry, queue: Queue) -> str:
@@ -163,40 +178,13 @@ def verify_source(db: Connection, source_id: str) -> str:
         return "queued"
 
 
-def plan_source(db: Connection, source_id: str, queue: Queue, cutoff: date) -> int:
-    """Enqueue only missing roots without resetting completed or in-flight work."""
-    with db.transaction():
-        source = get_source(db, source_id, lock=True)
-        if source.status not in {"active", "done"}:
-            raise ValueError(f"Cannot plan {source.status} source {source_id}")
-        connector = build_registry().get(source.platform)
-        if connector is None:
-            raise ValueError(f"Unsupported platform {source.platform}")
-        if source.date_to is not None and source.date_to > cutoff:
-            raise ValueError(
-                "Source date_to exceeds BACKFILL_AS_OF; review existing tasks before changing its range"
-            )
-        source = replace(source, date_to=source.date_to or cutoff)
-        specs = connector.plan(source)
-        db.execute(
-            "UPDATE sources SET date_to=%s WHERE source_id=%s",
-            (source.date_to, source_id),
-        )
-        inserted = queue.enqueue(source, specs, reopen_done=True)
-        if inserted and source.status == "done":
-            from permits.checks.tier1 import refresh_cells
-
-            refresh_cells(db, source_id)
-        return inserted
-
-
 def set_source_paused(
     db: Connection,
     source_id: str,
     *,
     paused: bool,
     reason: str | None = None,
-    empty_month_neighbor_threshold: int = DEFAULT_EMPTY_MONTH_NEIGHBOR_THRESHOLD,
+    settings: Settings | None = None,
 ) -> str:
     """Change claim eligibility and attach an operator reason to the status event."""
     with db.transaction():
@@ -209,16 +197,21 @@ def set_source_paused(
         if not paused and source.status in {"gone", "blocked"} and not reason:
             raise ValueError(f"Cannot resume {source.status} source without --reason")
         status = "paused" if paused else "active"
-        db.execute(
-            "UPDATE sources SET status=%s WHERE source_id=%s",
-            (status, source_id),
-        )
-        if reason and source.status != status:
-            db.execute(
-                "UPDATE ops_source_events SET reason=%s WHERE event_id=("
-                "SELECT max(event_id) FROM ops_source_events WHERE source_id=%s)",
-                (reason, source_id),
+        if not paused and source.status == "paused" and is_planning_hold(db, source_id):
+            settings = settings or load_settings()
+            queue = Queue(db, max_claim_seconds=settings.max_claim_seconds)
+            result = plan_source(
+                db, source_id, queue, settings.backfill_as_of, mode="resume"
             )
+            if result.error:
+                return f"paused. {result.error}"
+        else:
+            db.execute(
+                "UPDATE sources SET status=%s WHERE source_id=%s",
+                (status, source_id),
+            )
+        if reason and source.status != status:
+            set_event_reason(db, source_id, reason)
         if not paused:
             terminal = db.execute(
                 "SELECT count(*), count(*) FILTER (WHERE status IN ('ready', 'running')) "
@@ -232,6 +225,8 @@ def set_source_paused(
                 run_tier1(
                     db,
                     source_id,
-                    empty_month_neighbor_threshold=empty_month_neighbor_threshold,
+                    empty_month_neighbor_threshold=(
+                        settings or load_settings()
+                    ).empty_month_neighbor_threshold,
                 )
         return get_source(db, source_id).status

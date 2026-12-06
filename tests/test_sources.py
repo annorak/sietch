@@ -2,6 +2,7 @@
 
 import json
 from datetime import date
+from functools import partial
 
 import pytest
 from typer.testing import CliRunner
@@ -28,7 +29,12 @@ def source_queue(db):
     )
     db.commit()
     db.autocommit = True
-    return Queue(db, max_claim_seconds=600, backfill_as_of=date(2026, 11, 30))
+    return Queue(
+        db,
+        max_claim_seconds=600,
+        backfill_as_of=date(2026, 11, 30),
+        on_source_verified=partial(plan_source, mode="initial"),
+    )
 
 
 def declaration(**changes):
@@ -42,16 +48,10 @@ def declaration(**changes):
     return RegistryEntry.model_validate(fields | changes)
 
 
-def test_operator_can_plan_vendor_in_staging_while_production_is_held(
-    db, database_url, monkeypatch
-):
-    db.execute(
-        """UPDATE sources SET platform='accela', host='portal.test',
-               config='{"modules":{"Building":"https://portal.test/Cap/CapHome.aspx"}}',
-               date_from='2026-11-01', date_to='2026-11-11' WHERE source_id='portal'"""
-    )
-    db.commit()
+@pytest.fixture
+def production_settings(database_url, monkeypatch):
     for key, value in {
+        "PERMITS_ENV": "prod",
         "DATABASE_URL": database_url,
         "ICEBERG_CATALOG": "glue",
         "S3_BUCKET": "unused-planner-test",
@@ -61,8 +61,17 @@ def test_operator_can_plan_vendor_in_staging_while_production_is_held(
     }.items():
         monkeypatch.setenv(key, value)
 
+
+def test_operator_can_plan_vendor_in_staging_while_production_is_held(
+    db, production_settings, monkeypatch
+):
+    db.execute(
+        """UPDATE sources SET platform='accela', host='portal.test',
+               config='{"modules":{"Building":"https://portal.test/Cap/CapHome.aspx"}}',
+               date_from='2026-11-01', date_to='2026-11-11' WHERE source_id='portal'"""
+    )
+    db.commit()
     runner = CliRunner()
-    monkeypatch.setenv("PERMITS_ENV", "prod")
     result = runner.invoke(app, ["sources", "plan", "portal"])
     assert result.exit_code != 0 and "Unsupported platform accela" in result.output
     assert db.execute("SELECT count(*) FROM tasks").fetchone() == (0,)
@@ -73,6 +82,47 @@ def test_operator_can_plan_vendor_in_staging_while_production_is_held(
     assert db.execute("SELECT kind, params->>'module' FROM tasks").fetchall() == [
         ("window", "Building")
     ]
+
+
+def test_plan_all_recovers_only_active_taskless_sources_once(db, production_settings):
+    db.execute(
+        """INSERT INTO sources (source_id, issuer_id, platform, config, status) VALUES
+           ('bad','city','bulk_file','{}','active'),
+           ('files','city','bulk_file','{"url":"https://data.test/permits.csv"}','active'),
+           ('catalog','city','ckan','{"base_url":"https://data.test","dataset_id":"permits"}','active'),
+           ('held','city','accela','{}','active'),
+           ('paused','city','bulk_file','{}','paused'),
+           ('finder-registry',NULL,'finder-registry','{}','active')"""
+    )
+    db.execute(
+        "INSERT INTO tasks (source_id, kind, params_hash, params, host, status) "
+        "VALUES ('portal','old','old','{}','data.test','done')"
+    )
+    db.commit()
+    runner = CliRunner()
+    first = runner.invoke(app, ["sources", "plan", "--all"])
+    assert first.exit_code == 0, first.output
+    report = json.loads(first.output)
+    assert report["tasks_added"] == 2
+    assert report["by_platform"] == {
+        "bulk_file": {"sources_checked": 2, "tasks_added": 1, "needs_review": 1},
+        "ckan": {"sources_checked": 1, "tasks_added": 1, "needs_review": 0},
+    }
+    tasks = db.execute(
+        "SELECT source_id, kind FROM tasks ORDER BY source_id"
+    ).fetchall()
+    assert tasks == [("catalog", "package"), ("files", "file"), ("portal", "old")]
+    assert (
+        db.execute(
+            "SELECT status FROM sources WHERE source_id IN ('held','finder-registry','portal')"
+        ).fetchall()
+        == [("active",)] * 3
+    )
+
+    second = runner.invoke(app, ["sources", "plan", "--all"])
+    assert second.exit_code == 0, second.output
+    assert json.loads(second.output) == {"by_platform": {}, "tasks_added": 0}
+    assert db.execute("SELECT count(*) FROM tasks").fetchone() == (3,)
 
 
 def test_add_is_idempotent_and_retains_probe_evidence(db, source_queue):
@@ -125,9 +175,9 @@ def test_plan_is_idempotent_and_preserves_finished_tasks(db, source_queue):
     db.execute(
         "UPDATE sources SET platform='bulk_file', config='{\"url\":\"https://data.test/permits.csv\"}', host='data.test' WHERE source_id='portal'"
     )
-    assert plan_source(db, "portal", source_queue, date(2026, 11, 30)) == 1
+    assert plan_source(db, "portal", source_queue, date(2026, 11, 30)).added == 1
     db.execute("UPDATE tasks SET status='done', saved_count=3")
-    assert plan_source(db, "portal", source_queue, date(2026, 11, 30)) == 0
+    assert plan_source(db, "portal", source_queue, date(2026, 11, 30)).added == 0
     assert db.execute("SELECT status, saved_count FROM tasks").fetchone() == ("done", 3)
 
 
@@ -376,8 +426,6 @@ def test_cli_listing_declaration_verifies_plans_and_runs(
     decision = VerifyConnector().run(probe, fetch)
     assert decision.verification.status == "verified", decision.verification.reason
     assert source_queue.finish(probe, decision)
-    assert plan_source(db, source_id, source_queue, date(2026, 11, 30)) == 1
-    assert plan_source(db, source_id, source_queue, date(2026, 11, 30)) == 0
     connector = build_registry()[platform]
     finished = []
     for _ in task_kinds:

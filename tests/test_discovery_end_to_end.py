@@ -164,8 +164,15 @@ def test_finders_and_verifier_through_cli(db, database_url, monkeypatch, tmp_pat
         "SELECT count(*) FROM tasks WHERE source_id='discovery-verify' AND host='data.example.gov'"
     ).fetchone() == (5,)
     assert db.execute(
-        "SELECT count(*) FROM tasks WHERE status IN ('ready','running')"
+        "SELECT count(*) FROM tasks WHERE lane='discovery' AND status IN ('ready','running')"
     ).fetchone() == (0,)
+    assert db.execute(
+        "SELECT c.finder, t.kind, t.status FROM candidates c JOIN tasks t "
+        "ON t.source_id = 'discovery-' || c.candidate_id ORDER BY c.finder"
+    ).fetchall() == [
+        ("finder-registry", "snapshot", "ready"),
+        ("finder-socrata-catalog", "snapshot", "ready"),
+    ]
     assert db.execute(
         "SELECT DISTINCT date_to::text,reported_total FROM sources WHERE source_id LIKE 'discovery-%' AND issuer_id IS NOT NULL"
     ).fetchall() == [("2021-08-15", 37)]

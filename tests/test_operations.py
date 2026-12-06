@@ -13,6 +13,68 @@ from permits.db.queue import Queue
 pytest_plugins = ("test_migrations",)
 
 
+def test_review_list_shows_current_plan_and_candidate_errors(
+    db, database_url, monkeypatch
+):
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    monkeypatch.setenv("PERMITS_ENV", "local")
+    monkeypatch.setenv("BACKFILL_AS_OF", "2026-11-30")
+    candidate_id = db.execute(
+        "INSERT INTO candidates (issuer_id, url, finder, status, reject_reason) VALUES "
+        "('city', 'https://example.test', 'registry', 'needs_review', 'Ambiguous publisher') "
+        "RETURNING candidate_id"
+    ).fetchone()[0]
+    db.execute(
+        """UPDATE sources SET platform='accela', host='example.test',
+           config='{"modules":{"Building":"https://example.test/Cap/CapHome.aspx"}}'"""
+    )
+    db.commit()
+    runner = CliRunner()
+    planned = runner.invoke(app, ["sources", "plan", "portal"])
+    listed = runner.invoke(app, ["review", "list"])
+    assert listed.exit_code == 0, listed.output
+    assert planned.exit_code == 0, planned.output
+    queue = json.loads(listed.output)
+    assert {(row["source_id"], row["kind"], row["reason"]) for row in queue} == {
+        (f"discovery-{candidate_id}", "candidate", "Ambiguous publisher"),
+        (
+            "portal",
+            "planning",
+            "Planning failed: Accela requires an evidenced earliest date for Building",
+        ),
+    }
+
+    db.execute(
+        """UPDATE sources SET config='{"modules":{"Electrical":"https://example.test/search"}}'"""
+    )
+    db.commit()
+    retry = runner.invoke(app, ["sources", "resume", "portal"])
+    assert retry.exit_code == 0, retry.output
+    assert db.execute("SELECT status FROM sources").fetchone() == ("paused",)
+    listed = runner.invoke(app, ["review", "list"])
+    assert listed.exit_code == 0, listed.output
+    assert {row["source_id"]: row["reason"] for row in json.loads(listed.output)} == {
+        f"discovery-{candidate_id}": "Ambiguous publisher",
+        "portal": "Planning failed: Accela requires an evidenced earliest date for Electrical",
+    }
+
+    paused = runner.invoke(app, ["sources", "pause", "portal"])
+    assert paused.exit_code == 0, paused.output
+    db.execute("UPDATE sources SET date_from='2026-11-01'")
+    db.commit()
+    runner.invoke(app, ["sources", "replan", "portal"], catch_exceptions=False)
+    assert db.execute("SELECT status FROM sources").fetchone() == ("paused",)
+    resumed = runner.invoke(app, ["sources", "resume", "portal"])
+    assert resumed.exit_code == 0, resumed.output
+    assert db.execute("SELECT status FROM sources").fetchone() == ("active",)
+    assert db.execute("SELECT kind FROM tasks").fetchall() == [("window",)]
+    paused = runner.invoke(app, ["sources", "pause", "portal"])
+    assert paused.exit_code == 0, paused.output
+    listed = runner.invoke(app, ["review", "list"])
+    assert listed.exit_code == 0, listed.output
+    assert [row["kind"] for row in json.loads(listed.output)] == ["candidate"]
+
+
 @pytest.fixture
 def operations(db):
     db.execute("INSERT INTO hosts(host) VALUES ('example.test')")

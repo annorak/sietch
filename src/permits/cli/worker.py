@@ -13,6 +13,7 @@ from prometheus_client import start_http_server
 
 from permits.checks.tier1 import run_tier1
 from permits.cli.discover import discovery_finders
+from permits.cli.planning import plan_source
 from permits.connectors.registry import build_registry
 from permits.core.config import Settings
 from permits.core.models import Lane, Task
@@ -56,6 +57,7 @@ def serve(settings: Settings, lane: Lane) -> None:
             max_claim_seconds=settings.max_claim_seconds,
             backfill_as_of=settings.backfill_as_of,
             disabled_platforms=settings.disabled_platforms,
+            on_source_verified=partial(plan_source, mode="initial"),
             on_source_finished=partial(
                 run_tier1,
                 empty_month_neighbor_threshold=settings.empty_month_neighbor_threshold,

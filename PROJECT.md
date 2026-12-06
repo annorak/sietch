@@ -278,7 +278,7 @@ Read it top to bottom:
 |---|---|---|
 | **Postgres** (AWS RDS) | Holds everything that changes: issuers, cells, sources, tasks, host limits, manifest staging, records requests | Managed database |
 | **Discovery** | Finds candidate sources and verifies them | Tasks in the `discovery` lane, run by the same workers |
-| **Planner** | Turns a verified source into its first tasks | CLI command (`permits sources plan`) |
+| **Planner** | Turns a verified source into its first tasks | In the verification transaction. Use `permits sources plan --all` to recover active sources without tasks. |
 | **Workers** | Claim tasks, run connectors, record outcomes | Kubernetes Deployments, one per lane: `http`, `browser`, `discovery` |
 | **Connectors** | Platform knowledge: how to search, page and split | Python modules, one per platform |
 | **Fetcher** | Shared HTTP client: politeness, retries, validation, saving to S3 and staging | Python library used by every connector |
@@ -1331,7 +1331,7 @@ Follow the [Phase 1 runbook](docs/phase1-notes.md) to ingest the seed files, val
 
 **Steps for each source**
 
-1. `permits sources plan <source_id>` (largest populations first).
+1. Verify the source. The discovery worker plans its first tasks.
 2. Let workers run; watch the dashboard.
 3. Tier 1 checks run automatically when the last task finishes.
 4. The source becomes `done` and its cells update.
@@ -1533,13 +1533,13 @@ task and host recovery, and the commands for P1–P12.
 
 **P10. Adding a source by hand**
 
-`permits sources add --issuer <issuer_id> --platform <platform> --config '<json>' --cells building,electrical`, then `permits sources verify <source_id>`, then `permits sources plan <source_id>`.
+`permits sources add --issuer <issuer_id> --platform <platform> --config '<json>' --cells building,electrical`
 
 Generate the cells before adding the source. For a cell outside the publishing
 issuer, use `issuer_id:permit_type` in `--cells`. Supply `--url` when the
 connector config has no single `url` or `base_url`. The add command prints the
-source ID and queues a probe. A discovery worker performs the probe. Use
-`sources show` to see the verification decision before planning download tasks.
+source ID and queues a probe. A discovery worker verifies the source and plans its
+download tasks in the same transaction. Use `sources show` to inspect the result.
 Repeated plans insert only missing tasks. Pausing stops new claims and lets
 in-flight tasks finish. For the reviewed file declaration format, see the
 [bulk connector reference](docs/connectors/bulk_file.md).
@@ -1563,6 +1563,7 @@ Pause the affected hosts and sources immediately. Forward the notice to counsel 
 | `permits discover run --finder <name>` | Queues discovery tasks for one finder |
 | `permits discover issuer <issuer_id>` | Re-runs every finder for one issuer |
 | `permits candidates review export` / `import` | The human review loop |
+| `permits review list` | Lists candidates awaiting review and sources paused by a planning error, with their reasons |
 | `permits sources add` / `verify` / `plan` / `replan` / `pause` / `resume` / `show` / `replay` | Manage sources |
 | `permits tasks list` / `show` / `retry` / `reopen` | Manage tasks |
 | `permits hosts list` / `set-rate` / `pause` / `resume` | Politeness controls |

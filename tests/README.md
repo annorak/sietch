@@ -64,8 +64,9 @@ not public tenant evidence.
 | EnerGov | `PERMITS_LIVE_ENERGOV_TASK_1`, `PERMITS_LIVE_ENERGOV_TASK_2`, `PERMITS_LIVE_ENERGOV_TASK_3` |
 | OpenGov | `PERMITS_LIVE_OPENGOV_TASK_1`, `PERMITS_LIVE_OPENGOV_TASK_2`, `PERMITS_LIVE_OPENGOV_TASK_3` |
 
-Plan reviewed sources with `uv run permits sources plan <source_id>`. The query
-below lists only ready windows matching `Queue.claim` eligibility and the default
+Verification plans reviewed sources automatically. For existing active sources
+without tasks, run `uv run permits sources plan --all`. The query below
+lists only ready windows matching `Queue.claim` eligibility and the default
 or slower host budget. It excludes exhausted attempts, future retry times, paused
 hosts, indefinite incident holds, missing host rows, and inactive sources.
 

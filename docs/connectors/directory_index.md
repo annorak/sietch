@@ -15,7 +15,7 @@ permits sources add \
   --config '{"filename_pattern":"(?i)^issued-.*\\.pdf$","max_depth":2,"publisher_page":"https://town.example.test/permit-reports"}'
 ```
 
-The discovery worker compares the publisher's name with the issuer. If the index lacks a publisher heading, supply a `publisher_page` that names the issuer and links directly to the configured directory. The probe also needs a matching file or an in-scope subdirectory. Check `permits sources show <source-id>` for the decision, then run `permits sources plan <source-id>` on a verified source.
+The discovery worker compares the publisher's name with the issuer. If the index lacks a publisher heading, supply a `publisher_page` that names the issuer and links directly to the configured directory. The probe also needs a matching file or an in-scope subdirectory. The worker plans the first tasks when verification succeeds. Check `permits sources show <source-id>` for the result.
 
 | Setting | Behavior |
 | --- | --- |

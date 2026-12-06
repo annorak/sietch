@@ -385,7 +385,7 @@ def test_replanned_arcgis_snapshot_supersedes_completed_upper_bound(db, monkeypa
         r for r in run_tier1(db, "portal") if r.name == "total_reconciles"
     ).passed
     db.execute("UPDATE sources SET status='done'")
-    assert plan_source(db, "portal", queue, cutoff) == 1
+    assert plan_source(db, "portal", queue, cutoff).added == 1
     full = queue.claim("http", "v3")
     assert full.params == {"as_of": cutoff.isoformat()}
     assert queue.finish(full, Result(Outcome.DONE, expected_count=5, saved_count=5))

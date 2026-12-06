@@ -1,6 +1,7 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import date
+from functools import partial
 from time import monotonic
 
 import psycopg
@@ -9,7 +10,7 @@ from psycopg.rows import class_row
 from typer.testing import CliRunner
 
 from permits.cli import app
-from permits.cli.source_operations import get_source
+from permits.cli.planning import get_source, plan_source
 from permits.core.models import (
     Candidate,
     Outcome,
@@ -33,7 +34,12 @@ def discovery_queue(db):
     db.execute("UPDATE sources SET host = 'catalog.test' WHERE source_id = 'portal'")
     db.commit()
     db.autocommit = True
-    return Queue(db, max_claim_seconds=600, backfill_as_of=CUTOFF)
+    return Queue(
+        db,
+        max_claim_seconds=600,
+        backfill_as_of=CUTOFF,
+        on_source_verified=partial(plan_source, mode="initial"),
+    )
 
 
 @pytest.mark.parametrize("legacy_kind", [None, "obsolete_search"])
@@ -154,7 +160,7 @@ def test_verified_probe_registers_source_without_claiming_coverage(discovery_que
         status="verified",
         reason="Public permit records and publisher confirmed",
         platform="socrata",
-        config={"dataset_id": "abcd-1234"},
+        config={"base_url": "https://redirect.test", "dataset_id": "abcd-1234"},
         final_url="https://redirect.test/resource/abcd-1234.json",
         earliest_date="2001-01-01",
         reported_total=17,
@@ -188,6 +194,82 @@ def test_verified_probe_registers_source_without_claiming_coverage(discovery_que
     assert db.execute(
         "SELECT min_interval_ms FROM hosts WHERE host = 'redirect.test'"
     ).fetchone() == (1000,)
+    assert db.execute(
+        "SELECT kind, status FROM tasks WHERE source_id = 'discovery-1'"
+    ).fetchall() == [("snapshot", "ready")]
+
+
+def test_verified_source_without_earliest_date_waits_for_review(discovery_queue, db):
+    find(discovery_queue, db, candidate(platform_guess="accela"))
+    task = discovery_queue.claim("discovery", "verifier")
+    decision = Verification(
+        status="verified",
+        reason="Public module search verified",
+        platform="accela",
+        config={"modules": {"Building": "https://data.test/permits"}},
+    )
+    assert discovery_queue.finish(task, Result(Outcome.DONE, verification=decision))
+    assert db.execute("SELECT status FROM candidates").fetchone() == ("verified",)
+    assert db.execute(
+        "SELECT status FROM sources WHERE source_id='discovery-1'"
+    ).fetchone() == ("paused",)
+    assert db.execute(
+        "SELECT reason FROM ops_source_events WHERE source_id='discovery-1' "
+        "ORDER BY event_id DESC LIMIT 1"
+    ).fetchone() == (
+        "Planning failed: Accela requires an evidenced earliest date for Building",
+    )
+    assert db.execute(
+        "SELECT count(*) FROM tasks WHERE source_id='discovery-1'"
+    ).fetchone() == (0,)
+    find(discovery_queue, db, candidate(url="https://login.test/permits"), index=2)
+    blocked = discovery_queue.claim("discovery", "verifier")
+    assert discovery_queue.finish(
+        blocked, Result(Outcome.BLOCKED, note="Login required")
+    )
+    assert db.execute(
+        "SELECT status, (SELECT count(*) FROM records_requests) FROM cells"
+    ).fetchone() == ("searching", 0)
+
+
+def test_root_insert_failure_rolls_back_verification_and_can_retry(discovery_queue, db):
+    find(discovery_queue, db, candidate())
+    task = discovery_queue.claim("discovery", "verifier")
+    result = Result(
+        Outcome.DONE,
+        verification=Verification(
+            status="verified",
+            reason="Public",
+            platform="socrata",
+            config={
+                "base_url": "https://data.test",
+                "dataset_id": "abcd-1234",
+                "date_field": "issued",
+            },
+            earliest_date="2021-01-01",
+        ),
+    )
+    db.execute(
+        "ALTER TABLE tasks ADD CONSTRAINT reject_last_root CHECK (kind <> 'reconcile')"
+    )
+    with pytest.raises(psycopg.errors.CheckViolation, match="reject_last_root"):
+        discovery_queue.finish(task, result)
+    assert db.execute("SELECT status FROM candidates").fetchone() == ("new",)
+    assert db.execute(
+        "SELECT status, worker_id FROM tasks WHERE task_id=%s", (task.task_id,)
+    ).fetchone() == ("running", "verifier")
+    assert (
+        db.execute(
+            "SELECT source_id FROM sources WHERE source_id='discovery-1'"
+        ).fetchone()
+        is None
+    )
+    db.execute("ALTER TABLE tasks DROP CONSTRAINT reject_last_root")
+    assert discovery_queue.finish(task, result)
+    assert not discovery_queue.finish(task, result)
+    assert db.execute(
+        "SELECT kind FROM tasks WHERE source_id='discovery-1' ORDER BY kind"
+    ).fetchall() == [("reconcile",), ("undated",), ("window",)]
 
 
 def test_stale_verifier_has_no_effect(discovery_queue, db):
@@ -230,13 +312,22 @@ def test_candidate_failures_keep_shared_verifier_active(discovery_queue, db, out
     )
 
 
-def test_blocked_candidate_does_not_override_other_public_source(discovery_queue, db):
+@pytest.mark.parametrize(
+    ("source_status", "cell_status", "drafts"),
+    [("active", "searching", 0), ("paused", "blocked", 1)],
+)
+def test_blocked_candidate_checks_public_alternative_status(
+    discovery_queue, db, source_status, cell_status, drafts
+):
     db.execute("INSERT INTO source_cells VALUES ('portal', 'city', 'test_type')")
     find(discovery_queue, db, candidate())
     task = discovery_queue.claim("discovery", "verifier")
+    db.execute(
+        "UPDATE sources SET status=%s WHERE source_id='portal'", (source_status,)
+    )
     discovery_queue.finish(task, Result(Outcome.BLOCKED, note="Login required"))
-    assert db.execute("SELECT status FROM cells").fetchone() == ("searching",)
-    assert db.execute("SELECT count(*) FROM records_requests").fetchone() == (0,)
+    assert db.execute("SELECT status FROM cells").fetchone() == (cell_status,)
+    assert db.execute("SELECT count(*) FROM records_requests").fetchone() == (drafts,)
 
 
 def test_blocked_affects_only_explicit_active_cells(discovery_queue, db):

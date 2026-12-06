@@ -31,6 +31,7 @@ docker compose logs --tail=30 grafana prometheus
 permits report progress
 permits report coverage --permit-type building
 permits report sources
+permits review list
 permits tasks list --status dead --limit 50
 permits hosts list
 permits requests due
@@ -271,6 +272,10 @@ Use the committer identity for the last command. It prints its Postgres PID befo
 
 ### P9. Rerun a source
 
+After deploying automatic planning, run `permits sources plan --all` to recover active sources that have no tasks. The command skips platforms disabled in this environment and reports how many tasks it added for each platform it checked. You can rerun it after an interruption.
+
+After a connector version changes, use `replan` to add any tasks its new plan requires.
+
 ```sh
 permits sources replan "$SOURCE"
 ```
@@ -286,12 +291,12 @@ permits tasks reopen --source "$SOURCE" --all
 ```sh
 permits cells generate
 permits sources add --issuer "$ISSUER" --platform "$PLATFORM" --config "$CONFIG_JSON" --cells "$CELLS"
-permits sources verify "$SOURCE"
 permits sources show "$SOURCE"
-permits sources plan "$SOURCE"
 ```
 
-Use the ID printed by `sources add`. Supply `--url` if the config has neither a single URL nor a base URL. Use comma-separated permit types in `CELLS` or `issuer_id:permit_type` for a different issuing authority. A discovery worker runs the probe. Wait for verification to succeed before planning.
+Use the ID printed by `sources add`. Supply `--url` if the config has neither a single URL nor a base URL. Use comma-separated permit types in `CELLS` or `issuer_id:permit_type` for a different issuing authority. A discovery worker runs the probe and plans the download tasks when it verifies the source. F1 registry entries follow the same path. Use `permits sources verify "$SOURCE"` to retry a failed verification.
+
+Run `permits review list` for candidates awaiting verification review and sources paused by a planning error. Each entry includes the source ID and the reason. If a connector needs a reviewed start date, confirm the earliest available records with the publisher and record that date in `sources.date_from`. Once you have corrected the cause and are ready for collection to start, run `permits sources resume "$SOURCE"`. A successful retry releases the hold and queues any missing tasks in the same transaction. A failed retry updates the reason and keeps the source paused.
 
 ### P11. Add a connector
 
@@ -325,3 +330,5 @@ Forward the original notice to counsel and the owner the same day. Preserve obje
 5. In your private monitoring stack, scrape the annotated worker and ops-metrics pods. Configure kube-state-metrics for container restart totals. Configure the CloudWatch exporter for RDS CPUUtilization and FreeStorageSpace with the DBInstanceIdentifier dimension. Update the storage denominator if you resize the 100 GiB RDS volume. Keep the Grafana and Prometheus endpoints private.
 6. Route `severity=page` to the on-call pager and `severity=ticket` to the ticket receiver in both Grafana and Alertmanager. Supply contact secrets through the deployment secret store. The local receivers log test notifications. Verify production routing with the on-call owner before enabling collection.
 7. Confirm encrypted storage, CloudTrail raw write/delete events, S3 versioning, RDS point-in-time recovery and image scanning in the target account. Use the locked release image. Workers keep conditional upload access; only the committer writes the warehouse. [Infrastructure deployment and recovery](../infra/README.md)
+
+For a discovery worker with a restricted database login, grant `SELECT (source_id, event_id, reason)` and `UPDATE (reason)` on `ops_source_events`. The worker records the planning error on the pause event. It also checks for planning holds before drafting a records request because the verified source still provides public access.

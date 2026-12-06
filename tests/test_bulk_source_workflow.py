@@ -207,8 +207,7 @@ def test_mock_source_completes_through_worker(db, database_url, monkeypatch):
                 json.loads(permits("sources", "show", source_id))["config"]["scenario"]
                 == "source-workflow"
             )
-            permits("sources", "plan", source_id)
-            permits("sources", "replan", source_id)
+            assert "added 0 missing tasks" in permits("sources", "replan", source_id)
             permits("sources", "pause", source_id)
             permits("worker", "--lane", "http")
             assert db.execute(

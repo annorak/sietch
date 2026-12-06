@@ -11,10 +11,10 @@ from psycopg.rows import dict_row
 from pydantic import TypeAdapter
 
 from permits.cli.fetches import read_fetches
+from permits.cli.planning import get_source, plan_source
 from permits.cli.source_operations import (
     add_source,
-    get_source,
-    plan_source,
+    plan_unplanned_sources,
     set_source_paused,
     verify_source,
 )
@@ -125,16 +125,36 @@ def verify(ctx: typer.Context, source_id: str) -> None:
 def _plan(ctx: typer.Context, source_id: str) -> None:
     try:
         with _connect(ctx) as db:
-            count = plan_source(db, source_id, _queue(ctx, db), ctx.obj.backfill_as_of)
+            result = plan_source(db, source_id, _queue(ctx, db), ctx.obj.backfill_as_of)
     except ValueError as error:
         raise typer.BadParameter(str(error)) from error
-    typer.echo(f"{source_id}: added {count} missing tasks")
+    if result.error is not None:
+        typer.echo(f"{source_id}: needs review: {result.error}")
+    else:
+        typer.echo(f"{source_id}: added {result.added} missing tasks")
 
 
 @sources_app.command("plan")
-def plan(ctx: typer.Context, source_id: str) -> None:
-    """Plan initial tasks without duplicating previous work."""
-    _plan(ctx, source_id)
+def plan(
+    ctx: typer.Context,
+    source_id: Annotated[str | None, typer.Argument()] = None,
+    all_sources: Annotated[
+        bool, typer.Option("--all", help="Plan every active source with no tasks.")
+    ] = False,
+) -> None:
+    """Plan one source or recover active sources without task history."""
+    if all_sources == (source_id is not None):
+        raise typer.BadParameter("Supply either a source ID or --all")
+    if source_id is not None:
+        _plan(ctx, source_id)
+        return
+    with _connect(ctx) as db:
+        db.autocommit = True
+        counts = plan_unplanned_sources(db, _queue(ctx, db), ctx.obj)
+    total = sum(platform["tasks_added"] for platform in counts.values())
+    typer.echo(
+        json.dumps({"by_platform": counts, "tasks_added": total}, sort_keys=True)
+    )
 
 
 @sources_app.command("replan")
@@ -153,7 +173,7 @@ def _pause(
                 source_id,
                 paused=paused,
                 reason=reason,
-                empty_month_neighbor_threshold=ctx.obj.empty_month_neighbor_threshold,
+                settings=ctx.obj,
             )
     except ValueError as error:
         raise typer.BadParameter(str(error)) from error

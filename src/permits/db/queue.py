@@ -97,6 +97,8 @@ class Queue:
         backfill_as_of: date | None = None,
         disabled_platforms: frozenset[str] = frozenset(),
         on_source_finished: Callable[[Connection, str], object] | None = None,
+        on_source_verified: Callable[[Connection, str, "Queue", date], object]
+        | None = None,
     ) -> None:
         """Use a worker-owned connection that is idle between queue operations."""
         if not 0 < max_claim_seconds < inf:
@@ -106,6 +108,7 @@ class Queue:
         self._backfill_as_of = backfill_as_of
         self._disabled_platforms = sorted(disabled_platforms)
         self._on_source_finished = on_source_finished
+        self._on_source_verified = on_source_verified
 
     def enqueue(
         self, source: Source, specs: list[TaskSpec], *, reopen_done: bool = False
@@ -455,7 +458,11 @@ class Queue:
                             "A completed verification requires probe evidence"
                         )
                     apply_verification(
-                        self._connection, task, verification, self._backfill_as_of
+                        self._connection,
+                        task,
+                        verification,
+                        self._backfill_as_of,
+                        self._plan_verified_source,
                     )
             else:
                 if verifier is not None:
@@ -488,6 +495,15 @@ class Queue:
                 self._check_finished(task.source_id)
         result.outcome = outcome
         return True
+
+    def _plan_verified_source(self, source_id: str) -> None:
+        if self._on_source_verified is None or self._backfill_as_of is None:
+            raise ValueError(
+                "Verifying a source requires its planner and BACKFILL_AS_OF"
+            )
+        self._on_source_verified(
+            self._connection, source_id, self, self._backfill_as_of
+        )
 
     def _apply_policy(self, task: Task, policy: _Policy, reason: str) -> None:
         """Under the source lock, count only terminal item transitions in commit order."""
