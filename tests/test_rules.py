@@ -49,7 +49,10 @@ def xx_rules():
                 },
             ],
             "not_applicable": [
-                {"when": {"kind": "municipality"}, "permit_types": ["electrical"]}
+                {
+                    "when": {"kind": "municipality"},
+                    "permit_types": ["electrical"],
+                }
             ],
         }
     )
@@ -219,3 +222,118 @@ def test_offline_validation_command_needs_no_settings_or_db(tmp_path):
     (tmp_path / "XX.yaml").write_text("state: [malformed")
     result = CliRunner().invoke(cells_app, ["validate", "--rules-dir", str(tmp_path)])
     assert result.exit_code == 2, result.output
+
+
+@pytest.fixture
+def us_rules():
+    return StateRules.model_validate(
+        {
+            "state": "US",
+            "rules": [
+                {
+                    "when": {"in_building_permit_survey": True},
+                    "expect": ["building"],
+                    "note": "Census https://www.census.gov/construction/bps/about.html",
+                }
+            ],
+        }
+    )
+
+
+def test_national_rules_apply_to_state_issuers(issuer, us_rules):
+    assert expected_permit_types(issuer, us_rules, in_building_permit_survey=True) == {
+        "building"
+    }
+    assert (
+        expected_permit_types(issuer, us_rules, in_building_permit_survey=False)
+        == set()
+    )
+
+
+@pytest.mark.parametrize("note", [None, "Research says no authority", " "])
+def test_baseline_exclusion_requires_citation(tmp_path, us_rules, note):
+    import yaml
+
+    (tmp_path / "US.yaml").write_text(
+        yaml.safe_dump(us_rules.model_dump(exclude_none=True))
+    )
+    (tmp_path / "XX.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "state": "XX",
+                "rules": [],
+                "not_applicable": [
+                    {
+                        "when": {"kind": "municipality"},
+                        "permit_types": ["building"],
+                        "note": note,
+                    }
+                ],
+            }
+        )
+    )
+    with pytest.raises(ValueError):
+        load_rules(tmp_path, {"building"})
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "Zoning only https://example.test/authority",
+        "Building permits belong to the county; statute: ORS 455.020",
+    ],
+)
+def test_baseline_exclusion_accepts_url_or_statute(tmp_path, us_rules, note):
+    import yaml
+
+    (tmp_path / "US.yaml").write_text(
+        yaml.safe_dump(us_rules.model_dump(exclude_none=True))
+    )
+    (tmp_path / "XX.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "state": "XX",
+                "rules": [],
+                "not_applicable": [
+                    {
+                        "when": {"kind": "municipality"},
+                        "permit_types": ["building"],
+                        "note": note,
+                    }
+                ],
+            }
+        )
+    )
+    assert set(load_rules(tmp_path, {"building"})) == {"US", "XX"}
+
+
+def test_shipped_national_baseline_only_expects_building(issuer):
+    rules = load_rules(
+        Path("config/rules"), load_taxonomy(Path("config/taxonomy.yaml")).codes
+    )
+    assert expected_permit_types(
+        issuer, rules["US"], in_building_permit_survey=True
+    ) == {"building"}
+
+
+def test_national_exclusions_also_need_evidence(tmp_path):
+    (tmp_path / "US.yaml").write_text(
+        "state: US\nrules: []\nnot_applicable:\n"
+        "  - when: {kind: county}\n    permit_types: [building]\n"
+    )
+    with pytest.raises(ValueError, match="citation"):
+        load_rules(tmp_path, {"building"})
+
+
+@pytest.mark.parametrize(
+    "note",
+    [None, "Uncited national authority", "https://example.test/authority", "§abc"],
+)
+def test_national_expectations_require_reason_and_citation(tmp_path, us_rules, note):
+    import yaml
+
+    data = us_rules.model_dump(exclude_none=True)
+    data["rules"][0]["note"] = note
+    (tmp_path / "US.yaml").write_text(yaml.safe_dump(data))
+    with pytest.raises(ValueError):
+        load_rules(tmp_path, {"building"})

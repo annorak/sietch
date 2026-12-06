@@ -1,0 +1,11 @@
+# Census methodology reviewed 2026-12-06.
+state: US
+rules:
+  - when: {in_building_permit_survey: true}
+    expect: [building]
+    note: >-
+      Census tracks places that authorize new private residential construction.
+      Its frame includes offices that issue only zoning permits. Check local authority
+      when investigating the expected building cell.
+      https://www.census.gov/construction/bps/methodology.html
+not_applicable: []

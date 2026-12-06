@@ -40,6 +40,8 @@ psql "$DATABASE_URL" -c 'SELECT checked_at, inventory_at, missing_objects, orpha
 
 The reporter commits one snapshot per UTC hour. A rerun in that hour returns the stored snapshot. Use `permits report coverage` for a fresh coverage query. To inspect a reporter execution, run `kubectl -n "$NAMESPACE" get jobs --sort-by=.metadata.creationTimestamp`, then `kubectl -n "$NAMESPACE" logs "job/$JOB"`.
 
+`permits report coverage` lists every state, DC, and territory missing its jurisdiction rules file under `missing_rules`. The `issuers` count includes registered issuers with zero cells. A zero count means the registry has no issuers assigned to that jurisdiction. `unruled_issuers` sums these counts across jurisdictions, even with a permit-type filter. For a restricted reporting role, apply migration `0022_issuer_inventory` and rerun `deploy/monitoring/provision-readers.sql` to grant access to the aggregate view.
+
 ## Generate the M1 sign-off report
 
 Use the operator connection for the backfill. Apply migrations and finish manifest commits before running the checks. Set `BACKFILL_AS_OF` to the cutoff used by the crawl.
@@ -100,12 +102,18 @@ After a source drains, open the `task_states` check to see its unresolved task I
 
 Run `permits report signoff --review review.yaml --output signoff.md` to include human evidence. The review's `backfill_as_of` must match the configured cutoff. Supply only decisions someone has made. The report accepts a filed request or a written decision for each blocked, partial, or no-online-source cell. A draft alone leaves the cell red.
 
+Each jurisdiction missing a rules file blocks the coverage signoff, even if it has zero registered issuers. Record each approved exception in `missing_rules_waivers` with the jurisdiction code, reviewer, and reason. The report continues to list waived jurisdictions and their issuer counts. If you generated cells with `--rules-dir`, pass the same directory to both reports.
+
 For a bulk source with a known limitation, record the missing history or omitted records in `bulk_review.history_gap`. Supply `date_from` and `date_to` only for a documented interval. Tier 1 checks that a successful file task exists for each declared URL and format. The source can finish while the linked cell remains `partial`. The cell retains the limitation when checks rerun. Review the combined sources and resolve each recorded gap when additional records establish full coverage.
 
 Use `permits requests new --issuer "$ISSUER" --types "$TYPE" --all-history` to draft a request from the earliest available record through the cutoff. The tracker leaves the start date open. A complete receipt for the whole request can satisfy that range. The command creates a local draft for coordinator review.
 
 ```yaml
 backfill_as_of: 2024-12-31  # Example only. Use the crawl's configured cutoff.
+missing_rules_waivers:
+  - state: AK
+    reviewer: Example reviewer
+    reason: Statewide delegation review is deferred for this cutoff. See review record 42.
 coverage:
   publication:
     published_by: Example reviewer

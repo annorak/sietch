@@ -3,12 +3,16 @@
 import json
 from collections import Counter
 from datetime import timedelta
+from pathlib import Path
 from typing import Annotated, Any
 
 import psycopg
 import typer
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+
+from permits.cli.cells import DEFAULT_RULES
+from permits.discovery.issuers import STATE_FIPS
 
 type Report = dict[str, Any]
 type ReportConnection = psycopg.Connection[Report]
@@ -55,6 +59,14 @@ def report_coverage(
     permit_type: Annotated[
         str | None, typer.Option(help="Limit cells to one permit type.")
     ] = None,
+    rules_dir: Annotated[
+        Path,
+        typer.Option(
+            exists=True,
+            file_okay=False,
+            help="Directory of reviewed jurisdiction rules.",
+        ),
+    ] = DEFAULT_RULES,
 ) -> None:
     """Report queue progress and plain and population-weighted cell coverage."""
     with psycopg.connect(
@@ -63,8 +75,28 @@ def report_coverage(
         row_factory=dict_row,
     ) as db:
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-        report = {"tasks": _get_tasks(db), **_get_coverage(db, permit_type)}
+        unruled = unruled_issuer_counts(db, rules_dir)
+        report = {
+            "tasks": _get_tasks(db),
+            **_get_coverage(db, permit_type),
+            "missing_rules": [
+                {"state": state, "issuers": count} for state, count in unruled.items()
+            ],
+            "unruled_issuers": sum(unruled.values()),
+        }
     typer.echo(json.dumps(report))
+
+
+def unruled_issuer_counts(db: ReportConnection, rules_dir: Path) -> dict[str, int]:
+    counts = {
+        row["state"]: row["issuers"]
+        for row in db.execute("SELECT state, issuers FROM ops_monitor_issuers")
+    }
+    return {
+        state: counts.get(state, 0)
+        for state in sorted(STATE_FIPS.values())
+        if not (rules_dir / f"{state}.yaml").is_file()
+    }
 
 
 def _get_tasks(db: ReportConnection) -> list[Report]:

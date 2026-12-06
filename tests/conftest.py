@@ -5,7 +5,17 @@ from contextlib import closing
 import pytest
 
 from permits.core.config import Settings
+from permits.discovery.issuers import STATE_FIPS
 from permits.storage.client import create_s3_client
+
+
+@pytest.fixture
+def reviewed_rules_dir(tmp_path):
+    directory = tmp_path / "config" / "rules"
+    directory.mkdir(parents=True)
+    for state in STATE_FIPS.values():
+        (directory / f"{state}.yaml").write_text(f"state: {state}\nrules: []\n")
+    return directory
 
 
 @pytest.fixture(scope="session")

@@ -56,7 +56,7 @@ Package initializers mark namespaces. The three exceptions, `cli`, `discovery.fi
 | `db.recall` | Freezes the recall sample and its evidence, imports findings, and supplies the signoff measurement. |
 | `discovery.verify` | Calls a matched connector's probe and checks the issuer and access evidence before a candidate can become a source. Ambiguous identity goes to review. |
 | `discovery.fingerprints` | Matches reviewed URL and page markers to a possible platform for verification. |
-| `discovery.rules` | Applies reviewed state rules and issuer attributes to determine expected permit types. |
+| `discovery.rules` | Applies national expectations and jurisdiction rules to issuer attributes and BPS membership to determine expected permit types. |
 | `requests.tracker` | Tracks coordinator updates and follow-up dates. For a received file, it uses raw storage and staging to record the request, operator and note. |
 | `requests.templates` | Renders correspondence for an operator to review against the chosen federal or state law. |
 | `checks.tier1` | Checks slice counts, date windows, empty months and task states. Socrata and ArcGIS also reconcile saved rows and exclusions with the unfiltered source count using the same root plan as the collectors. |

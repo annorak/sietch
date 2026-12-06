@@ -659,7 +659,8 @@ Hand-written configuration lives in `config/` and changes only through reviewed 
 | File | What it holds | Who edits it |
 |---|---|---|
 | `config/taxonomy.yaml` | Permit families and codes (8.4) | Taxonomy reviewer |
-| `config/rules/<STATE>.yaml` | Which kinds of issuers issue which permit types in that state (10.3) | Engineers, from state research |
+| `config/rules/US.yaml` | Expectations supported by national evidence, evaluated for every issuer (10.3) | Engineers, from national sources |
+| `config/rules/<STATE>.yaml` | Additional expectations and cited exceptions for a state, DC or territory (10.3) | Engineers, from jurisdiction research |
 | `config/agencies/<CODE>.yaml` | Agencies found by research: one file per state, DC and territory, plus `US.yaml` for federal agencies the inventory misses (10.2) | Researchers |
 | `config/sources/federal.yaml` and `config/sources/states/<STATE>.yaml` | Sources we already know about, with the cells each covers. This is the F1 aggregation registry (10.4). | Engineers |
 | `config/fingerprints.yaml` | URL patterns and page markers for each platform (10.5) | Connector authors |
@@ -1068,7 +1069,7 @@ You can't search directly for "all permit sources." First list everyone who **is
 | Level | Seed list | What we take from it |
 |---|---|---|
 | Local | Census Organization Public Use File (2025), a database of every US state and local government and its major agencies | Counties, municipalities, townships and special districts, with Census IDs. School districts are dropped (they don't issue permits). |
-| Local | Census Building Permits Survey place list | Which places issue building permits. Census builds this list by surveying all active governments to find which have permit systems. |
+| Local | Census Building Permits Survey place list | Match each permit office to its issuer for the national building expectation. The frame includes some places that use zoning permits for residential construction. [Census survey methodology](https://www.census.gov/construction/bps/methodology.html) |
 | All | CISA's official list of `.gov` domains (updated daily, includes city, county, tribal and special district domains) | Official websites, matched to issuers by name, city and state. Many governments use `.us`, `.org` or `.com` instead, so expect gaps. |
 | Federal | Federal Environmental Review and Authorization Inventory (a spreadsheet of common federal permits and approvals, and the agency and bureau that issues each) | Federal issuers and their permit types |
 | Federal | Our own short list of agencies the inventory doesn't cover (for example, FCC licenses) | Remaining federal issuers |
@@ -1082,7 +1083,9 @@ Federal and state seeding is mostly manual research: dozens of federal agencies 
 
 ### 10.3 Step 2: rules turn issuers into cells
 
-Rules live in `config/rules/<STATE>.yaml`, one file per state, because who issues what differs by state (septic permits might be issued by counties in one state and by a state agency in the next). This is an illustrative file for a made-up state `XX`, not real rules:
+`permits cells generate` evaluates `config/rules/US.yaml` for every issuer. Each matched Census Building Permits Survey place gets an expected `building` cell. Discovery still has to establish who publishes records and which years they cover.
+
+The generator then applies `config/rules/<STATE>.yaml` for the issuer's jurisdiction. A state can add expectations or withdraw a baseline expectation through a matching `not_applicable` entry. In the entry's `note`, give the reason followed by an official URL or `statute: <citation>`. An explicit agency assignment independently establishes an expected cell. The following file illustrates the rule syntax for a fictional jurisdiction, `XX`. Each additional permit type in an actual file needs jurisdiction-specific evidence.
 
 ```yaml
 state: XX
@@ -1101,7 +1104,7 @@ not_applicable:
     permit_types: [air_operating_title_v, npdes_discharge]
 ```
 
-Generating cells is deterministic: `permits cells generate` reads issuers and rules and inserts every expected cell with status `expected`. Run it again after a rule change and it only adds or retires cells; it never touches cells that already have a final status.
+New cells start in `expected`. Regeneration preserves final statuses and their evidence. Use `permits report coverage` to see each jurisdiction that lacks a rules file, including those with zero known issuers. A jurisdiction remains unruled even when national rules or agency assignments produce cells there. Signoff requires a rules file or a documented waiver for each jurisdiction. Follow the [jurisdiction research skill](.agents/skills/research-state/SKILL.md) to add one jurisdiction.
 
 ### 10.4 Step 3: finders, cheapest first
 

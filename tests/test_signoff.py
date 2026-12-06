@@ -46,7 +46,8 @@ REVIEW = {
 
 
 @pytest.fixture
-def signoff(db, database_url, monkeypatch, tmp_path):
+def signoff(db, database_url, monkeypatch, tmp_path, reviewed_rules_dir):
+    monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("DATABASE_URL", database_url)
     monkeypatch.setenv("BACKFILL_AS_OF", AS_OF)
     monkeypatch.setenv("PERMITS_ENV", "local")
@@ -798,3 +799,58 @@ def test_failed_atomic_write_keeps_the_previous_report(
     assert result.exit_code == 2
     assert output.read_text() == "Previous complete report"
     assert list(tmp_path.glob(".report.md.*")) == []
+
+
+def test_missing_rules_block_otherwise_green_signoff_until_each_is_waived(
+    db, signoff, reviewed_rules_dir
+):
+    review, _ = signoff
+    for state in ("OK", "AK", "GU", "DC"):
+        (reviewed_rules_dir / f"{state}.yaml").unlink()
+    db.execute(
+        "INSERT INTO issuers(issuer_id,level,kind,name,state_code,seed_source) "
+        "VALUES ('no-cells','state','state_agency','Fixture Agency','AK','fixture')"
+    )
+    result = invoke(review)
+    assert result.exit_code == 1
+    gate(result, "Coverage targets and publication", green=False)
+    assert result.output.count("- [x] GREEN ") == 6
+    for state, count in (("OK", 1), ("AK", 1), ("GU", 0), ("DC", 0)):
+        assert f"Unruled issuers in {state} | {count} |" in result.output
+    assert "2 issuers across 4 jurisdictions" in result.output
+    waivers = [
+        {
+            "state": state,
+            "reviewer": "Fixture Owner",
+            "reason": f"Research deferred for {state}.",
+        }
+        for state in ("OK", "AK", "GU", "DC")
+    ]
+    update_review(review, missing_rules_waivers=waivers[:-1])
+    assert invoke(review).exit_code == 1
+    update_review(review, missing_rules_waivers=waivers)
+    result = invoke(review)
+    assert result.exit_code == 0, result.output or repr(result.exception)
+    assert "WAIVED by Fixture Owner: Research deferred for DC." in result.output
+    assert "Unruled issuers in DC | 0 |" in result.output
+    custom_rules = review.parent / "reviewed-rules"
+    (review.parent / "config" / "rules").rename(custom_rules)
+    assert invoke(review, "--rules-dir", str(custom_rules)).exit_code == 0
+
+
+@pytest.mark.parametrize("change", ["reviewer", "reason", "state", "duplicate"])
+def test_missing_rules_waiver_requires_complete_unique_jurisdiction_review(
+    signoff, change
+):
+    review, _ = signoff
+    waiver = {"state": "OK", "reviewer": "Owner", "reason": "Research deferred."}
+    if change in {"reviewer", "reason"}:
+        waiver[change] = " "
+    elif change == "state":
+        waiver[change] = "US"
+    update_review(
+        review, missing_rules_waivers=[waiver] * (2 if change == "duplicate" else 1)
+    )
+    result = invoke(review)
+    assert result.exit_code == 2
+    assert "--review" in result.output

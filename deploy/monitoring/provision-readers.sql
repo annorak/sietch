@@ -17,7 +17,7 @@ SELECT format('GRANT CONNECT ON DATABASE %I TO permits_monitor, permits_metrics_
               current_database()) \gexec
 GRANT USAGE ON SCHEMA public TO permits_monitor, permits_metrics_reader, permits_reporter;
 GRANT SELECT ON ops_monitor_tasks, ops_monitor_task_hours, ops_monitor_sources,
-  ops_monitor_source_hours, ops_monitor_source_backlogs, ops_monitor_coverage,
+  ops_monitor_source_hours, ops_monitor_source_backlogs, ops_monitor_coverage, ops_monitor_issuers,
   ops_monitor_hosts, ops_monitor_storage, ops_monitor_requests,
   ops_monitor_dead_tasks_hour, ops_monitor_history, ops_monitor_phase_etas,
   ops_monitor_checks, ops_monitor_reconciliation, ops_monitor_source_changes,

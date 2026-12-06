@@ -14,6 +14,7 @@ from pydantic import SecretStr
 from typer.testing import CliRunner
 
 from permits.cli import reports
+from permits.discovery.issuers import STATE_FIPS
 
 pytest_plugins = ("test_migrations",)
 
@@ -318,3 +319,53 @@ def test_restricted_roles_can_capture_events_and_publish_reports(db, database_ur
         finally:
             admin.execute(sql.SQL("DROP OWNED BY {}").format(role))
             admin.execute(sql.SQL("DROP ROLE {}").format(role))
+
+
+@pytest.mark.parametrize("cells", [False, True])
+def test_coverage_lists_all_missing_rules_independent_of_cells(
+    db, database_url, tmp_path, monkeypatch, cells
+):
+    monkeypatch.chdir(tmp_path)
+    rules = tmp_path / "config" / "rules"
+    rules.mkdir(parents=True)
+    (rules / "CA.yaml").write_text("state: CA\nrules: []\n")
+    (rules / "AK.yaml.example").write_text("state: AK\nrules: []\n")
+    db.execute("UPDATE issuers SET state_code='OK'")
+    db.execute(
+        "INSERT INTO issuers(issuer_id,level,kind,name,state_code,seed_source) VALUES "
+        "('no-cells','state','state_agency','Fixture Agency','AK','fixture'),"
+        "('federal','federal','federal_agency','Federal Fixture','OK','fixture'),"
+        "('ruled','local','municipality','Ruled Fixture','CA','fixture')"
+    )
+    if cells:
+        db.execute(
+            "INSERT INTO permit_types(code,family,name,description) "
+            "VALUES ('building','building_trades','Building','Fixture')"
+        )
+        db.execute(
+            "INSERT INTO cells(issuer_id,permit_type,status,evidence) VALUES "
+            "('city','building','covered','{\"generation\":{\"explicit\":true}}'),"
+            "('city','test_type','covered','{\"generation\":{\"baseline\":true}}')"
+        )
+    db.commit()
+    report = invoke(reports.report_coverage, database_url)
+    counts = {row["state"]: row["issuers"] for row in report["missing_rules"]}
+    assert set(counts) == set(STATE_FIPS.values()) - {"CA"}
+    assert counts["OK"] == counts["AK"] == 1
+    assert counts["DC"] == counts["GU"] == 0
+    assert report["unruled_issuers"] == 2
+    custom_rules = tmp_path / "reviewed-rules"
+    rules.rename(custom_rules)
+    app = typer.Typer()
+    app.command()(reports.report_coverage)
+    filtered = CliRunner().invoke(
+        app,
+        ["--permit-type", "absent", "--rules-dir", str(custom_rules)],
+        obj=context(database_url).obj,
+        catch_exceptions=False,
+    )
+    assert filtered.exit_code == 0, filtered.output
+    payload = json.loads(filtered.stdout)
+    assert payload["missing_rules"] == report["missing_rules"]
+    assert payload["unruled_issuers"] == 2
+    assert payload["coverage"]["covered_percent"] is None

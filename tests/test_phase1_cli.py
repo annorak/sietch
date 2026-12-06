@@ -60,6 +60,13 @@ def test_seed_files_to_grouped_report(
             ("CITY AND COUNTY OF SAN FRANCISCO", code)
             for code in ("building", "electrical", "mechanical", "plumbing")
         ]
+        assert db.execute(
+            "SELECT i.name, c.permit_type, c.status FROM cells c JOIN issuers i USING (issuer_id) "
+            "WHERE i.state_code IN ('CT', 'OK') ORDER BY i.name"
+        ).fetchall() == [
+            ("CITY OF TULSA", "building", "expected"),
+            ("TOWN OF TOLLAND", "building", "expected"),
+        ]
         before = db.execute(
             "SELECT * FROM cells ORDER BY issuer_id, permit_type"
         ).fetchall()

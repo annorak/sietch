@@ -14,7 +14,14 @@ import psycopg
 import typer
 import yaml
 from psycopg.rows import dict_row
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 from permits.checks.coverage_signoff import (
     FINAL_CELL_STATUSES,
@@ -35,7 +42,10 @@ from permits.checks.tier2 import (
     required_tier2_checks,
     source_config_sha256,
 )
+from permits.cli.cells import DEFAULT_RULES
+from permits.cli.reports import unruled_issuer_counts
 from permits.core.yaml import parse_yaml
+from permits.discovery.issuers import STATE_FIPS
 
 type Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 type Row = dict[str, Any]
@@ -61,6 +71,17 @@ class DecisionNotToFile(WrittenReview):
     permit_type: Text
 
 
+class MissingRulesWaiver(WrittenReview):
+    state: Text
+
+    @field_validator("state")
+    @classmethod
+    def jurisdiction_code(cls, value: str) -> str:
+        if value not in STATE_FIPS.values():
+            raise ValueError("state must be a US state, DC or territory code")
+        return value
+
+
 class SignoffReview(BaseModel):
     """Only explicit review decisions bound to the configured backfill belong here."""
 
@@ -68,11 +89,15 @@ class SignoffReview(BaseModel):
 
     backfill_as_of: date
     coverage: CoverageReview | None = None
+    missing_rules_waivers: list[MissingRulesWaiver] = Field(default_factory=list)
     dead_task_acceptances: list[DeadTaskAcceptance] = Field(default_factory=list)
     decisions_not_to_file: list[DecisionNotToFile] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def unique_decisions(self) -> Self:
+        states = [waiver.state for waiver in self.missing_rules_waivers]
+        if len(set(states)) != len(states):
+            raise ValueError("Missing rules waivers must have unique states")
         task_keys = [
             (r.task_id, r.failure_event_id) for r in self.dead_task_acceptances
         ]
@@ -104,6 +129,14 @@ def report_signoff(
             help="Dated YAML coverage review and explicit acceptance decisions.",
         ),
     ] = None,
+    rules_dir: Annotated[
+        Path,
+        typer.Option(
+            exists=True,
+            file_okay=False,
+            help="Directory of reviewed jurisdiction rules.",
+        ),
+    ] = DEFAULT_RULES,
     output: Annotated[
         Path | None,
         typer.Option(dir_okay=False, help="Atomically write Markdown here."),
@@ -133,7 +166,7 @@ def report_signoff(
             "FROM cells c JOIN issuers i USING (issuer_id) WHERE c.retired_at IS NULL"
         ).fetchone()
         assert snapshot is not None
-        criteria = evaluate_signoff(db, evidence, settings.backfill_as_of)
+        criteria = evaluate_signoff(db, evidence, settings.backfill_as_of, rules_dir)
     scope = f"{snapshot['cells']} active cells across {snapshot['issuers']} issuers"
     if snapshot["jurisdictions"]:
         scope += f" ({', '.join(snapshot['jurisdictions'])})"
@@ -152,7 +185,10 @@ def report_signoff(
 
 
 def evaluate_signoff(
-    db: psycopg.Connection[Row], review: SignoffReview | None, as_of: date
+    db: psycopg.Connection[Row],
+    review: SignoffReview | None,
+    as_of: date,
+    rules_dir: Path = DEFAULT_RULES,
 ) -> list[Criterion]:
     """Evaluate one database snapshot without changing operational state."""
     cells = db.execute(
@@ -173,6 +209,32 @@ def evaluate_signoff(
     coverage_passed, coverage_details = evaluate_coverage(
         db, review.coverage if review else None, as_of, evidence
     )
+    unruled = unruled_issuer_counts(db, rules_dir)
+    waivers = (
+        {waiver.state: waiver for waiver in review.missing_rules_waivers}
+        if review
+        else {}
+    )
+    coverage_details.append(
+        (
+            "Jurisdiction rules inventory",
+            f"{sum(unruled.values())} issuers across {len(unruled)} jurisdictions",
+            "Missing rules files remain unknown scope even with explicit or baseline cells. Each jurisdiction needs a written waiver.",
+        )
+    )
+    for state, count in unruled.items():
+        waiver = waivers.get(state)
+        if waiver is None:
+            coverage_passed = False
+        coverage_details.append(
+            (
+                f"Unruled issuers in {state}",
+                str(count),
+                f"WAIVED by {waiver.reviewer}: {waiver.reason}"
+                if waiver
+                else "Missing written jurisdiction waiver",
+            )
+        )
     return [
         _final_cells(cells),
         _finished_sources(evidence.sources, tasks, evidence.latest, as_of),

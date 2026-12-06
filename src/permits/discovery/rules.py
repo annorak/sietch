@@ -1,5 +1,6 @@
-"""Reviewed state rules for expected issuer and permit-type cells."""
+"""National and jurisdiction rules for expected issuer and permit-type cells."""
 
+import re
 from pathlib import Path
 from typing import Annotated, Literal, Self
 
@@ -94,27 +95,72 @@ def load_rules(directory: Path, codes: set[str]) -> dict[str, StateRules]:
             raise ValueError(f"{path}: filename must match state {rules.state}")
         rules.validate_codes(codes)
         loaded[rules.state] = rules
+    national_codes = (
+        {code for rule in loaded["US"].rules for code in rule.expect}
+        if "US" in loaded
+        else set()
+    )
+    for state, definition in loaded.items():
+        if state == "US":
+            for expectation in definition.rules:
+                validate_rule_citation(expectation.note, scope=state)
+        for exclusion in definition.not_applicable:
+            if state == "US" or national_codes.intersection(exclusion.permit_types):
+                validate_rule_citation(exclusion.note, scope=state)
     return loaded
+
+
+def validate_rule_citation(note: str | None, *, scope: str) -> None:
+    """Require an explanation followed by a URL or an explicit statute citation."""
+    text = note or ""
+    citation = re.search(r"https?://\S+|statute:\s*\S.+", text, re.IGNORECASE)
+    if citation is None or not text[: citation.start()].strip(" .;:"):
+        raise ValueError(
+            f"{scope}: national expectations and baseline exclusions require "
+            "an explanatory note followed by an official URL or 'statute: <citation>'"
+        )
 
 
 def expected_permit_types(
     issuer: Issuer, rules: StateRules | Params, *, in_building_permit_survey: bool
 ) -> set[str]:
-    """Union matching expectations, then remove reviewed exclusions."""
+    """Return the permit types supported by one rules file for this issuer."""
     if not isinstance(rules, StateRules):
         rules = StateRules.model_validate(rules)
-    if (issuer.state_code or "US") != rules.state:
-        return set()
-    expected = {
-        code
-        for rule in rules.rules
-        if rule.when.matches(issuer, in_building_permit_survey)
-        for code in rule.expect
-    }
-    excluded = {
-        code
-        for rule in rules.not_applicable
-        if rule.when.matches(issuer, in_building_permit_survey)
-        for code in rule.permit_types
-    }
-    return expected - excluded
+    proofs = matching_expectations(
+        issuer, [rules], in_building_permit_survey=in_building_permit_survey
+    )
+    return {code for code, proof in proofs.get(rules.state, {}).items() if proof}
+
+
+def matching_expectations(
+    issuer: Issuer,
+    definitions: list[StateRules],
+    *,
+    in_building_permit_survey: bool,
+) -> dict[str, dict[str, list[Expectation]]]:
+    """Apply scopes in order; empty proof records an explicit exclusion."""
+    proofs: dict[str, dict[str, list[Expectation]]] = {}
+    for definition in definitions:
+        if definition.state != "US" and issuer.state_code != definition.state:
+            continue
+        matching: dict[str, list[Expectation]] = {}
+        matched = [
+            rule
+            for rule in definition.rules
+            if rule.when.matches(issuer, in_building_permit_survey)
+        ]
+        for rule in matched:
+            for code in rule.expect:
+                matching.setdefault(code, []).append(rule)
+        proofs[definition.state] = matching
+        excluded = {
+            code
+            for exclusion in definition.not_applicable
+            if exclusion.when.matches(issuer, in_building_permit_survey)
+            for code in exclusion.permit_types
+        }
+        for previous in proofs.values():
+            for code in excluded:
+                previous[code] = []
+    return proofs

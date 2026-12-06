@@ -17,7 +17,9 @@ from permits.storage.raw import RawStore
 pytest_plugins = ("test_migrations",)
 
 
-def test_committed_csv_to_m1_report(db, database_url, monkeypatch, tmp_path):
+def test_committed_csv_to_m1_report(
+    db, database_url, monkeypatch, tmp_path, reviewed_rules_dir
+):
     body = (
         b"number,issued,work,units\n"
         b"B-100,2020-04-01,New residential,3\n"
@@ -114,6 +116,8 @@ def test_committed_csv_to_m1_report(db, database_url, monkeypatch, tmp_path):
         "signoff",
         "--review",
         str(review),
+        "--rules-dir",
+        str(reviewed_rules_dir),
         "--output",
         str(report),
     )

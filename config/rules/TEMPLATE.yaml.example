@@ -8,12 +8,15 @@ not_applicable: []
 # TODO: Add verified state agencies to config/agencies/<STATE>.yaml using stable
 # short IDs, official names/websites and permit codes from config/taxonomy.yaml.
 # TODO: Research counties, municipalities, townships and districts independently.
-# BPS may include zoning-only offices. Verify building authority independently;
-# never infer trade or other local powers from BPS membership.
+# US.yaml establishes building discovery expectations for matched BPS issuers.
+# State rules add researched authority or remove this baseline for documented
+# exceptions such as zoning-only offices. A baseline exclusion's note must give
+# a reason followed by an official URL or "statute: <citation>".
+# BPS never establishes trade authority, source availability or record coverage.
 # Allowed when keys: kind, in_building_permit_survey, name_contains.
 # Omitted predicates impose no constraint. Never leave an empty when placeholder.
 # Rules use expect: [verified_code]; exclusions use permit_types: [verified_code].
-# Both may have note: "Official source URL and evidence for authority or absence."
+# Document the scope and supporting authority in each rule or exclusion's note.
 # TODO: Verify local delegation, consolidated governments and seed-name matches.
 # Geographic service areas and time-varying delegation cannot be encoded here.
 # Narrow to a documented entity or retain a TODO if the schema cannot express it.

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from collections.abc import Iterator
 from enum import StrEnum
 from pathlib import Path
 from typing import Annotated, Any
@@ -14,7 +15,12 @@ from psycopg.types.json import Jsonb
 
 from permits.core.models import Issuer
 from permits.db.taxonomy import load_taxonomy
-from permits.discovery.rules import StateRules, expected_permit_types, load_rules
+from permits.discovery.rules import (
+    StateRules,
+    load_rules,
+    matching_expectations,
+    validate_rule_citation,
+)
 
 cells_app = typer.Typer(no_args_is_help=True)
 DEFAULT_RULES = Path("config/rules")
@@ -24,6 +30,71 @@ DEFAULT_TAXONOMY = Path("config/taxonomy.yaml")
 class CellDimension(StrEnum):
     level = "level"
     state = "state"
+
+
+def _issuer_expectations(
+    row: dict[str, Any],
+    rules: dict[str, StateRules],
+    hashes: dict[str, str],
+    previous: dict[str, Any],
+) -> Iterator[tuple[str, dict[str, Any]]]:
+    """Combine current assignments and rules with proof retained for missing files."""
+    national = rules.get("US")
+    in_bps = row.pop("in_bps")
+    assigned: dict[str, list[str]] = {}
+    for assignment in row.pop("assignments"):
+        assigned.setdefault(assignment["permit_type"], []).append(
+            assignment["seed_source"]
+        )
+    issuer = Issuer(**row)
+    state = "US" if issuer.level == "federal" else issuer.state_code
+    scoped = rules.get(state) if state not in (None, "US") else None
+    proofs = matching_expectations(
+        issuer,
+        [definition for definition in (national, scoped) if definition is not None],
+        in_building_permit_survey=in_bps,
+    )
+    exclusions = (
+        scoped.not_applicable if scoped is not None and national is None else []
+    )
+    for exclusion in exclusions:
+        if exclusion.when.matches(issuer, in_bps) and any(
+            previous.get(code, {}).get("national_rules")
+            for code in exclusion.permit_types
+        ):
+            validate_rule_citation(exclusion.note, scope=issuer.issuer_id)
+    candidates = assigned.keys() | previous.keys()
+    for matching in proofs.values():
+        candidates.update(matching)
+    for code in sorted(candidates):
+        provenance: dict[str, Any] = {
+            "state": state,
+            "seed_source": issuer.seed_source,
+            "explicit": code in assigned,
+            "assignment_sources": sorted(assigned.get(code, [])),
+        }
+        prior = previous.get(code, {})
+        for scope, definition in (
+            ("rules", scoped),
+            ("national_rules", national),
+        ):
+            if definition is not None:
+                provenance[f"{scope}_sha256"] = hashes[definition.state]
+                provenance[scope] = [
+                    rule.model_dump(exclude_none=True)
+                    for rule in proofs[definition.state].get(code, [])
+                ]
+            elif prior.get(scope):
+                provenance[scope] = prior[scope]
+                provenance[f"{scope}_sha256"] = prior[f"{scope}_sha256"]
+        if scoped is not None and proofs[scoped.state].get(code) == []:
+            provenance["national_rules"] = []
+        if (
+            code in assigned
+            or provenance.get("rules")
+            or provenance.get("national_rules")
+        ):
+            yield code, provenance
 
 
 def generate_cells(
@@ -57,48 +128,36 @@ def generate_cells(
             "PRIMARY KEY (issuer_id, permit_type)) ON COMMIT DROP"
         )
         cursor.execute("TRUNCATE generated_cell_expectations")
+        # Only unresolved authority from a missing file can keep prior work alive.
+        cursor.execute(
+            """
+            SELECT c.issuer_id, c.permit_type, c.evidence->'generation' AS proof
+            FROM cells c JOIN issuers i USING (issuer_id)
+            WHERE c.status IN ('expected','searching') AND c.retired_at IS NULL
+              AND (
+                (CASE WHEN i.level='federal' THEN 'US' ELSE COALESCE(i.state_code,'') END
+                    <> ALL(%(scopes)s::text[])
+                 AND c.evidence->'generation'->'rules' <> '[]'::jsonb)
+                OR (%(missing_national)s
+                    AND c.evidence->'generation'->'national_rules' <> '[]'::jsonb)
+              )
+            """,
+            {"scopes": list(rules), "missing_national": "US" not in rules},
+        )
+        carried: dict[str, dict[str, Any]] = {}
+        for previous in cursor.fetchall():
+            carried.setdefault(previous["issuer_id"], {})[previous["permit_type"]] = (
+                previous["proof"]
+            )
         with cursor.copy(
             "COPY generated_cell_expectations (issuer_id, permit_type, evidence) FROM STDIN"
         ) as copy:
             for row in issuers:
-                in_bps = row.pop("in_bps")
-                assigned: dict[str, list[str]] = {}
-                for assignment in row.pop("assignments"):
-                    assigned.setdefault(assignment["permit_type"], []).append(
-                        assignment["seed_source"]
-                    )
-                issuer = Issuer(**row)
-                state = "US" if issuer.level == "federal" else issuer.state_code
-                scoped = rules.get(state) if state is not None else None
-                expected = set(assigned)
-                if scoped is not None:
-                    expected |= expected_permit_types(
-                        issuer, scoped, in_building_permit_survey=in_bps
-                    )
-                for code in sorted(expected):
-                    provenance: dict[str, Any] = {
-                        "state": state,
-                        "seed_source": issuer.seed_source,
-                        "explicit": code in assigned,
-                        "assignment_sources": sorted(assigned.get(code, [])),
-                    }
-                    if scoped is not None:
-                        provenance["rules_sha256"] = hashes[scoped.state]
-                        provenance["rules"] = [
-                            rule.model_dump(exclude_none=True)
-                            for rule in scoped.rules
-                            if code in rule.expect and rule.when.matches(issuer, in_bps)
-                        ]
-                    copy.write_row((issuer.issuer_id, code, Jsonb(provenance)))
-        # Absence of a rules file is uncertainty, so retain any previous rule
-        # proof even when explicit assignments independently keep the cell active.
-        cursor.execute(
-            "UPDATE generated_cell_expectations e SET evidence=e.evidence || "
-            "jsonb_build_object('rules',c.evidence->'generation'->'rules', "
-            "'rules_sha256',c.evidence->'generation'->'rules_sha256') FROM cells c "
-            "WHERE c.issuer_id=e.issuer_id AND c.permit_type=e.permit_type "
-            "AND NOT (e.evidence ? 'rules') AND c.evidence->'generation' ? 'rules'"
-        )
+                issuer_id = row["issuer_id"]
+                for code, evidence in _issuer_expectations(
+                    row, rules, hashes, carried.get(issuer_id, {})
+                ):
+                    copy.write_row((issuer_id, code, Jsonb(evidence)))
         cursor.execute(
             "INSERT INTO cells (issuer_id, permit_type, evidence) "
             "SELECT issuer_id, permit_type, jsonb_build_object('generation', evidence) "
@@ -123,20 +182,12 @@ def generate_cells(
             "AND c.status IN ('expected','searching') AND c.evidence ? 'generation' "
             "AND c.evidence->'generation' IS DISTINCT FROM e.evidence"
         )
-        # Missing files preserve rule-backed work. The assignment table remains
-        # authoritative for rows currently backed only by explicit assignments.
         cursor.execute(
             "UPDATE cells c SET retired_at=now(), updated_at=now() "
-            "FROM issuers i WHERE c.issuer_id=i.issuer_id "
-            "AND NOT EXISTS (SELECT 1 FROM generated_cell_expectations e "
+            "WHERE NOT EXISTS (SELECT 1 FROM generated_cell_expectations e "
             "WHERE e.issuer_id=c.issuer_id AND e.permit_type=c.permit_type) "
             "AND c.status IN ('expected','searching') AND c.retired_at IS NULL "
-            "AND c.evidence ? 'generation' "
-            "AND ((CASE WHEN i.level='federal' THEN 'US' ELSE i.state_code END) "
-            "=ANY(%s::text[]) OR (c.evidence->'generation'->>'explicit'='true' "
-            "AND COALESCE(c.evidence->'generation'->'rules',"
-            "'[]'::jsonb)='[]'::jsonb))",
-            (list(rules),),
+            "AND c.evidence ? 'generation'"
         )
         counts["retired"] = cursor.rowcount
     return counts
@@ -175,12 +226,12 @@ def generate(
     """Add expectations and retire withdrawn nonfinal generated expectations."""
     try:
         rules = load_rules(rules_dir, load_taxonomy(taxonomy).codes)
+        with psycopg.connect(
+            ctx.obj.database_url.get_secret_value(), connect_timeout=10
+        ) as connection:
+            counts = generate_cells(connection, rules)
     except (ValueError, yaml.YAMLError) as error:
         raise typer.BadParameter(str(error)) from error
-    with psycopg.connect(
-        ctx.obj.database_url.get_secret_value(), connect_timeout=10
-    ) as connection:
-        counts = generate_cells(connection, rules)
     typer.echo(json.dumps(counts, sort_keys=True))
 
 

@@ -40,9 +40,9 @@ uv run permits cells sample --n 100
 uv run permits report cells --by level --by state
 ```
 
-Copy `config/rules/TEMPLATE.yaml.example` to a jurisdiction's YAML file after researching it. The generator combines matching expectations and removes explicitly excluded rule-derived codes. A reviewed agency assignment independently establishes an expected cell. The sample includes issuer identity, permit type, status, and evidence. The report counts active cells by status and the requested dimensions.
+The generator applies `config/rules/US.yaml` first. Every issuer matched to the Census BPS place list gets an expected building cell, including issuers in jurisdictions that lack a rules file. Follow the [jurisdiction research skill](../.agents/skills/research-state/SKILL.md) to add state expectations or a cited exception. A reviewed agency assignment independently establishes an expected cell.
 
-Regeneration preserves final cells, including their timestamps and evidence. It retires obsolete generated cells that are still `expected` or `searching`. Their source links survive. Reintroducing an expectation reactivates the same row. A missing rules file preserves earlier rule-backed work. An explicit `rules: []` withdraws that jurisdiction's rule-derived expectations.
+Regeneration preserves final cells, including their timestamps and evidence. It retires obsolete generated cells that are still `expected` or `searching`. Their source links survive. Reintroducing an expectation reactivates the same row. A missing state file preserves earlier state-rule evidence. A state file with empty `rules` and `not_applicable` lists withdraws that state's own expectations and retains the national baseline.
 
 For an application rollback, stop generation and keep migration `0005_issuer_seed_facts` applied. Older reports count retired cells. Downgrading the schema discards BPS membership, agency assignments, and retirement timestamps. Back up those tables before a schema downgrade.
 
@@ -52,7 +52,7 @@ For an application rollback, stop generation and keep migration `0005_issuer_see
 uv run pytest -q -s tests/test_phase1_cli.py
 ```
 
-This test ingests four sample files, reads them by digest, loads California research, generates twice, samples cells, and prints the grouped report. The fixtures exercise the real commands against local services. They contain a subset of governments and one deliberately unmatched BPS row.
+This test ingests four sample files, reads them by digest, loads California research, generates twice, samples cells, and prints the grouped report. It checks the BPS building cells for Tulsa, Oklahoma, and Tolland, Connecticut, alongside California's local rules and one unmatched BPS row.
 
 The California file cites sources for the rules it enables and lists outstanding research as TODOs. Nationwide sign-off requires the jurisdiction reviews and human sample audit described in the project plan.
 
