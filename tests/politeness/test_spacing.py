@@ -22,7 +22,7 @@ import pytest
 import permits.db.hosts as hosts_module
 import permits.fetch.fetcher as fetch_module
 from permits.core.models import Source, Task
-from permits.db.hosts import Hosts
+from permits.db.hosts import HostBusyError, Hosts
 from permits.fetch.fetcher import open_fetcher
 from permits.storage.raw import RawStore
 from permits.storage.staging import Staging
@@ -99,6 +99,19 @@ def _fetcher(connection):
         yield fetcher
 
 
+def _fetch_search(fetcher, url, worker_id):
+    # The worker normally requeues a task when another worker is refreshing robots.
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            return fetcher.get(url, params={"worker_id": worker_id})
+        except HostBusyError as error:
+            delay = max(0, (error.send_at - datetime.now(UTC)).total_seconds())
+            if time.monotonic() + delay >= deadline:
+                raise
+            time.sleep(delay)
+
+
 def _fetch_worker(database_url, url, worker_id, count, ready, start, delayed, release):
     try:
         with (
@@ -109,7 +122,7 @@ def _fetch_worker(database_url, url, worker_id, count, ready, start, delayed, re
 
             async def send(client, request, **kwargs):
                 nonlocal delayed
-                if delayed is not None:
+                if delayed is not None and request.url.path == "/search":
                     delayed.set()
                     delayed = None
                     assert await asyncio.to_thread(release.wait, 10)
@@ -119,9 +132,7 @@ def _fetch_worker(database_url, url, worker_id, count, ready, start, delayed, re
             ready.put((worker_id, "ready"))
             assert start.wait(10)
             for _ in range(count):
-                assert (
-                    fetcher.get(url, params={"worker_id": worker_id}).status_code == 200
-                )
+                assert _fetch_search(fetcher, url, worker_id).status_code == 200
         ready.put((worker_id, "done"))
     except BaseException:
         ready.put((worker_id, traceback.format_exc()))
@@ -189,14 +200,17 @@ def _run_workers(database_url, portal, fault, *, stall=False):
         ready.join_thread()
     with httpx.Client(trust_env=False) as client:
         records = client.get(portal + "/requests").json()["requests"]
-    assert {row["worker_id"] for row in records} == {str(i) for i in range(workers)}
+    policy, *pages = records
+    assert policy["path"] == "/robots.txt"
+    assert all(row["path"] != "/robots.txt" for row in pages)
+    assert {row["worker_id"] for row in pages} == {str(i) for i in range(workers)}
     expected = workers * requests
-    assert len(records) >= expected
+    assert len(pages) >= expected
     if fault == "redirect":
-        assert len(records) == expected * 2
-        assert {row["path"] for row in records} == {"/search", "/export"}
+        assert len(pages) == expected * 2
+        assert {row["path"] for row in pages} == {"/search", "/export"}
     if fault == "transport_reset":
-        assert len(records) == expected + 2
+        assert len(pages) == expected + 2
     hosts = {row["host"] for row in records}
     assert hosts == {"127.0.0.1"}
     timestamps = sorted(row["monotonic_ns"] for row in records)
@@ -263,8 +277,10 @@ def test_fast_worker_clock_cannot_shorten_host_interval(
 
     with httpx.Client(trust_env=False) as client:
         records = client.get(portal + "/requests").json()["requests"]
-    assert [row["worker_id"] for row in records] == ["first", "second"]
-    gap_ms = (records[1]["monotonic_ns"] - records[0]["monotonic_ns"]) / 1_000_000
+    policy, first_page, second_page = records
+    assert policy["path"] == "/robots.txt"
+    assert [first_page["worker_id"], second_page["worker_id"]] == ["first", "second"]
+    gap_ms = (second_page["monotonic_ns"] - first_page["monotonic_ns"]) / 1_000_000
     print(f"later worker clock offset={offset_ms}ms: arrival gap {gap_ms:.3f}ms")
     assert gap_ms >= 0.95 * interval_ms, (
         f"arrival gap {gap_ms:.3f}ms < {0.95 * interval_ms}ms; "
@@ -299,8 +315,10 @@ def test_forward_database_clock_step_cannot_shorten_host_interval(
 
     with httpx.Client(trust_env=False) as client:
         records = client.get(portal + "/requests").json()["requests"]
-    assert [row["worker_id"] for row in records] == ["first", "second"]
-    gap_ms = (records[1]["monotonic_ns"] - records[0]["monotonic_ns"]) / 1_000_000
+    policy, first_page, second_page = records
+    assert policy["path"] == "/robots.txt"
+    assert [first_page["worker_id"], second_page["worker_id"]] == ["first", "second"]
+    gap_ms = (second_page["monotonic_ns"] - first_page["monotonic_ns"]) / 1_000_000
     print(
         f"database deadline moved back {clock_step_seconds}s: "
         f"arrival gap {gap_ms:.3f}ms"
@@ -359,8 +377,9 @@ def test_worker_death_releases_gate_and_charges_a_fresh_interval(
                 ).fetchone() == (False,)
         with httpx.Client(trust_env=False) as client:
             records = client.get(portal + "/requests").json()["requests"]
-        assert len(records) == 1 and records[0]["worker_id"] == "recovery"
-        elapsed_ms = (records[0]["monotonic_ns"] - started_ns) / 1_000_000
+        policy, recovery = records
+        assert policy["path"] == "/robots.txt" and recovery["worker_id"] == "recovery"
+        elapsed_ms = (recovery["monotonic_ns"] - started_ns) / 1_000_000
         assert elapsed_ms >= 0.95 * _INTERVAL_MS
     finally:
         if process.is_alive():

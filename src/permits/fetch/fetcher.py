@@ -5,17 +5,19 @@ import json
 import re
 import socket
 import time
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 from concurrent.futures import CancelledError
 from contextlib import (
     AbstractContextManager,
     AsyncExitStack,
     ExitStack,
     aclosing,
+    asynccontextmanager,
     contextmanager,
 )
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from io import BytesIO
 from math import ceil
 from tempfile import SpooledTemporaryFile
 from threading import Event
@@ -24,13 +26,11 @@ from uuid import uuid4
 
 import httpx
 from prometheus_client import Counter, Histogram
-from protego import Protego
 
-from permits.core import OPENGOV_PORTAL_SUFFIXES
 from permits.core.config import load_settings
 from permits.core.models import Fetched, FetchRecord, Params, Task
 from permits.db.hosts import Hosts
-from permits.fetch._body import ACCEPT_ENCODING, decoded_chunks
+from permits.fetch._body import ACCEPT_ENCODING, decoded_chunks, read_prefix
 from permits.fetch.errors import (
     BlockedError,
     BrowserRequired,
@@ -40,6 +40,8 @@ from permits.fetch.errors import (
     ShapeError,
     TemporaryError,
 )
+from permits.fetch.policy import FetchPolicy, policy_for_platform
+from permits.fetch.robots import ROBOTS_BYTES, RobotsGate
 from permits.fetch.validators import (
     Validator,
     check_content_type,
@@ -76,6 +78,10 @@ BROWSER_INTERNAL_GET_NOTE = "Browser hydration GET resource"
 
 class Fetcher(Protocol):
     """Use the global host budget and return only after upload and staging succeed."""
+
+    def with_policy(self, policy: FetchPolicy) -> AbstractContextManager[None]:
+        """Apply the identified platform's policy for the duration of a probe."""
+        ...
 
     def download_file(self, url: str, *, file_format: str) -> None:
         """Save a whole file, revalidating previously archived bytes when possible."""
@@ -238,14 +244,7 @@ def _check_deadline(deadline: float, lease_lost: Event | None) -> None:
         raise TemporaryError("Download exceeded the 30-minute limit")
 
 
-def _validate_body(
-    response: httpx.Response,
-    body: BinaryIO,
-    validate: Validator | None,
-    expected_content_type: str | tuple[str, ...] | None,
-) -> None:
-    if response.status_code == 206 or "Content-Range" in response.headers:
-        raise TemporaryError("Received a partial response to a full request")
+def _validate_length(response: httpx.Response, body: BinaryIO) -> None:
     length = response.headers.get("Content-Length")
     if (
         length is not None
@@ -257,6 +256,17 @@ def _validate_body(
         )
     ):
         raise TemporaryError("Content-Length differs from received bytes")
+
+
+def _validate_body(
+    response: httpx.Response,
+    body: BinaryIO,
+    validate: Validator | None,
+    expected_content_type: str | tuple[str, ...] | None,
+) -> None:
+    if response.status_code == 206 or "Content-Range" in response.headers:
+        raise TemporaryError("Received a partial response to a full request")
+    _validate_length(response, body)
     content_type = response.headers.get("Content-Type")
     media_type = (content_type or "").partition(";")[0].strip().lower()
     body.seek(0)
@@ -285,15 +295,7 @@ class _HttpFetcher(Fetcher):
     ) -> None:
         self._form_session = False
         self._form_page: httpx.URL | None = None
-        self._robots: dict[tuple[str, bytes], Protego] = {}
-        vendors = {"accela", "energov", "opengov"}
-        self._portal_task = task.source.platform in vendors or (
-            task.source.platform == "discovery-verify"
-            and (
-                not task.params.get("platform_guess")
-                or task.params.get("platform_guess") in vendors
-            )
-        )
+        self._policy = policy_for_platform(task.source.platform)
         self._task = task
         self._version = version
         self._hosts = hosts
@@ -303,6 +305,7 @@ class _HttpFetcher(Fetcher):
         self._lease_lost = lease_lost
         self._runner = scope.enter_context(asyncio.Runner())
         settings = load_settings()
+        self._robots = RobotsGate(hosts, settings.user_agent, self._read_robots)
         self._data_gov_api_key = settings.data_gov_api_key
         self._client = httpx.AsyncClient(
             headers={
@@ -312,6 +315,15 @@ class _HttpFetcher(Fetcher):
             timeout=httpx.Timeout(60, connect=10),
         )
         scope.callback(lambda: self._runner.run(self._client.aclose()))
+
+    @contextmanager
+    def with_policy(self, policy: FetchPolicy) -> Iterator[None]:
+        previous = self._policy
+        self._policy = policy
+        try:
+            yield
+        finally:
+            self._policy = previous
 
     def download_file(self, url: str, *, file_format: str) -> None:
         previous = self._staging.file_validators(
@@ -404,8 +416,6 @@ class _HttpFetcher(Fetcher):
         return result
 
     def browser(self, url: str, *, validate: Validator | None = None) -> Fetched:
-        from io import BytesIO
-
         from permits.fetch.browser import render_page
 
         if self._task.lane != "browser":
@@ -483,7 +493,6 @@ class _HttpFetcher(Fetcher):
         *,
         file_format: str | None = None,
         previous: FileValidators | None = None,
-        robots_request: bool = False,
         browser_resource: bool = False,
     ) -> Fetched | None:
         with ExitStack() as pending:
@@ -499,7 +508,6 @@ class _HttpFetcher(Fetcher):
                     expected_content_type,
                     file_format is not None,
                     previous,
-                    robots_request,
                 )
                 if self._form_session:
                     self._form_page = response.url
@@ -591,42 +599,97 @@ class _HttpFetcher(Fetcher):
             s3_key=stored.s3_key,
         )
 
-    async def _check_robots(self, target: httpx.URL) -> None:
-        origin = (target.scheme, target.netloc)
-        if origin not in self._robots:
-            url = target.copy_with(path="/robots.txt", query=None, fragment=None)
-            policy: Protego
-
-            def parse(body: BinaryIO) -> None:
-                nonlocal policy
-                contents = body.read(512 * 1024 + 1)
-                if len(contents) > 512 * 1024 or contents.lstrip().startswith(b"<"):
-                    raise ShapeError("Invalid or oversized portal robots policy")
-                policy = Protego.parse(contents.decode("utf-8-sig", errors="replace"))
-
-            previous_page = self._form_page
-            try:
-                await self._async_fetch(
-                    self._client.build_request("GET", url),
-                    str(url),
-                    None,
-                    parse,
-                    None,
-                    robots_request=True,
-                )
-            except GoneError as error:
-                if error.status_code not in (404, 410):
-                    raise
-                policy = Protego.parse("")
-            finally:
-                self._form_page = previous_page
-            self._robots[origin] = policy
-        if not self._robots[origin].can_fetch(
-            str(target), self._client.headers["User-Agent"]
-        ):
-            raise BlockedError(
-                f"robots.txt disallows {target.host}{target.path}", "blocked"
+    async def _robots_body(
+        self, url: httpx.URL, response: httpx.Response, deadline: float
+    ) -> bytes:
+        prefix, complete = await read_prefix(
+            response, ROBOTS_BYTES, lambda: _check_deadline(deadline, self._lease_lost)
+        )
+        if response.status_code == 206 or "Content-Range" in response.headers:
+            span = re.fullmatch(
+                r"bytes 0-([0-9]+)/([0-9]+|\*)",
+                response.headers.get("Content-Range", ""),
             )
+            if response.status_code != 206 or span is None:
+                raise TemporaryError(
+                    "robots.txt response is missing the start of the file"
+                )
+            try:
+                received = int(span[1]) + 1
+                total = int(span[2]) if span[2] != "*" else None
+            except ValueError as error:
+                raise TemporaryError("Invalid robots.txt byte range") from error
+            if total is not None and received > total:
+                raise TemporaryError("Invalid robots.txt byte range")
+            whole_file = received == total
+            if not whole_file and len(prefix) < ROBOTS_BYTES:
+                raise TemporaryError("Incomplete robots.txt prefix")
+            if (
+                complete
+                and response.headers.get("Content-Encoding", "identity").lower()
+                == "identity"
+                and received != len(prefix)
+            ):
+                raise TemporaryError("Incomplete robots.txt byte range")
+            complete = complete and whole_file
+
+        if complete:
+            with BytesIO(prefix) as body:
+                _validate_length(response, body)
+                _check_lease(self._lease_lost)
+                body.seek(0)
+                self._store_response(body, "GET", str(url), None, response, None)
+        media_type = (
+            response.headers.get("Content-Type", "").partition(";")[0].strip().lower()
+        )
+        if media_type in ("text/html", "application/xhtml+xml"):
+            return b""
+        if complete:
+            return prefix
+        # A cut through an Allow path must not grant a broader prefix.
+        last_line_end = max(prefix.rfind(b"\r"), prefix.rfind(b"\n"))
+        return prefix[: last_line_end + 1]
+
+    async def _read_robots(self, url: httpx.URL) -> bytes:
+        deadline = time.monotonic() + _DOWNLOAD_SECONDS
+        async with httpx.AsyncClient(
+            headers=self._client.headers, timeout=self._client.timeout
+        ) as client:
+            request = client.build_request("GET", url)
+            for _ in range(_MAX_REDIRECTS + 1):
+                host = request.url.host
+                if (
+                    request.url.scheme not in ("http", "https")
+                    or not host
+                    or request.url.userinfo
+                ):
+                    raise TemporaryError(f"Unsafe robots.txt redirect from {url.host}")
+                try:
+                    async with self._exchange(client, request, deadline) as response:
+                        status = response.status_code
+                        if status == 429 or not 200 <= status < 500:
+                            raise TemporaryError(
+                                f"HTTP {response.status_code} from {host}",
+                                _retry_after(response.headers.get("Retry-After")),
+                            )
+                        policy = (
+                            await self._robots_body(url, response, deadline)
+                            if response.is_success
+                            else b""
+                        )
+                except (httpx.RequestError, httpx.InvalidURL, ShapeError) as error:
+                    self._hosts.record_response(host, succeeded=False)
+                    raise TemporaryError(
+                        f"Failed to read robots.txt from {host}"
+                    ) from error
+                except TemporaryError:
+                    self._hosts.record_response(host, succeeded=False)
+                    raise
+                self._hosts.record_response(host, succeeded=True)
+                if response.next_request is None:
+                    return policy
+                request = response.next_request
+        return b""
 
     async def _download(
         self,
@@ -636,7 +699,6 @@ class _HttpFetcher(Fetcher):
         expected_content_type: str | tuple[str, ...] | None,
         whole_file: bool,
         previous: FileValidators | None,
-        robots_request: bool,
     ) -> httpx.Response:
         deadline = time.monotonic() + _DOWNLOAD_SECONDS
         retries = redirects = 0
@@ -647,10 +709,8 @@ class _HttpFetcher(Fetcher):
                 raise ShapeError("Expected an absolute HTTP or HTTPS URL")
             if request.url.userinfo:
                 raise BlockedError("Public fetches cannot use URL credentials")
-            if not robots_request and (
-                self._portal_task or host.endswith(OPENGOV_PORTAL_SUFFIXES)
-            ):
-                await self._check_robots(request.url)
+            if self._policy == "crawl":
+                await self._robots.check(request.url)
             if previous is not None:
                 _set_file_conditions(request, previous)
             if self._task.source.platform == "finder-data-gov":
@@ -699,7 +759,7 @@ class _HttpFetcher(Fetcher):
                     for key in ("origin", "referer", *PUBLIC_SEARCH_HEADERS):
                         following.headers.pop(key, None)
                     if (
-                        self._form_session or self._portal_task
+                        self._form_session or self._policy == "crawl"
                     ) and following.method not in {"GET", "HEAD"}:
                         raise ShapeError(
                             "Public form post redirected to another origin"
@@ -721,18 +781,32 @@ class _HttpFetcher(Fetcher):
             except (httpx.DecodingError, httpx.InvalidURL) as exc:
                 self._hosts.record_response(host, succeeded=False)
                 raise TemporaryError(f"Invalid HTTP response from {host}") from exc
-            except (TemporaryError, BlockedError, GoneError, ShapeError) as error:
-                missing_policy = (
-                    robots_request
-                    and isinstance(error, GoneError)
-                    and error.status_code in (404, 410)
-                )
-                self._hosts.record_response(host, succeeded=missing_policy)
+            except (TemporaryError, BlockedError, GoneError, ShapeError):
+                self._hosts.record_response(host, succeeded=False)
                 raise
 
     async def _receive(
         self, request: httpx.Request, body: BinaryIO, deadline: float
     ) -> httpx.Response:
+        async with self._exchange(self._client, request, deadline) as response:
+            if response.next_request is None:
+                if response.status_code == 304 and (
+                    "If-None-Match" in request.headers
+                    or "If-Modified-Since" in request.headers
+                ):
+                    return response
+                if response.is_success or response.status_code == 403:
+                    async for chunk in decoded_chunks(
+                        response, lambda: _check_deadline(deadline, self._lease_lost)
+                    ):
+                        body.write(chunk)
+                _classify(response, body)
+            return response
+
+    @asynccontextmanager
+    async def _exchange(
+        self, client: httpx.AsyncClient, request: httpx.Request, deadline: float
+    ) -> AsyncIterator[httpx.Response]:
         timeout = asyncio.timeout(deadline - time.monotonic())
         sent = False
         result = "failure"
@@ -753,25 +827,11 @@ class _HttpFetcher(Fetcher):
                         _REQUEST_SECONDS.labels(request.method).time()
                     )
                     sent = True
-                    response = await self._client.send(request, stream=True)
+                    response = await client.send(request, stream=True)
                     await receiving.enter_async_context(aclosing(response))
-                if response.next_request is None:
-                    if response.status_code == 304 and (
-                        "If-None-Match" in request.headers
-                        or "If-Modified-Since" in request.headers
-                    ):
-                        result = "success"
-                        return response
-                    if response.is_success or response.status_code == 403:
-                        async for chunk in decoded_chunks(
-                            response,
-                            lambda: _check_deadline(deadline, self._lease_lost),
-                        ):
-                            body.write(chunk)
-                    _classify(response, body)
+                yield response
                 _check_deadline(deadline, self._lease_lost)
                 result = "success"
-                return response
         except TimeoutError as exc:
             if not timeout.expired():
                 raise

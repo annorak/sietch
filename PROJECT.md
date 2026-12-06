@@ -483,7 +483,7 @@ CREATE INDEX tasks_running ON tasks (lease_until) WHERE status = 'running';
 -- Politeness: one row per web server.
 CREATE TABLE hosts (
   host                 text PRIMARY KEY,
-  min_interval_ms      integer NOT NULL DEFAULT 1000,  -- default: 1 request per second
+  min_interval_ms      bigint NOT NULL DEFAULT 1000,   -- default: 1 request per second
   next_slot_at         timestamptz NOT NULL DEFAULT now(),
   request_in_flight    boolean NOT NULL DEFAULT false, -- survives a sender crash
   paused_until         timestamptz,
@@ -832,7 +832,25 @@ For example, Accela Citizen Access can export search results as CSV, and the exp
 
 ### 9.6 The Fetcher
 
-Connectors call `fetch.get(...)`, `fetch.post(...)`, or (browser lane only) `fetch.browser()`. Behind each call, the Fetcher does the same steps every time:
+Connectors call `fetch.get(...)`, `fetch.post(...)`, or (browser lane only) `fetch.browser()`. A robots gate (Proxy) checks the fetch policy before each outbound request, including redirects and browser resources.
+
+- `crawl` is the default for new platforms. It applies to PDF listings, HTML tables, directory indexes, vendor portals, website crawling, and unidentified pages fetched during verification.
+- `published_data` applies to Socrata, ArcGIS, CKAN, reviewed bulk downloads, and the catalog finders. These requests skip robots and follow the published API or download terms. Each declaration has a documentation link in its platform's file under `docs/connectors/`. Verification switches to the identified connector's policy for its probe.
+
+For a crawl request, workers share a Postgres robots cache keyed by scheme, hostname, and port. One worker refreshes a stale origin while other tasks postpone. Each robots request and redirect takes a slot on the host it contacts. A redirect of the robots file supplies rules for the original origin. A redirect of a page requires checking the destination origin's rules. [RFC 9309](https://www.rfc-editor.org/rfc/rfc9309.html#section-2.3.1)
+
+| Result of fetching robots.txt | Gate decision |
+|---|---|
+| 2xx | Read up to 500 KiB of decoded bytes and cache the policy. Archive complete files unchanged. If the read stops at the limit, keep the prefix in Postgres and stage a raw file only when the response is known to be complete. Match groups against the leading product name in `USER_AGENT`. HTML and bodies with no usable rules allow crawling. |
+| Redirect | Follow up to five hops. If another redirect follows, treat the file as unavailable and allow crawling. |
+| 4xx except 429 | Allow crawling, including when robots.txt returns 401 or 403. |
+| 429, 5xx or a network failure | Withhold the page request and retry the task. Recheck after the 24-hour cache interval or a longer `Retry-After`. Keep retrying under the task's attempt budget even if the origin has been unreachable for 30 days. |
+
+Rules and unavailable results expire after 24 hours. A failed refresh counts as a retry. A task encountering a cached failure postpones without spending an attempt. A matching `Crawl-delay` raises the hostname's shared `min_interval_ms`, rounded up to the next millisecond. A later, shorter delay keeps the existing interval. A disallowed path raises `BlockedError` with reason `robots`. A source-scoped denial blocks the source and drafts a records request. An item-scoped denial ends that task under the existing item-failure rules.
+
+Run `uv run alembic upgrade head` before starting the new workers. Migration `0013_robots_cache` adds the shared cache. Migration `0014_host_interval` widens the host interval to support delays longer than 24.8 days. Earlier workers still use the old portal-only check. Drain them before relying on crawl coverage across the fleet. Before downgrading, stop workers that use the cache and review any host intervals that exceed the old integer range.
+
+After the gate permits a request, the Fetcher takes these steps:
 
 | Step | What happens |
 |---|---|

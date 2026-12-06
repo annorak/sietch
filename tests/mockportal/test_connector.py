@@ -1,5 +1,5 @@
 import io
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date, timedelta
 from unittest.mock import Mock
@@ -9,6 +9,7 @@ import pytest
 import respx
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
+from robots_cache import mock_robots_hosts
 
 from permits.connectors.mock import MockConnector
 from permits.connectors.registry import build_registry
@@ -32,8 +33,7 @@ URL = "http://portal.test"
 
 @contextmanager
 def open_portal(task, app):
-    hosts = Mock()
-    hosts.send_slot.return_value = nullcontext(0.0)
+    hosts = mock_robots_hosts()
     raw = Mock(spec=RawStore, wraps=RawStore(Mock(), "test-raw"))
     staging = Mock(spec=Staging)
 
@@ -47,6 +47,7 @@ def open_portal(task, app):
             task, build_registry()[task.source.platform].version, hosts, raw, staging
         ) as fetch,
     ):
+        router.get(URL + "/robots.txt").respond(404)
         route = router.route(host="portal.test").mock(side_effect=forward)
         yield fetch, raw, staging, route.calls
 
@@ -82,12 +83,12 @@ def test_probe_identifies_portal_and_saves_validated_evidence(portal_fetch):
     ],
 )
 def test_probe_reports_blocked_or_unrecognized_portal(task, body, content_type, access):
-    hosts, raw, staging = Mock(), Mock(), Mock()
-    hosts.send_slot.return_value = nullcontext(0.0)
+    hosts, raw, staging = mock_robots_hosts(), Mock(), Mock()
     with (
         respx.mock() as router,
         open_fetcher(task, MockConnector.version, hosts, raw, staging) as fetch,
     ):
+        router.get(URL + "/robots.txt").respond(404)
         router.get(URL + "/search").respond(
             200, text=body, headers={"Content-Type": content_type}
         )
@@ -111,14 +112,14 @@ def test_search_rejects_count_contradictions_before_storage(
     task = replace(
         task, source=replace(task.source, config={"base_url": URL, "max_results": cap})
     )
-    hosts = Mock()
-    hosts.send_slot.return_value = nullcontext(0.0)
+    hosts = mock_robots_hosts()
     raw = Mock(spec=RawStore, wraps=RawStore(Mock(), "test-raw"))
     staging = Mock(spec=Staging)
     with (
         respx.mock(assert_all_called=False) as router,
         open_fetcher(task, MockConnector.version, hosts, raw, staging) as fetch,
     ):
+        router.get(URL + "/robots.txt").respond(404)
         router.get(URL + "/search").respond(
             200,
             json={

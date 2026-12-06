@@ -1,14 +1,16 @@
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from unittest.mock import Mock
 
 import httpx
 import pytest
 import respx
+from robots_cache import mock_robots_hosts
 
 from permits.connectors.registry import build_registry
 from permits.core.models import Source, Task
 from permits.fetch.fetcher import open_fetcher
+from permits.fetch.policy import policy_for_platform
 from permits.storage.raw import RawStore
 from permits.storage.staging import Staging
 
@@ -71,8 +73,7 @@ def make_task():
 def open_portal():
     @contextmanager
     def open_fixture(task, handler, *, staging=None, robots=None):
-        hosts = Mock()
-        hosts.send_slot.return_value = nullcontext(0.0)
+        hosts = mock_robots_hosts()
         raw = Mock(spec=RawStore, wraps=RawStore(Mock(), "test-raw"))
         if staging is None:
             staging = Mock(spec=Staging)
@@ -87,7 +88,7 @@ def open_portal():
                 staging,
             ) as fetch,
         ):
-            if task.source.platform in {"accela", "energov", "opengov"}:
+            if policy_for_platform(task.source.platform) == "crawl":
                 router.get(path="/robots.txt").mock(
                     return_value=(
                         httpx.Response(404)

@@ -25,15 +25,25 @@ class PlainForbiddenError(TemporaryError):
 
 
 class BlockedError(Exception):
-    """Authentication, authorization or CAPTCHA prevents public access."""
+    """An access restriction or robots rule prevents a public request."""
 
     def __init__(
         self,
         message: str,
-        access: Literal["login_required", "captcha", "blocked"] = "login_required",
+        access: Literal[
+            "login_required", "captcha", "blocked", "robots"
+        ] = "login_required",
     ) -> None:
         super().__init__(message)
-        self.access = access
+        self.reason = access
+        self.access: Literal["login_required", "captcha", "blocked"] = (
+            "blocked" if access == "robots" else access
+        )
+
+    @property
+    def outcome_note(self) -> str:
+        """Use the policy reason in task history and records-request drafts."""
+        return self.reason if self.reason == "robots" else str(self)
 
 
 class GoneError(Exception):

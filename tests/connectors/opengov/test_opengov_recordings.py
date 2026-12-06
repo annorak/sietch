@@ -25,6 +25,7 @@ def test_recorded_policy_stops_portal_request(host, name, make_task, open_portal
     ) as (fetch, raw, staging, calls):
         result = build_registry()["opengov"].probe(url, fetch)
         assert not result.ok and result.access == "blocked"
+        assert result.blocked_reason == "robots"
         assert "robots.txt disallows" in result.notes
         assert len(calls) == 0
         assert raw.put.call_count == staging.insert.call_count == 1

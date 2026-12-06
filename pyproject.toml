@@ -24,7 +24,6 @@ dependencies = [
     "ijson>=3.6.0",
     "openpyxl>=3.1,<4",
     "playwright>=1.52,<2",
-    "protego>=0.3,<1",
     "beautifulsoup4>=4.13,<5",
     "soupsieve>=2.6,<3",
 ]

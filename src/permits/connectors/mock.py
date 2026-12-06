@@ -166,13 +166,12 @@ class MockConnector:
                 ok=False,
                 platform=self.platform,
                 config={},
-                access="captcha"
-                if "captcha" in str(error).lower()
-                else "login_required",
+                access=error.access,
                 issuer_hint=None,
                 earliest_date=None,
                 reported_total=None,
                 notes=str(error),
+                blocked_reason=error.outcome_note,
             )
         except (ValueError, ShapeError) as error:
             return ProbeResult(

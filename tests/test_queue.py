@@ -1,3 +1,4 @@
+import asyncio
 import random
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -6,17 +7,24 @@ from itertools import pairwise
 from math import ceil
 from threading import Barrier, Event
 from time import monotonic, perf_counter_ns
+from unittest.mock import Mock
 
 import psycopg
 import pytest
+import respx
 from psycopg.types.json import Jsonb
 
-from permits.connectors import bulk_file
+from permits.connectors import bulk_file, pdf_listing
 from permits.core.models import Candidate, Outcome, Result, TaskSpec
 from permits.db.hosts import Hosts
 from permits.db.queue import Queue
 from permits.db.send_gates import SendGates
-from permits.fetch.errors import HostBusyError
+from permits.fetch.errors import BlockedError, HostBusyError, TemporaryError
+from permits.fetch.fetcher import open_fetcher
+from permits.storage.raw import RawStore
+from permits.storage.staging import Staging
+from permits.worker.outcomes import from_fetch_error
+from permits.worker.runtime import run_worker
 
 pytest_plugins = ("test_migrations",)
 
@@ -258,6 +266,129 @@ def test_concurrent_host_reservations(db, database_url):
     assert db.execute(
         "SELECT next_slot_at FROM hosts WHERE host = 'shared.test'"
     ).fetchone() == (slots[-1] + interval,)
+
+
+def test_robots_cache_shares_one_refresh_and_raises_the_host_interval(db, database_url):
+    host = "shared.test"
+    origin = f"https://{host}:8443"
+    rules = b"User-agent: *\nCrawl-delay: 3"
+    db.commit()
+    db.autocommit = True
+    owner = Hosts(db)
+    with psycopg.connect(database_url, autocommit=True) as peer:
+        worker = Hosts(peer)
+        with owner.robots_cache(origin) as cache:
+            assert cache.read() is None
+            with pytest.raises(HostBusyError), worker.robots_cache(origin) as contender:
+                contender.read()
+            with owner.send_slot(host):
+                pass
+            (before_store,) = db.execute("SELECT clock_timestamp()").fetchone()
+            cache.store(rules, crawl_delay_ms=3000)
+        with worker.robots_cache(origin) as cache:
+            assert cache.read().body == rules
+        deadline, interval = db.execute(
+            "SELECT next_slot_at, min_interval_ms FROM hosts WHERE host=%s", (host,)
+        ).fetchone()
+        assert interval == 3000
+        assert deadline >= before_store + timedelta(seconds=3)
+        worker.raise_crawl_delay(host, 3000)
+        with worker.robots_cache(f"http://{host}:8443") as cache:
+            assert cache.read() is None
+            cache.store(b"", crawl_delay_ms=2000)
+        assert db.execute(
+            "SELECT next_slot_at, min_interval_ms FROM hosts WHERE host=%s", (host,)
+        ).fetchone() == (deadline, interval)
+        lifetime = db.execute(
+            "SELECT lifetime_s FROM robots_cache WHERE origin=%s",
+            (origin,),
+        ).fetchone()[0]
+        assert lifetime == 86400
+        db.execute(
+            "UPDATE robots_cache SET fetched_at=now()-interval '24 hours' WHERE origin=%s",
+            (origin,),
+        )
+        with worker.robots_cache(origin) as cache:
+            assert cache.read() is None
+
+
+@pytest.mark.parametrize(("retry_after", "lifetime"), [(60, 86400), (129600, 129600)])
+def test_robots_cache_commits_unreachable_before_task_retries(
+    db, retry_after, lifetime
+):
+    origin = "https://busy.test"
+    db.commit()
+    db.autocommit = True
+    hosts = Hosts(db)
+    with (
+        pytest.raises(RuntimeError, match="retry"),
+        hosts.robots_cache(origin) as cache,
+    ):
+        assert cache.read() is None
+        failure = cache.store(None, retry_after_s=retry_after)
+        assert failure.retry_after_s == lifetime
+        raise RuntimeError("retry")
+    with hosts.robots_cache(origin) as cache:
+        failure = cache.read()
+        assert failure.body is None
+        assert lifetime - 60 < failure.retry_after_s <= lifetime
+    db.execute("UPDATE robots_cache SET fetched_at=fetched_at-interval '25 hours'")
+    with hosts.robots_cache(origin) as cache:
+        entry = cache.read()
+        if retry_after > 86400:
+            assert entry.body is None
+            assert 39540 < entry.retry_after_s <= 39600
+        else:
+            assert entry is None
+
+
+def test_monthly_crawl_delay_applies_across_workers(db, database_url):
+    host = "slow.test"
+    delay = timedelta(days=30)
+    delay_ms = 2_592_000_000
+    db.execute("INSERT INTO hosts (host) VALUES (%s)", (host,))
+    db.commit()
+    db.autocommit = True
+    (before,) = db.execute("SELECT clock_timestamp()").fetchone()
+    with Hosts(db).robots_cache(f"https://{host}") as cache:
+        assert cache.read() is None
+        cache.store(b"User-agent: *\nCrawl-delay: 2592000", crawl_delay_ms=delay_ms)
+    with psycopg.connect(database_url, autocommit=True) as peer:
+        assert peer.execute(
+            "SELECT min_interval_ms FROM ops_monitor_hosts WHERE host=%s", (host,)
+        ).fetchone() == (delay_ms,)
+        with pytest.raises(HostBusyError) as busy, Hosts(peer).send_slot(host):
+            pytest.fail("Another worker was admitted before the thirty-day delay")
+        assert busy.value.send_at >= before + delay
+
+
+def test_interrupted_robots_refresh_releases_lock_and_preserves_host_rate(
+    db, database_url
+):
+    origin = "https://shared.test"
+    db.execute("INSERT INTO hosts (host) VALUES ('shared.test')")
+    db.execute("ALTER TABLE hosts ADD CHECK (min_interval_ms <= 1000)")
+    db.commit()
+    db.autocommit = True
+    with psycopg.connect(database_url, autocommit=True) as peer:
+        with (
+            pytest.raises(asyncio.CancelledError),
+            Hosts(db).robots_cache(origin) as cache,
+        ):
+            assert cache.read() is None
+            raise asyncio.CancelledError
+        with (
+            pytest.raises(psycopg.errors.CheckViolation),
+            Hosts(peer).robots_cache(origin) as cache,
+        ):
+            assert cache.read() is None
+            cache.store(b"User-agent: *\nCrawl-delay: 2", crawl_delay_ms=2000)
+        with Hosts(db).robots_cache(origin) as cache:
+            assert cache.read() is None
+            cache.store(b"")
+        assert peer.execute(
+            "SELECT min_interval_ms FROM hosts WHERE host='shared.test'"
+        ).fetchone() == (1000,)
 
 
 def test_declined_send_slots_do_not_build_a_future_backlog(db):
@@ -695,6 +826,112 @@ def test_tenth_matching_item_failure_escalates_once_and_success_resets(queue, db
     assert queue.finish(queue.claim("http", "worker"), blocked)
     assert db.execute("SELECT status FROM sources").fetchone() == ("active",)
     assert db.execute("SELECT count(*) FROM records_requests").fetchone() == (1,)
+
+
+@pytest.mark.parametrize(
+    ("scope", "robots_status", "task_status", "outcome", "source_status"),
+    [
+        ("source", 200, "blocked", "blocked", "blocked"),
+        ("item", 200, "dead", "blocked", "active"),
+        ("source", 503, "ready", "retry", "active"),
+    ],
+)
+def test_pdf_robots(
+    queue, db, scope, robots_status, task_status, outcome, source_status
+):
+    listing = "https://example.test/permits"
+    target = listing if scope == "source" else listing + "/report.pdf"
+    db.execute(
+        "UPDATE sources SET platform='pdf_listing', config=%s",
+        (Jsonb({"url": listing}),),
+    )
+    params = {"url": target, "visited": []} if scope == "source" else {"url": target}
+    db.execute(
+        "UPDATE tasks SET scope=%s, kind=%s, params=%s",
+        (scope, "page" if scope == "source" else "file", Jsonb(params)),
+    )
+    db.execute("INSERT INTO cells (issuer_id, permit_type) VALUES ('city','test_type')")
+    db.execute("INSERT INTO source_cells VALUES ('portal','city','test_type')")
+    task = queue.claim("http", "listing-worker")
+    with (
+        respx.mock(assert_all_called=False) as router,
+        Hosts(db).sending() as hosts,
+        open_fetcher(
+            task,
+            pdf_listing.version,
+            hosts,
+            RawStore(Mock(), "fixture"),
+            Mock(spec=Staging),
+        ) as fetch,
+    ):
+        router.get("https://example.test/robots.txt").respond(
+            robots_status, text="User-agent: *\nDisallow: /permits\n"
+        )
+        page = router.get(target)
+        if scope == "source":
+            page.respond(html='<html><a href="/report.pdf">Permit</a></html>')
+        else:
+            page.respond(content=b"%PDF-1.4\n%%EOF", content_type="application/pdf")
+        try:
+            result = pdf_listing.run(task, fetch)
+        except (BlockedError, TemporaryError) as error:
+            result = from_fetch_error(error)
+        assert queue.finish(task, result)
+        assert page.call_count == 0
+    assert db.execute(
+        "SELECT status, outcome FROM tasks WHERE task_id=%s", (task.task_id,)
+    ).fetchone() == (task_status, outcome)
+    assert db.execute("SELECT status FROM sources").fetchone() == (source_status,)
+    if outcome == "blocked":
+        assert db.execute("SELECT last_error FROM tasks").fetchone() == ("robots",)
+    cell_reason = "robots" if source_status == "blocked" else None
+    assert db.execute("SELECT reason FROM cells").fetchone() == (cell_reason,)
+    assert db.execute("SELECT status FROM records_requests").fetchall() == (
+        [("draft",)] if source_status == "blocked" else []
+    )
+
+
+def test_cached_robots_wait_refunds_the_last_claim(queue, db):
+    url = "https://example.test/permits"
+    db.execute(
+        "UPDATE sources SET platform='pdf_listing', config=%s", (Jsonb({"url": url}),)
+    )
+    db.execute(
+        "UPDATE tasks SET kind='page', params=%s, max_attempts=2",
+        (Jsonb({"url": url, "visited": []}),),
+    )
+    stop = Event()
+    with respx.mock() as router, Hosts(db).sending() as hosts:
+        robots = router.get("https://example.test/robots.txt").respond(
+            429, headers={"Retry-After": "9" * 100}
+        )
+
+        def fetcher_for(task, version, lease_lost):
+            stop.set()
+            return open_fetcher(
+                task,
+                version,
+                hosts,
+                Mock(spec=RawStore),
+                Mock(spec=Staging),
+                lease_lost=lease_lost,
+            )
+
+        for _ in range(2):
+            db.execute("UPDATE tasks SET next_attempt_at=now()")
+            stop.clear()
+            run_worker(
+                "http",
+                "crawler",
+                queue,
+                {"pdf_listing": pdf_listing},
+                fetcher_for,
+                stop,
+            )
+            assert db.execute(
+                "SELECT status, attempts, outcome, next_attempt_at>now() FROM tasks"
+            ).fetchone() == ("ready", 1, "retry", True)
+        assert robots.call_count == len(router.calls) == 1
 
 
 def test_failed_root_listing_closes_ready_and_running_siblings(queue, db):

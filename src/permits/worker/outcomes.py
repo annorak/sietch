@@ -22,7 +22,7 @@ def from_fetch_error(
             plain_403=isinstance(error, PlainForbiddenError),
         )
     if isinstance(error, BlockedError):
-        return Result(Outcome.BLOCKED, note=str(error))
+        return Result(Outcome.BLOCKED, note=error.outcome_note)
     if isinstance(error, GoneError):
         note = (
             f"HTTP {error.status_code}" if error.status_code is not None else str(error)

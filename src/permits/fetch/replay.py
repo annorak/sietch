@@ -20,6 +20,7 @@ from permits.fetch.fetcher import (
     json_params,
     public_search_headers,
 )
+from permits.fetch.policy import FetchPolicy
 from permits.fetch.validators import (
     Validator,
     check_content_type,
@@ -122,6 +123,9 @@ class ReplayFetcher:
         return self._request("POST", url, data, validate, expected_content_type)
 
     def form_session(self) -> nullcontext[None]:
+        return nullcontext()
+
+    def with_policy(self, policy: FetchPolicy) -> nullcontext[None]:
         return nullcontext()
 
     def post_json(

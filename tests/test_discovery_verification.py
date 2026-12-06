@@ -2,7 +2,7 @@
 
 import io
 import json
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
@@ -14,6 +14,7 @@ from permits.core.models import Fetched, Outcome
 from permits.discovery.fingerprints import load_fingerprints, match_platform
 from permits.discovery.verify import VerifyConnector, issuer_matches
 from permits.fetch.errors import BlockedError, GoneError, ShapeError, TemporaryError
+from permits.fetch.policy import policy_for_platform
 from permits.fetch.validators import check_content_type, validate_access
 
 BASE = "https://data.example.gov"
@@ -46,12 +47,24 @@ class FixtureFetcher:
     def __init__(self, responses):
         self.responses = responses
         self.calls = []
+        self.policy = "crawl"
+        self.request_policies = []
+
+    @contextmanager
+    def with_policy(self, policy):
+        previous = self.policy
+        self.policy = policy
+        try:
+            yield
+        finally:
+            self.policy = previous
 
     def form_session(self):
         return nullcontext()
 
     def get(self, url, *, params=None, validate=None, expected_content_type=None):
         self.calls.append((url, params))
+        self.request_policies.append(self.policy)
         key = (url, json.dumps(params, sort_keys=True))
         value = self.responses[key] if key in self.responses else self.responses[url]
         if isinstance(value, Exception):
@@ -689,6 +702,45 @@ def test_jurisdiction_labels_inside_place_names_are_preserved(name, other):
     assert not issuer_matches(other, "municipality", name)
 
 
+@pytest.mark.parametrize(
+    ("policy", "platforms"),
+    [
+        (
+            "crawl",
+            [
+                "accela",
+                "energov",
+                "opengov",
+                "pdf_listing",
+                "html_table",
+                "directory_index",
+                "mock",
+                "finder-registry",
+                "finder-website-crawl",
+                "discovery-verify",
+                "a-future-platform",
+            ],
+        ),
+        (
+            "published_data",
+            [
+                "socrata",
+                "arcgis",
+                "ckan",
+                "bulk_file",
+                "finder-socrata-catalog",
+                "finder-arcgis-online",
+                "finder-arcgis-hub",
+                "finder-data-gov",
+            ],
+        ),
+    ],
+)
+def test_platform_fetch_policies(policy, platforms):
+    for platform in platforms:
+        assert policy_for_platform(platform) == policy, platform
+
+
 def test_short_link_probes_observed_final_dataset_url():
     short = "https://short.example.gov/permits"
     fetch = fetcher()
@@ -698,6 +750,8 @@ def test_short_link_probes_observed_final_dataset_url():
     assert result.verification.final_url == META
     assert fetch.calls[0] == (short, None)
     assert fetch.calls[1] == (META, None)
+    assert fetch.request_policies[0] == "crawl"
+    assert set(fetch.request_policies[1:]) == {"published_data"}
 
 
 def test_self_hosted_portal_redirect_uses_saved_final_page_marker():
@@ -769,6 +823,7 @@ def test_reviewed_bulk_validates_one_file_and_preserves_full_inventory(finder):
     assert len(result.verification.config["urls"]) == 2
     assert result.verification.earliest_date is None
     assert fetch.calls == [(url, None)]
+    assert fetch.request_policies == ["published_data"]
 
 
 @pytest.mark.parametrize(

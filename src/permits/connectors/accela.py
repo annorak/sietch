@@ -126,7 +126,15 @@ def probe(url: str, fetch: Fetcher) -> ProbeResult:
             )
     except BlockedError as error:
         return ProbeResult(
-            False, platform, config, error.access, issuer, None, None, str(error)
+            False,
+            platform,
+            config,
+            error.access,
+            issuer,
+            None,
+            None,
+            str(error),
+            blocked_reason=error.outcome_note,
         )
     except ShapeError as error:
         return ProbeResult(

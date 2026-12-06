@@ -270,6 +270,7 @@ def probe(url: str, fetch: Fetcher) -> ProbeResult:
             None,
             None,
             str(error),
+            blocked_reason=error.outcome_note,
         )
     except (ShapeError, ValueError, TypeError) as error:
         return ProbeResult(
@@ -556,6 +557,6 @@ def run(task: Task, fetch: Fetcher) -> Result:
             result.next_tasks = portal.details
         return result
     except BlockedError as error:
-        return Result(Outcome.BLOCKED, note=str(error))
+        return Result(Outcome.BLOCKED, note=error.outcome_note)
     except (ShapeError, TypeError, ValueError) as error:
         return Result(Outcome.BROKEN, note=str(error))

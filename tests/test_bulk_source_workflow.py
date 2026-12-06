@@ -74,6 +74,7 @@ def test_pdf_file_failure_leaves_siblings_claimable(
         + "</html>"
     )
     with respx.mock() as router:
+        robots = router.get("https://reports.example.test/robots.txt").respond(404)
         router.get(url).respond(200, html=listing)
         for n in range(3):
             router.get(f"https://reports.example.test/{n}.pdf").respond(
@@ -115,6 +116,7 @@ def test_pdf_file_failure_leaves_siblings_claimable(
             ).fetchone() == ("HTTP 404",)
         for _ in files[1:]:
             permits("worker", "--lane", "http")
+        assert robots.call_count == 1
     assert (
         db.execute(
             "SELECT status,outcome FROM tasks WHERE task_id=ANY(%s) ORDER BY task_id",

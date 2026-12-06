@@ -1,5 +1,7 @@
 # CKAN
 
+The `published_data` policy covers the Action API, DataStore queries, and downloads advertised in a package’s resource list. [CKAN API guide](https://docs.ckan.org/en/latest/api/index.html) and [DataStore API](https://docs.ckan.org/en/latest/maintaining/datastore.html)
+
 Set `base_url` to the CKAN installation and `dataset_id` to the package name or
 UUID. The probe accepts a dataset URL or a `package_show` URL. It can confirm
 record-level access from a public sample when the package identifies one active

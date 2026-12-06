@@ -72,6 +72,7 @@ class ProbeResult:
     earliest_date: str | None
     reported_total: int | None
     notes: str = ""
+    blocked_reason: str | None = None
 
 
 @dataclass(frozen=True, kw_only=True)

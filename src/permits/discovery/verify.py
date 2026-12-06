@@ -40,6 +40,7 @@ from permits.core.models import (
 from permits.discovery.fingerprints import load_fingerprints, match_platform
 from permits.fetch.errors import BlockedError, GoneError, ShapeError
 from permits.fetch.fetcher import Fetcher
+from permits.fetch.policy import policy_for_platform
 from permits.fetch.validators import validate_bulk_file
 
 
@@ -132,7 +133,8 @@ def verify(
             None,
             "Platform is disabled in this environment",
         )
-    probe = connector.probe(candidate.url, fetch)
+    with fetch.with_policy(policy_for_platform(connector.platform)):
+        probe = connector.probe(candidate.url, fetch)
     if probe.ok and not issuer_matches(issuer.name, issuer.kind, probe.issuer_hint):
         probe.ok = False
         probe.notes = "Observed publisher does not establish the expected issuer"
@@ -277,7 +279,8 @@ class VerifyConnector:
             earliest_date = start
         file_format = representative["format"]
         assert isinstance(file_format, str)
-        page = fetch.get(url, validate=validate_bulk_file(file_format))
+        with fetch.with_policy(policy_for_platform(bulk_file.platform)):
+            page = fetch.get(url, validate=validate_bulk_file(file_format))
         return Result(
             Outcome.DONE,
             verification=Verification(
@@ -420,7 +423,8 @@ class VerifyConnector:
                     )
                     probe = directory_index.probe_configured(config_model, fetch)
             else:
-                probe = connector.probe(final_url, fetch)
+                with fetch.with_policy(policy_for_platform(connector.platform)):
+                    probe = connector.probe(final_url, fetch)
             observed_url = probe.config.get("url", probe.config.get("base_url"))
             if isinstance(observed_url, str):
                 final_url = observed_url
@@ -447,7 +451,7 @@ class VerifyConnector:
             if probe.access != "public":
                 return self._decision(
                     "needs_review",
-                    probe.notes or "Public access is blocked",
+                    probe.blocked_reason or probe.notes or "Public access is blocked",
                     platform=platform,
                     final_url=final_url,
                     blocked=True,
@@ -526,7 +530,7 @@ class VerifyConnector:
         except BlockedError as error:
             return self._decision(
                 "needs_review",
-                str(error),
+                error.outcome_note,
                 platform=platform,
                 final_url=final_url,
                 blocked=True,

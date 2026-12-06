@@ -33,6 +33,7 @@ Package initializers mark namespaces. The three exceptions, `cli`, `discovery.fi
 | `storage.raw` | Hashes unchanged body bytes and conditionally creates the S3 object. Success returns its digest, key and size. |
 | `storage.staging` | Inserts download provenance into Postgres and owns the session advisory lock, durable batch claims and cleanup. |
 | `fetch.fetcher` | Binds the task and connector version to GET and POST. It reserves a host slot for each send, including retries and redirects, validates the response, stores its body, stages provenance, and returns a readable `Fetched`. The browser method is reserved for the browser lane. |
+| `fetch.robots` | A Proxy checks crawl requests before each send. It uses the origin's shared Postgres policy and raises the host budget interval for a matching Crawl-delay. `fetch.policy` declares which platforms crawl and which use documented APIs or downloads. |
 | `fetch.errors` | Defines the temporary, rate-limited, blocked, gone, shape and host-busy errors recognized by the worker. |
 | `fetch.validators` | Detects login and soft-error pages and checks expected body formats such as PDF signatures and required JSON fields. Validators inspect the seekable body before the Fetcher saves it. |
 | `iceberg.catalog` | Reads batch IDs from snapshot summaries and appends enriched rows to `raw.fetches`. Local and production catalogs share this contract. |

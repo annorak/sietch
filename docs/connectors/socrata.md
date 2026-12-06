@@ -1,5 +1,7 @@
 # Socrata
 
+The `published_data` policy covers Socrata’s documented dataset endpoints and their SoQL queries. [Socrata API endpoints](https://dev.socrata.com/docs/endpoints)
+
 Configure `base_url` with the portal origin, `dataset_id` with the four-by-four
 Socrata ID, and `date_field` with the issue-date column. The probe reads dataset
 metadata and a public record sample. When it finds one recognized issue-date

@@ -8,6 +8,7 @@ from psycopg import errors, sql
 
 COMPOSE_URL = "postgresql://permits:permits@127.0.0.1:5432"
 TABLES = {
+    "robots_cache",
     "pending_rediscovery",
     "ops_history",
     "ops_task_events",
@@ -190,6 +191,46 @@ def test_migrations_round_trip(database_url):
     assert tables() == set()
     migrate(database_url, "upgrade", "head")
     assert tables() == TABLES
+
+
+def test_host_interval_migration_preserves_grants_and_refuses_lossy_rollback(
+    database_url, capfd
+):
+    migrate(database_url, "upgrade", "0013_robots_cache")
+    with psycopg.connect(database_url) as db:
+        db.execute("GRANT SELECT ON ops_monitor_hosts TO PUBLIC")
+        db.execute("GRANT UPDATE (host) ON ops_monitor_hosts TO PUBLIC")
+        db.execute("ALTER DEFAULT PRIVILEGES GRANT DELETE ON TABLES TO PUBLIC")
+        db.execute("INSERT INTO hosts (host,min_interval_ms) VALUES ('slow.test',1500)")
+    migrate(database_url, "upgrade", "head")
+    grants = """
+        SELECT privilege_type, '' FROM pg_class, LATERAL aclexplode(relacl)
+        WHERE oid='ops_monitor_hosts'::regclass AND grantee=0
+        UNION ALL
+        SELECT privilege_type, attname FROM pg_attribute, LATERAL aclexplode(attacl)
+        WHERE attrelid='ops_monitor_hosts'::regclass AND grantee=0
+        ORDER BY 1, 2
+    """
+    with psycopg.connect(database_url) as db:
+        assert db.execute(grants).fetchall() == [("SELECT", ""), ("UPDATE", "host")]
+        assert db.execute(
+            "SELECT min_interval_ms FROM ops_monitor_hosts"
+        ).fetchone() == (1500,)
+        db.execute("UPDATE hosts SET min_interval_ms=2592000000")
+    with pytest.raises(subprocess.CalledProcessError):
+        migrate(database_url, "downgrade", "0013_robots_cache")
+    assert "Review host intervals outside the integer range" in capfd.readouterr().err
+    with psycopg.connect(database_url) as db:
+        assert db.execute(
+            "SELECT min_interval_ms FROM ops_monitor_hosts"
+        ).fetchone() == (2592000000,)
+        db.execute("UPDATE hosts SET min_interval_ms=1500")
+    migrate(database_url, "downgrade", "0013_robots_cache")
+    with psycopg.connect(database_url) as db:
+        assert db.execute(grants).fetchall() == [("SELECT", ""), ("UPDATE", "host")]
+        assert db.execute(
+            "SELECT pg_typeof(min_interval_ms)::text, min_interval_ms FROM ops_monitor_hosts"
+        ).fetchone() == ("integer", 1500)
 
 
 def test_request_migration_preserves_discovery_drafts_and_cancelled_requests(

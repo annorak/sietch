@@ -1,5 +1,7 @@
 # Bulk files
 
+The `published_data` policy covers direct downloads that the publisher documents. Each reviewed source links its own download documentation in `bulk_review.evidence_url`. For example, the EPA documents the files, selection criteria, and columns in its NPDES distribution. [EPA ICIS-NPDES download guide](https://echo.epa.gov/tools/data-downloads/icis-npdes-download-summary)
+
 Version 2 of `bulk_file` archives a fixed CSV, ZIP, XLS or XLSX download as published. Configure
 `{"url": "https://files.example.gov/permits.zip"}`. Set `format` for an
 extensionless URL. A source with several files can supply `urls` in place of

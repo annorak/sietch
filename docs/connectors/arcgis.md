@@ -1,5 +1,7 @@
 # ArcGIS
 
+The `published_data` policy covers public layer metadata and the documented feature and map layer query operations. [Feature layer queries](https://developers.arcgis.com/rest/services-reference/enterprise/query-feature-service-layer/) and [map layer queries](https://developers.arcgis.com/rest/services-reference/enterprise/query-map-service-layer/)
+
 Set `layer_url` to a numeric FeatureServer or MapServer layer with Query
 capability. The probe can resolve a service root with one identifiable permit
 layer. It samples feature attributes, requests a count, and reports an issue-date

@@ -17,9 +17,9 @@ import httpx
 import pytest
 import respx
 from prometheus_client import REGISTRY
+from robots_cache import mock_robots_hosts
 
 from permits.core.models import Source, Task
-from permits.db.hosts import Hosts
 from permits.fetch.errors import (
     BlockedError,
     GoneError,
@@ -46,9 +46,7 @@ async def wire_chunks(chunks):
 
 @pytest.fixture
 def hosts():
-    hosts = Mock(spec=Hosts)
-    hosts.send_slot.return_value = nullcontext(0.0)
-    return hosts
+    return mock_robots_hosts()
 
 
 @pytest.fixture
@@ -720,6 +718,276 @@ def test_browser_request_on_http_lane_needs_handoff(fetch):
         fetch.browser(URL)
 
 
+def test_pdf_listing_checks_robots_before_fetching_listing(task, hosts, raw, staging):
+    task.source.platform = "pdf_listing"
+    with respx.mock(assert_all_called=False) as router:
+        policy = router.get("https://city.example/robots.txt").respond(
+            text="User-agent: *\nDisallow: /permits\n"
+        )
+        listing = router.get(URL).respond(html="<a href='may.pdf'>May permits</a>")
+        with (
+            open_fetcher(task, "1", hosts, raw, staging) as fetch,
+            pytest.raises(BlockedError, match="robots"),
+        ):
+            fetch.get(URL)
+
+    assert policy.call_count == 1
+    assert listing.call_count == 0
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 410, 451])
+def test_unavailable_robots_allows_listing(status, task, hosts, raw, staging):
+    task.source.platform = "html_table"
+    with respx.mock() as router, open_fetcher(task, "1", hosts, raw, staging) as fetch:
+        router.get("https://city.example/robots.txt").respond(status, html="login")
+        listing = router.get(URL).respond(text="public")
+        assert fetch.get(URL).body.read() == b"public"
+        assert listing.call_count == 1
+    assert hosts.send_slot.call_args_list == [call(HOST), call(HOST)]
+
+
+@pytest.mark.parametrize(
+    "response", [429, 500, 503, 599, httpx.ConnectError, httpx.ReadTimeout]
+)
+def test_unreachable_robots_retries_without_sending_target(
+    response, task, hosts, raw, staging
+):
+    task.source.platform = "directory_index"
+    with respx.mock() as router:
+        policy = router.get("https://city.example/robots.txt")
+        if isinstance(response, int):
+            policy.respond(response, headers={"Retry-After": "90000"})
+        else:
+            policy.mock(side_effect=response("unreachable"))
+        with (
+            open_fetcher(task, "1", hosts, raw, staging) as fetch,
+            pytest.raises(TemporaryError, match="robots.txt unreachable") as error,
+        ):
+            fetch.get(URL)
+        assert error.value.retry_after_s >= (
+            90000 if isinstance(response, int) else 86400
+        )
+        with (
+            open_fetcher(task, "1", hosts, raw, staging) as fetch,
+            pytest.raises(HostBusyError),
+        ):
+            fetch.get(URL)
+        assert policy.call_count == len(router.calls) == 1
+    raw.put.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("media_type", "body"),
+    [
+        ("text/html", b"User-agent: *\nDisallow: /\n"),
+        ("text/plain", b"\xef\xbb\xbf  <!DOCTYPE html>\nUser-agent: *\nDisallow: /\n"),
+        ("text/plain", b"\xff\xfe garbage"),
+    ],
+)
+def test_html_or_unparseable_robots_allows_pages(
+    media_type, body, task, hosts, raw, staging
+):
+    task.source.platform = "new-connector"
+    with respx.mock() as router, open_fetcher(task, "1", hosts, raw, staging) as fetch:
+        router.get("https://city.example/robots.txt").respond(
+            content=body, content_type=media_type
+        )
+        router.get(URL).respond(text="public")
+        assert fetch.get(URL).body.read() == b"public"
+
+
+def test_600_kib_robots_uses_first_500_kib_across_tasks(task, hosts, raw, staging):
+    task.source.platform = "accela"
+    prefix = b"User-agent: *\nDisallow: /hidden\n#"
+    policy = prefix.ljust(500 * 1024 - 1, b" ") + b"\nDisallow: /permits\n"
+    policy = policy.ljust(600 * 1024, b" ")
+    with respx.mock() as router:
+        rules = router.get("https://city.example/robots.txt").respond(content=policy)
+        router.get(URL).respond(text="public")
+        with open_fetcher(task, "1", hosts, raw, staging) as fetch:
+            assert fetch.get(URL).body.read() == b"public"
+        task.task_id += 1
+        with open_fetcher(task, "1", hosts, raw, staging) as fetch:
+            with pytest.raises(BlockedError) as error:
+                fetch.get("https://city.example/hidden")
+            assert error.value.reason == "robots"
+        assert rules.call_count == 1
+    assert [row.args[0].url for row in staging.insert.call_args_list] == [URL]
+
+
+def test_robots_stops_reading_after_the_parse_limit(task, hosts, raw, staging):
+    task.source.platform = "pdf_listing"
+
+    async def long_policy():
+        yield b"User-agent: *\nDisallow: /permits\n#".ljust(500 * 1024, b" ")
+        raise httpx.ReadError("reader requested bytes beyond the robots limit")
+
+    with respx.mock() as router, open_fetcher(task, "1", hosts, raw, staging) as fetch:
+        router.get("https://city.example/robots.txt").mock(
+            return_value=httpx.Response(200, content=long_policy())
+        )
+        with pytest.raises(BlockedError, match="robots"):
+            fetch.get(URL)
+    raw.put.assert_not_called()
+
+
+def test_robots_does_not_apply_a_truncated_allow_rule(task, hosts, raw, staging):
+    task.source.platform = "pdf_listing"
+    rule = b"\nAllow: /permits"
+    policy = b"User-agent: *\nDisallow: /permits\n#".ljust(500 * 1024 - len(rule))
+    with (
+        respx.mock(assert_all_called=False) as router,
+        open_fetcher(task, "1", hosts, raw, staging) as fetch,
+    ):
+        router.get("https://city.example/robots.txt").respond(
+            content=policy + rule + b"/open\n"
+        )
+        listing = router.get(URL).respond(text="private")
+        with pytest.raises(BlockedError):
+            fetch.get(URL)
+        assert listing.call_count == 0
+
+
+def test_robots_keeps_the_last_rule_at_exact_chunked_eof(task, hosts, raw, staging):
+    task.source.platform = "html_table"
+    last = b"\nDisallow: /permits"
+    policy = b"User-agent: *\n#".ljust(500 * 1024 - len(last)) + last
+    with (
+        respx.mock(assert_all_called=False) as router,
+        open_fetcher(task, "1", hosts, raw, staging) as fetch,
+    ):
+        router.get("https://city.example/robots.txt").mock(
+            return_value=httpx.Response(200, content=wire_chunks([policy]))
+        )
+        listing = router.get(URL).respond(text="private")
+        with pytest.raises(BlockedError):
+            fetch.get(URL)
+        assert listing.call_count == 0
+    assert staging.insert.call_args.args[0].sha256 == hashlib.sha256(policy).hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("status", "span"),
+    [(206, "bytes 40-44/45"), (206, "bytes 0-4/100"), (200, "bytes 0-4/100")],
+)
+def test_incomplete_robots_range_retries(status, span, task, hosts, raw, staging):
+    task.source.platform = "pdf_listing"
+    with (
+        respx.mock(assert_all_called=False) as router,
+        open_fetcher(task, "1", hosts, raw, staging) as fetch,
+    ):
+        router.get("https://city.example/robots.txt").respond(
+            status, content=b"# end", headers={"Content-Range": span}
+        )
+        listing = router.get(URL).respond(text="private")
+        with pytest.raises(TemporaryError):
+            fetch.get(URL)
+        assert listing.call_count == 0
+    raw.put.assert_not_called()
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_robots_uses_a_range_covering_the_required_prefix(
+    complete, task, hosts, raw, staging
+):
+    task.source.platform = "pdf_listing"
+    body = b"User-agent: *\nDisallow: /permits\n"
+    if not complete:
+        body = body.ljust(500 * 1024, b" ")
+    total = len(body) if complete else len(body) + 100
+    with respx.mock() as router, open_fetcher(task, "1", hosts, raw, staging) as fetch:
+        router.get("https://city.example/robots.txt").respond(
+            206,
+            content=body,
+            headers={"Content-Range": f"bytes 0-{len(body) - 1}/{total}"},
+        )
+        with pytest.raises(BlockedError, match="robots"):
+            fetch.get(URL)
+    assert raw.put.call_count == int(complete)
+
+
+def test_robots_redirect_does_not_share_the_active_form_session(
+    task, hosts, raw, staging
+):
+    task.source.platform = "accela"
+    mirror = "https://mirror.example/page"
+    with respx.mock() as router, open_fetcher(task, "1", hosts, raw, staging) as fetch:
+        router.get("https://city.example/robots.txt").respond(404)
+        entry = router.get(URL).respond(
+            text="form", headers={"Set-Cookie": "portal=original; Path=/"}
+        )
+        router.get("https://mirror.example/robots.txt").respond(
+            302, headers={"Location": "https://city.example/mirror-policy"}
+        )
+        policy = router.get("https://city.example/mirror-policy").respond(
+            text="User-agent: *\nAllow: /",
+            headers={"Set-Cookie": "portal=policy; Path=/"},
+        )
+        router.get(mirror).respond(text="form help")
+        with fetch.form_session():
+            fetch.get(URL)
+            fetch.get(mirror)
+            fetch.get(URL)
+        assert "cookie" not in policy.calls.last.request.headers
+        assert entry.calls.last.request.headers["cookie"] == "portal=original"
+
+
+def test_product_groups_and_crawl_delay_use_the_configured_token(
+    task, hosts, raw, staging
+):
+    task.source.platform = "opengov"
+    rules = (
+        "User-agent: *\nDisallow: /\n"
+        "User-agent: agent.example\nDisallow: /permits\nCrawl-delay: 90\n"
+        "User-agent: PERMITSTEST\nAllow: /permits\nCrawl-delay: 2.0001\n"
+        "User-agent: PermitsTest\nDisallow: /private\n"
+    )
+    with respx.mock() as router, open_fetcher(task, "1", hosts, raw, staging) as fetch:
+        router.get("https://city.example/robots.txt").respond(text=rules)
+        router.get(URL).respond(text="public")
+        assert fetch.get(URL).body.read() == b"public"
+        with pytest.raises(BlockedError):
+            fetch.get("https://city.example/private")
+    assert hosts.raise_crawl_delay.call_args == call(HOST, 2001)
+
+
+@pytest.mark.parametrize("redirects", [5, 6])
+def test_robots_redirect_limit_applies_to_original_origin(
+    redirects, task, hosts, raw, staging
+):
+    task.source.platform = "pdf_listing"
+    origin = "https://publisher.example"
+    with respx.mock(assert_all_called=False) as router:
+        src = "https://city.example/robots.txt"
+        for i in range(redirects):
+            dest = f"{origin}/policy{i}"
+            router.get(src).respond(302, headers={"Location": dest})
+            src = dest
+        final = router.get(src).respond(text="User-agent: *\nDisallow: /permits\n")
+        page = router.get(URL).respond(text="public")
+        with open_fetcher(task, "1", hosts, raw, staging) as fetch:
+            if redirects == 5:
+                with pytest.raises(BlockedError):
+                    fetch.get(URL)
+            else:
+                assert fetch.get(URL).body.read() == b"public"
+        assert final.call_count == (redirects == 5)
+        assert page.call_count == (redirects == 6)
+    assert hosts.send_slot.call_args_list == [
+        call(HOST),
+        *[call("publisher.example")] * 5,
+        *([call(HOST)] if redirects == 6 else []),
+    ]
+
+
+def test_published_data_skips_robots(fetch, hosts):
+    with respx.mock() as router:
+        router.get(URL).respond(text="public")
+        assert fetch.get(URL).body.read() == b"public"
+    assert hosts.send_slot.call_args_list == [call(HOST)]
+    hosts.robots_cache.assert_not_called()
+
+
 def test_native_opengov_host_checks_policy_with_incorrect_discovery_guess(
     task, hosts, raw, staging
 ):
@@ -830,3 +1098,69 @@ def test_browser_hydrates_through_metered_fetches(task, hosts, raw, staging):
         assert replay.get(URL).sha256 == latest.sha256
     finally:
         replay.close()
+
+
+def test_verify_wrong_api_guess_obeys_unknown_page_robots(task, hosts, raw, staging):
+    from test_discovery_verification import task as candidate
+
+    from permits.core.models import Outcome
+    from permits.discovery.verify import VerifyConnector
+
+    task.source.platform = "discovery-verify"
+    task.params = candidate(url=URL, platform_guess="ckan").params
+    with open_fetcher(task, "1", hosts, raw, staging) as fetch, respx.mock() as router:
+        policy = router.get("https://city.example/robots.txt").respond(
+            text="User-agent: *\nDisallow: /permits\n"
+        )
+        result = VerifyConnector().run(task, fetch)
+        assert result.outcome is Outcome.BLOCKED
+        assert result.verification.reason == "robots"
+        assert list(router.calls) == list(policy.calls)
+
+
+@pytest.mark.parametrize(
+    ("mirror_host", "ambiguous"),
+    [("mirror.example", False), ("mirror.portal.opengov.com", True)],
+)
+def test_verify_published_api_redirect_keeps_its_policy(
+    task, hosts, raw, staging, mirror_host, ambiguous
+):
+    from test_discovery_verification import META, METADATA, RECORDS
+    from test_discovery_verification import task as candidate
+
+    from permits.discovery.verify import VerifyConnector
+
+    task.source.platform = "discovery-verify"
+    task.params = candidate(platform_guess=None).params
+    mirror = f"https://{mirror_host}/api/views/abcd-1234.json"
+    with open_fetcher(task, "1", hosts, raw, staging) as fetch, respx.mock() as router:
+        router.get(META).respond(302, headers={"Location": mirror})
+        router.get(mirror).respond(json=METADATA)
+        router.get(RECORDS, params={"$limit": 1}).respond(
+            json=[{"permit_number": "P-001"}]
+        )
+        router.get(RECORDS, params={"$select": "count(*) AS total"}).respond(
+            json=[{"total": "1"}]
+        )
+        if ambiguous:
+            router.get(f"https://{mirror_host}/robots.txt").respond(
+                text="User-agent: *\nDisallow: /\n"
+            )
+        result = VerifyConnector().run(task, fetch)
+        exchanges = [call.request.url for call in router.calls]
+        assert str(exchanges[1]) == mirror
+    expected_hosts = [
+        "data.example.gov",
+        mirror_host,
+        "data.example.gov",
+        "data.example.gov",
+    ]
+    if ambiguous:
+        assert result.verification.blocked and result.verification.reason == "robots"
+        assert exchanges[-1].path == "/robots.txt"
+        expected_hosts.append(mirror_host)
+    else:
+        assert result.verification.status == "verified"
+        assert result.verification.reported_total == 1
+        hosts.robots_cache.assert_not_called()
+    assert [call.args[0] for call in hosts.send_slot.call_args_list] == expected_hosts

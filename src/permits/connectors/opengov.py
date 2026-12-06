@@ -333,7 +333,15 @@ def probe(url: str, fetch: Fetcher) -> ProbeResult:
             )
     except BlockedError as error:
         return ProbeResult(
-            False, platform, {}, error.access, None, None, None, str(error)
+            False,
+            platform,
+            {},
+            error.access,
+            None,
+            None,
+            None,
+            str(error),
+            blocked_reason=error.outcome_note,
         )
     except ShapeError as error:
         return ProbeResult(False, platform, {}, "public", None, None, None, str(error))

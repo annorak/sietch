@@ -1,7 +1,8 @@
 """Decode HTTP response bodies incrementally, checking every gzip member."""
 
 import zlib
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncGenerator, Callable
+from contextlib import aclosing
 
 import httpx
 
@@ -11,9 +12,29 @@ ACCEPT_ENCODING = "gzip, identity"
 _CHUNK_BYTES = 64 * 1024
 
 
+async def read_prefix(
+    response: httpx.Response, limit: int, check_deadline: Callable[[], None]
+) -> tuple[bytes, bool]:
+    """Return the decoded prefix and whether it reached the end of the representation."""
+    data = bytearray()
+    try:
+        async with aclosing(decoded_chunks(response, check_deadline)) as chunks:
+            async for chunk in chunks:
+                left = limit - len(data)
+                data.extend(chunk[:left])
+                if len(chunk) > left:
+                    return bytes(data), False
+    except (httpx.RequestError, TemporaryError):
+        if len(data) < limit:
+            raise
+        # The complete prefix arrived. A failing tail cannot invalidate its rules.
+        return bytes(data), False
+    return bytes(data), True
+
+
 async def decoded_chunks(
     response: httpx.Response, check_deadline: Callable[[], None]
-) -> AsyncIterator[bytes]:
+) -> AsyncGenerator[bytes, None]:
     check_deadline()
     encoding = response.headers.get("Content-Encoding", "identity").strip().lower()
     if encoding not in {"gzip", "x-gzip", "identity"}:

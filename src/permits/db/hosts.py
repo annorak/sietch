@@ -2,6 +2,7 @@
 
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from time import monotonic
 from typing import cast
@@ -13,6 +14,7 @@ from psycopg.pq import TransactionStatus
 from permits.db.send_gates import SendGates
 
 _LOCK_WAIT_SECONDS = 60
+_ROBOTS_CACHE_SECONDS = 24 * 60 * 60
 
 _RESERVE_SLOT = """
     UPDATE hosts
@@ -52,6 +54,99 @@ class HostBusyError(Exception):
     send_at: datetime
 
 
+@dataclass(frozen=True)
+class RobotsEntry:
+    """A cached body, or an unreachable origin with an optional retry hint."""
+
+    body: bytes | None
+    retry_after_s: int | None
+
+
+class RobotsCache:
+    """Read an origin's policy and serialize refreshes across workers."""
+
+    def __init__(self, connection: Connection, origin: str, scope: ExitStack) -> None:
+        self._connection = connection
+        self._origin = origin
+        self._scope = scope
+        self._refresh: Connection | None = None
+
+    def _fresh(self, connection: Connection) -> RobotsEntry | None:
+        with connection.transaction():
+            row = connection.execute(
+                """
+                SELECT body, ceil(remaining_s) FROM (
+                    SELECT body, lifetime_s - extract(epoch FROM clock_timestamp() - fetched_at)
+                        AS remaining_s FROM robots_cache WHERE origin=%s
+                ) AS policy WHERE remaining_s > 0
+                """,
+                (self._origin,),
+            ).fetchone()
+        if row is None:
+            return None
+        body, remaining = row
+        return RobotsEntry(body, int(remaining) if body is None else None)
+
+    def read(self) -> RobotsEntry | None:
+        """Return current rules or acquire the refresh lock for a cache miss."""
+        entry = self._fresh(self._connection)
+        if entry is not None or self._refresh is not None:
+            return entry
+        info = self._connection.info
+        refresh = self._scope.enter_context(
+            Connection.connect(info.dsn, password=info.password, autocommit=True)
+        )
+        acquired, retry_at = next(
+            refresh.execute(
+                "SELECT pg_try_advisory_lock(hashtextextended(%s, 1)), "
+                "clock_timestamp() + interval '1 second'",
+                (self._origin,),
+            )
+        )
+        if not acquired:
+            raise HostBusyError(retry_at)
+        entry = self._fresh(refresh)
+        if entry is None:
+            self._refresh = refresh
+        return entry
+
+    def store(
+        self,
+        body: bytes | None,
+        *,
+        crawl_delay_ms: int = 0,
+        retry_after_s: int | None = None,
+    ) -> RobotsEntry:
+        """Publish the policy and host cooldown together before releasing the lock."""
+        if self._refresh is None:
+            raise RuntimeError("Robots refresh requires a cache miss")
+        lifetime = max(_ROBOTS_CACHE_SECONDS, retry_after_s or 0)
+        with self._refresh.transaction():
+            self._refresh.execute(
+                """
+                INSERT INTO robots_cache (origin, body, fetched_at, lifetime_s)
+                VALUES (%s, %s, clock_timestamp(), %s)
+                ON CONFLICT (origin) DO UPDATE SET body=excluded.body,
+                    fetched_at=excluded.fetched_at, lifetime_s=excluded.lifetime_s
+                """,
+                (self._origin, body, lifetime),
+            )
+            if crawl_delay_ms:
+                host = urlsplit(self._origin).hostname
+                assert host is not None
+                _raise_crawl_delay(self._refresh, host, crawl_delay_ms)
+        return RobotsEntry(body, lifetime if body is None else None)
+
+
+def _raise_crawl_delay(connection: Connection, host: str, delay_ms: int) -> None:
+    connection.execute(
+        "UPDATE hosts SET min_interval_ms=%(delay)s, next_slot_at=greatest(next_slot_at, "
+        "clock_timestamp() + make_interval(secs => %(delay)s / 1000.0)) "
+        "WHERE host=%(host)s AND min_interval_ms<%(delay)s",
+        {"host": host, "delay": delay_ms},
+    )
+
+
 class Hosts:
     """Share send slots, pauses and consecutive failure counts across workers."""
 
@@ -62,6 +157,17 @@ class Hosts:
     def with_connection(self, connection: Connection) -> "Hosts":
         """Replace the host-budget session while retaining active send locks and cooldowns."""
         return Hosts(connection, self._gates)
+
+    @contextmanager
+    def robots_cache(self, origin: str) -> Iterator[RobotsCache]:
+        """Release the refresh session on success, failure or cancellation."""
+        with ExitStack() as scope:
+            yield RobotsCache(self._connection, origin, scope)
+
+    def raise_crawl_delay(self, host: str, delay_ms: int) -> None:
+        """Apply a newly matched crawl delay without shortening a host's cooldown."""
+        with self._connection.transaction():
+            _raise_crawl_delay(self._connection, host, delay_ms)
 
     def _new_gates(self, on_failure: Callable[[], None] | None = None) -> SendGates:
         info = self._connection.info

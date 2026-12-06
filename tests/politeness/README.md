@@ -19,8 +19,9 @@ PHASE2_EXIT=1 PHASE2_POLITE_WORKERS=3 PHASE2_POLITE_REQUESTS=3 PYTHONPATH=src:te
 ```
 
 Every scenario checks the portal's monotonic arrival timestamps against 95% of
-the configured host interval, normally 200 ms. The request log must contain
-every worker's ID.
+the configured host interval, normally 200 ms. The first arrival is the shared
+robots.txt refresh. The gate includes it in the spacing check, requires exactly
+one refresh per origin, and checks that every worker sent a content request.
 Scenarios cover ordinary requests, same-host redirects, transport retries,
 a stalled sender, and a killed sender. The retry scenario requires two extra
 requests, and the redirect scenario requires two requests per fetch.
