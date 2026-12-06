@@ -2,6 +2,7 @@
 
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from typing import NamedTuple
 from uuid import UUID, uuid4
 
@@ -19,6 +20,15 @@ class FileValidators(NamedTuple):
     final_url: str
     etag: str | None
     last_modified: str | None
+
+
+class CachedGet(NamedTuple):
+    fetch_id: UUID
+    fetched_at: datetime
+    final_url: str
+    status_code: int
+    headers: dict[str, str]
+    sha256: str
 
 
 class Staging:
@@ -44,7 +54,31 @@ class Staging:
             ).fetchone()
         return FileValidators(*row) if row is not None else None
 
-    def insert(self, record: FetchRecord, *, file_format: str | None = None) -> None:
+    def cached_get(self, key: str, max_days: int) -> CachedGet | None:
+        with self._connection.transaction():
+            row = self._connection.execute(
+                "SELECT fetch_id, fetched_at, final_url, status_code, headers, sha256 "
+                "FROM finder_response_cache WHERE request_key=%s AND fetched_at <= now() "
+                "AND now() - fetched_at < make_interval(days => %s)",
+                (key, max_days),
+            ).fetchone()
+        return CachedGet(*row) if row else None
+
+    def record_cache_use(self, task_id: int, response: CachedGet) -> None:
+        with self._connection.transaction():
+            self._connection.execute(
+                "INSERT INTO finder_cache_uses (task_id, fetch_id, fetched_at) "
+                "VALUES (%s, %s, %s) ON CONFLICT DO NOTHING",
+                (task_id, response.fetch_id, response.fetched_at),
+            )
+
+    def insert(
+        self,
+        record: FetchRecord,
+        *,
+        file_format: str | None = None,
+        cache_key: str | None = None,
+    ) -> None:
         """Commit a fetch on the worker's idle connection once the object exists."""
         if record.batch_id is not None:
             raise ValueError("Only the committer may assign a staging batch ID")
@@ -70,6 +104,28 @@ class Staging:
                 """,
                 params,
             )
+            if cache_key is not None:
+                self._connection.execute(
+                    """
+                    INSERT INTO finder_response_cache AS c
+                        (request_key, fetch_id, fetched_at, final_url, status_code, headers, sha256)
+                    VALUES (%s, %s, %s, %s, %s, %s, %s)
+                    ON CONFLICT (request_key) DO UPDATE SET
+                        (fetch_id, fetched_at, final_url, status_code, headers, sha256) =
+                        (EXCLUDED.fetch_id, EXCLUDED.fetched_at, EXCLUDED.final_url,
+                         EXCLUDED.status_code, EXCLUDED.headers, EXCLUDED.sha256)
+                    WHERE c.fetched_at <= EXCLUDED.fetched_at OR c.fetched_at > clock_timestamp()
+                    """,
+                    (
+                        cache_key,
+                        record.fetch_id,
+                        record.fetched_at,
+                        record.final_url,
+                        record.status_code,
+                        params["response_headers"],
+                        record.sha256,
+                    ),
+                )
             if file_format is not None:
                 headers = record.response_headers or {}
                 self._connection.execute(

@@ -501,7 +501,7 @@ class Queue:
                 UPDATE tasks SET status=%(status)s, outcome=%(outcome)s,
                     saved_count=%(saved)s, month_counts=%(months)s, reconciliation=%(reconciliation)s,
                     expected_count=coalesce(%(expected)s, expected_count),
-                    last_error=%(error)s, plain_403_count=%(count_403)s,
+                    last_error=%(error)s, plain_403_count=%(count_403)s, finder_report=%(finder_report)s,
                     next_attempt_at=coalesce(now() + %(delay)s::interval, next_attempt_at),
                     finished_at=CASE WHEN %(status)s::task_status = 'ready' THEN NULL ELSE now() END,
                     worker_id=NULL, lease_until=NULL, claim_deadline=NULL
@@ -519,6 +519,9 @@ class Queue:
                     else None,
                     "expected": result.expected_count,
                     "error": None if outcome is Outcome.DONE else result.note,
+                    "finder_report": Jsonb(result.finder_report)
+                    if result.finder_report is not None
+                    else None,
                     "delay": delay,
                     "id": task.task_id,
                     "count_403": count_403,
@@ -610,6 +613,10 @@ class Queue:
 
     def _apply_policy(self, task: Task, policy: _Policy, reason: str) -> None:
         """Under the source lock, count only terminal item transitions in commit order."""
+        if task.scope == "item" and task.source.platform == BuiltinFinder.WEBSITE:
+            # Each F4 item belongs to an independent issuer website. Its terminal
+            # task and report record the failure; other websites remain runnable.
+            return
         if policy.reset_streak:
             self._connection.execute(
                 "UPDATE sources SET item_failure_count=0, item_failure_kind=NULL "

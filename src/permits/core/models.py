@@ -34,6 +34,9 @@ class BuiltinFinder(StrEnum):
     ARCGIS_ONLINE = "finder-arcgis-online"
     ARCGIS_HUB = "finder-arcgis-hub"
     DATA_GOV = "finder-data-gov"
+    CERTIFICATES = "finder-certificate-transparency"
+    COMMON_CRAWL = "finder-common-crawl"
+    WEBSITE = "finder-website-crawl"
 
 
 class Outcome(str, Enum):
@@ -124,6 +127,7 @@ class Result:
     month_counts: dict[str, int] | None = None
     plain_403: bool = False
     reconciliation: dict[str, int] | None = None
+    finder_report: Params | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -224,6 +228,7 @@ class Task:
     plain_403_count: int = 0
     stopped_by_task_id: int | None = None
     reconciliation: dict[str, int] | None = None
+    finder_report: Params | None = None
 
     @property
     def source_id(self) -> str:

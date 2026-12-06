@@ -4,11 +4,21 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from enum import StrEnum
+from ipaddress import ip_address
 from typing import Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
 from permits.core.models import Candidate
+
+
+def is_public_discovery_host(host: str) -> bool:
+    """Check a literal host without resolving names or probing a destination."""
+    host = host.rstrip(".").casefold()
+    try:
+        return ip_address(host).is_global
+    except ValueError:
+        return "." in host and host != "localhost" and not host.endswith(".localhost")
 
 
 def evidence_urls(*addresses: str) -> list[str]:

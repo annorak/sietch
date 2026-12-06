@@ -50,10 +50,11 @@ class Record:
 class FinderBatch:
     """Extracted metadata or reviewed registry entries and page continuation."""
 
-    records: list[Record | RegistryEntry]
+    records: Sequence[Record | RegistryEntry | Candidate]
     next_tasks: list[TaskSpec] = field(default_factory=list)
     outcome: Outcome = Outcome.DONE
     note: str = ""
+    report: Params | None = None
 
 
 class Finder(ABC):
@@ -62,6 +63,7 @@ class Finder(ABC):
     platform: str
     version: str
     host: str
+    limitations: tuple[str, ...] = ()
 
     def __init__(
         self,
@@ -88,6 +90,9 @@ class Finder(ABC):
         """Read one task through Fetcher, leaving persistence to the queue."""
         raise NotImplementedError
 
+    def issuer_host(self, issuer_id: str) -> str:
+        return self.host
+
     @final
     def run(self, task: Task, fetch: Fetcher) -> Result:
         try:
@@ -96,6 +101,10 @@ class Finder(ABC):
             for record in batch.records:
                 if isinstance(record, RegistryEntry):
                     candidates.append(record.candidate())
+                    continue
+                if isinstance(record, Candidate):
+                    if public_url(record.url):
+                        candidates.append(record)
                     continue
                 if not public_url(record.url):
                     continue
@@ -106,27 +115,46 @@ class Finder(ABC):
                 }:
                     continue
                 candidates.append(candidate)
+            report = batch.report
+            if report is not None and candidates:
+                report = {
+                    **report,
+                    "observations": [
+                        {
+                            "url": candidate.url,
+                            "issuer_id": candidate.issuer_id,
+                            "platform": candidate.platform_guess,
+                            "cells": [list(cell) for cell in candidate.cells],
+                            "evidence_urls": list(candidate.evidence_urls),
+                        }
+                        for candidate in candidates
+                    ],
+                }
             return Result(
                 batch.outcome,
                 candidates=candidates,
                 next_tasks=batch.next_tasks,
                 note=batch.note,
+                finder_report=report,
             )
         except FinderBudgetExceeded as error:
-            return Result(Outcome.CAPPED, note=str(error))
+            result = Result(Outcome.CAPPED, note=str(error))
         except BlockedError as error:
-            return Result(Outcome.BLOCKED, note=str(error))
+            result = Result(Outcome.BLOCKED, note=str(error))
         except TemporaryError as error:
-            return Result(
+            result = Result(
                 Outcome.RETRY,
                 note=str(error),
                 retry_after_s=error.retry_after_s,
                 plain_403=isinstance(error, PlainForbiddenError),
             )
         except GoneError as error:
-            return Result(Outcome.GONE, note=str(error))
+            result = Result(Outcome.GONE, note=str(error))
         except ShapeError as error:
-            return Result(Outcome.BROKEN, note=str(error))
+            result = Result(Outcome.BROKEN, note=str(error))
+        if self.limitations:
+            result.finder_report = {"limitations": list(self.limitations)}
+        return result
 
     def _candidate(self, record: Record) -> Candidate:
         issuer, matched_by = self.index.match(

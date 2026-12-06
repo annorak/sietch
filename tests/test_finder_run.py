@@ -85,6 +85,41 @@ def story_page(total):
 def test_worker_applies_configured_cap(name, db, invoke, monkeypatch):
     zero = {"request_limit": 0, "dollar_limit": "0", "dollars_per_request": "0"}
     monkeypatch.setenv("FINDER_BUDGETS", json.dumps({name: zero}))
+    if name in {BuiltinFinder.CERTIFICATES, BuiltinFinder.COMMON_CRAWL}:
+        Path("config/sources/federal.yaml").write_text(
+            yaml.safe_dump(
+                {
+                    "sources": [
+                        {
+                            "issuer_id": "city",
+                            "platform": "opengov",
+                            "url": "https://alpha.portal.test/building",
+                            "cells": [
+                                {"issuer_id": "city", "permit_type": "test_type"}
+                            ],
+                            "config": {},
+                        }
+                    ]
+                }
+            )
+        )
+        Path("config/fingerprints.yaml").write_text(
+            yaml.safe_dump(
+                {"opengov": {"url_pattern": r"^https://[a-z]+\.portal\.test/"}}
+            )
+        )
+        invalid = CliRunner().invoke(app, ["discover", "run", "--finder", name])
+        assert invalid.exit_code != 0 and "unknown or retired cells" in invalid.output
+        assert db.execute("SELECT count(*) FROM tasks").fetchone() == (0,)
+        db.execute(
+            "INSERT INTO cells (issuer_id,permit_type) VALUES ('city','test_type')"
+        )
+        db.commit()
+    if name == BuiltinFinder.WEBSITE:
+        db.execute(
+            "UPDATE issuers SET website='https://city.example/' WHERE issuer_id='city'"
+        )
+        db.commit()
     if name == BuiltinFinder.REGISTRY:
         entry = {
             "issuer_id": "city",

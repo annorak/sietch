@@ -1016,6 +1016,49 @@ def test_reaped_items_switch_streak_kind_and_stop_on_tenth_exhaustion(queue, db)
     ).fetchone() == (1,)
 
 
+def test_reaped_website_items_do_not_stop_other_issuers(queue, db):
+    root = queue.claim("http", "root")
+    assert queue.finish(root, Result(Outcome.DONE))
+    db.execute(
+        "UPDATE sources SET platform='finder-website-crawl', issuer_id=NULL "
+        "WHERE source_id='portal'"
+    )
+    source = replace(root.source, platform="finder-website-crawl", issuer_id=None)
+    queue.enqueue(
+        source,
+        [
+            TaskSpec(
+                "issuer_search",
+                {"issuer_id": f"issuer-{index}"},
+                lane="discovery",
+                scope="item",
+                host=f"issuer-{index}.example.test",
+            )
+            for index in range(11)
+        ],
+    )
+    db.execute("UPDATE tasks SET max_attempts=1 WHERE kind='issuer_search'")
+    failed_hosts = set()
+    for _ in range(10):
+        task = queue.claim("discovery", "worker")
+        assert task is not None
+        failed_hosts.add(task.host)
+        db.execute(
+            "UPDATE tasks SET lease_until=now() - interval '1 second' WHERE task_id=%s",
+            (task.task_id,),
+        )
+        assert queue.reap() == 1
+    assert db.execute(
+        "SELECT status FROM sources WHERE source_id='portal'"
+    ).fetchone() == ("active",)
+    assert db.execute(
+        "SELECT count(*) FROM tasks WHERE kind='issuer_search' AND status='dead' "
+        "AND outcome='retry' AND last_error='lease expired' AND stopped_by_task_id IS NULL"
+    ).fetchone() == (10,)
+    remaining = queue.claim("discovery", "remaining")
+    assert remaining is not None and remaining.host not in failed_hosts
+
+
 def test_non_403_retry_clears_access_streak_and_exhaustion_takes_remaining_budget(
     queue, db
 ):

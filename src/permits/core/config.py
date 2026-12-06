@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     )
     data_gov_api_key: SecretStr | None = None
     finder_budgets: dict[BuiltinFinder, FinderLimits] = Field(default_factory=dict)
+    common_crawl_cache_days: int = Field(default=7, ge=0, le=2**31 - 1)
     muckrock_enabled: bool = False
     muckrock_access_token: SecretStr | None = None
     muckrock_organization_id: int | None = Field(default=None, gt=0)

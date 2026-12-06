@@ -31,7 +31,14 @@ class ValidateHtml:
     check: Validator
 
 
-type ContentValidator = Validator | ValidateAtUrl | ValidateHtml
+@dataclass(frozen=True)
+class ValidateNotFound:
+    """Opt in to validating GET 404 bodies, retaining their original HTTP status."""
+
+    check: Callable[[BinaryIO, int, str], None]
+
+
+type ContentValidator = Validator | ValidateAtUrl | ValidateHtml | ValidateNotFound
 
 _CHUNK_SIZE = 64 * 1024
 _MESSAGE_LIMIT = 256
@@ -313,9 +320,10 @@ def validate_content(
     content_type: str | None,
     validate: ContentValidator | None,
     expected_content_type: str | tuple[str, ...] | None = None,
+    status: int = 200,
 ) -> None:
     """Reject interstitials, require the expected content and diagnose failed shapes."""
-    page = _inspect_page(body, content_type, 200)
+    page = _inspect_page(body, content_type, status)
     if isinstance(validate, ValidateHtml):
         validate = validate.check if page is not None else None
     try:
@@ -327,7 +335,9 @@ def validate_content(
             validate_pdf(body)
         if validate is not None:
             body.seek(0)
-            if isinstance(validate, ValidateAtUrl):
+            if isinstance(validate, ValidateNotFound):
+                validate.check(body, status, final_url)
+            elif isinstance(validate, ValidateAtUrl):
                 validate.check(body, final_url)
             else:
                 validate(body)

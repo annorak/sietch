@@ -46,7 +46,9 @@ Package initializers mark namespaces. The three exceptions, `cli`, `discovery.fi
 | `connectors.window` | Uses Template Method to count, split and export date windows and null-date ID ranges. Socrata and ArcGIS supply the platform queries. Their independent total and exclusion counts are committed with the reconciliation task. |
 | `discovery.finders` | Owns the Finder Template Method. F1 and F2 extract observations for the same `run(task, fetch)` entry point. The base turns reviewed entries or matched records into candidates with evidence URLs, platform guesses and confidence. |
 | `discovery.finders.matching` | Resolves publisher identity and permit-type evidence for inferred records. Reviewed F1 declarations supply explicit service-area cells. |
-| `discovery.finders.planned` | Declares the F3 vendor-index, F4 website-crawl and F5 search/classification hooks. These are unregistered stubs. |
+| `discovery.finders.publications` | Plans reviewed publication queries for the certificate and Common Crawl adapters. Each lookup retains the publisher declaration and index evidence. |
+| `discovery.finders.website` | Follows links on official issuer sites and saves page outcomes and the frontier with queue completion. |
+| `discovery.finders.planned` | Declares the future F5 search and classification hook. |
 | `core.discovery` | Defines the values shared by the planned ladder, including episodes, per-cell attempts, request and budget identities, review subjects and audit findings. |
 | `db.discovery` | Persists candidates, snapshots evidence for verification and applies probe results in the owned-finish transaction. |
 | `db.discovery_ladder` | Specifies the future Postgres operations for admission at F1, per-cell advancement, budgets, cache references, decisions and audit samples. |

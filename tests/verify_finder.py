@@ -12,7 +12,27 @@ from permits.core.models import BuiltinFinder
 
 TESTS = Path(__file__).resolve().parent
 REGISTRY = BuiltinFinder.REGISTRY.value
-CATALOGS = tuple(f.value for f in BuiltinFinder if f != BuiltinFinder.REGISTRY)
+CATALOGS = tuple(
+    f.value
+    for f in (
+        BuiltinFinder.SOCRATA,
+        BuiltinFinder.ARCGIS_ONLINE,
+        BuiltinFinder.ARCGIS_HUB,
+        BuiltinFinder.DATA_GOV,
+    )
+)
+PROVIDERS = {
+    BuiltinFinder.CERTIFICATES.value: "test_certificate_finder.py",
+    BuiltinFinder.COMMON_CRAWL.value: "test_archive_finder.py",
+    BuiltinFinder.WEBSITE.value: "test_website_finder.py",
+}
+GROUPS = {
+    "F1": (REGISTRY,),
+    "F2": CATALOGS,
+    "F3a": (BuiltinFinder.CERTIFICATES.value,),
+    "F3b": (BuiltinFinder.COMMON_CRAWL.value,),
+    "F4": (BuiltinFinder.WEBSITE.value,),
+}
 CHECKS = {
     "fixtures": "Offline fixtures",
     "imports": "Fetcher-only imports",
@@ -77,6 +97,10 @@ class FinderReport:
                 names = (REGISTRY,)
             elif fixture:
                 names = fixture.args
+            elif item.path.name in PROVIDERS.values():
+                names = tuple(
+                    name for name, path in PROVIDERS.items() if path == item.path.name
+                )
             elif "key" in params:
                 names = tuple(
                     name
@@ -155,19 +179,22 @@ class FinderReport:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("finder", choices=["F1", "F2", REGISTRY, *CATALOGS])
+    parser.add_argument("finder", choices=[*GROUPS, *(f.value for f in BuiltinFinder)])
     selected = parser.parse_args().finder
-    names = {"F1": (REGISTRY,), "F2": CATALOGS}.get(selected, (selected,))
+    names = GROUPS.get(selected, (selected,))
     report = FinderReport(names)
     files = [
         "finder_checks.py",
         "test_finder_run.py::test_worker_applies_configured_cap",
     ]
-    files += (
-        ["test_registry_finder.py"]
-        if names == (REGISTRY,)
-        else ["test_catalog_finders.py"]
-    )
+    if names == (REGISTRY,):
+        files.append("test_registry_finder.py")
+    elif names[0] in PROVIDERS:
+        files.append(PROVIDERS[names[0]])
+        if names[0] == BuiltinFinder.COMMON_CRAWL:
+            files.extend(["test_archive_cache.py", "test_archive_not_found.py"])
+    else:
+        files.append("test_catalog_finders.py")
     attempts = []
     block_external_sockets(attempts)
     status = pytest.main(

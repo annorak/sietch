@@ -777,6 +777,8 @@ The connector sets the scope when it creates the task. A root listing represents
 
 Each source counts consecutive terminal item failures of the same kind in commit order. A different kind starts a new streak at one. The tenth matching failure applies that source verdict once. Ten exhausted items stop the source as broken. An operator resume retains the streak. Ordinary retries, refunded claims, duplicate finishes and cancelled siblings do not count.
 
+The F4 finder shares one scheduling source across independent issuer websites. Its item failures terminate the affected crawl and remain available in the task report. They do not contribute to a national source failure streak.
+
 The source stop closes all ready and running siblings in the same transaction. Each cancelled sibling records `source_stopped` and the triggering task ID. Only a source transition applies its drafts, rediscovery or notification. A blocked source with a known publisher and no linked cells produces a draft with an empty permit-type list. The coordinator supplies the law, channel and requester before filing.
 
 The shared discovery verifier also records each candidate's access decision. A confirmed barrier on a candidate can block the cells named by that probe and draft a request under the discovery rules. A failed PDF download carries no such verification decision.
@@ -1120,9 +1122,9 @@ Notes on finders:
 - Every networked finder uses the Fetcher. Cap both requests and dollars per finder per run. Reuse a matching validated raw response younger than the configured N days and link the original fetch to the new attempt. Reserve allowance before each live send.
 - F5 uses a search API that permits automated use. Its classifier returns `{is_permit_source, issuer_match, platform, confidence, reason}`. Candidates with unknown confidence or a score below 0.8 enter review. Verification checks every candidate accepted for collection.
 
-F1 and the four F2 adapters are implemented. Their shared `Finder.run` Template Method extracts observations and returns candidates to the queue. Reviewed registry entries preserve declared service areas. Other records use the existing issuer and permit-type matcher. F3 through F6 and durable ladder scheduling are design contracts. The following commands operate the existing finders.
+The worker runs F1 through F4 through the shared `Finder.run` Template Method. The two index adapters corroborate reviewed publications by hostname or URL prefix. F4 can discover new publishers' portal links, PDF listings and permit tables from issuer websites. F5, F6 and durable stage scheduling are design contracts. [Implemented index and website finders](docs/DISCOVERY.md#running-f3-and-f4)
 
-Run `uv run --offline --no-sync python tests/verify_finder.py F1` or substitute `F2` or a registered finder name. The [verify-finder skill](.agents/skills/verify-finder/SKILL.md) describes the offline fixtures and per-finder matching metrics. Configure per-run spending with `FINDER_BUDGETS`. The worker records a capped task and its reason when it cannot reserve the next send. [Discovery budget settings and rollout](docs/DISCOVERY.md#request-limits-spend-and-raw-response-reuse)
+Run `uv run --offline --no-sync python tests/verify_finder.py F1` or substitute `F2`, `F3a`, `F3b`, `F4`, or a registered finder name. The verifier checks offline fixtures and per-finder matching metrics. Configure per-run spending with `FINDER_BUDGETS`. The worker records a capped task and its reason when it cannot reserve the next send. [Discovery budget settings and rollout](docs/DISCOVERY.md#request-limits-spend-and-raw-response-reuse)
 
 Load the issuer registry and taxonomy before starting a discovery worker. The worker indexes publisher domains, issuer names, permit types and reviewed source entries at startup. Restart the worker after changing these inputs.
 
@@ -1132,7 +1134,7 @@ permits discover run --finder finder-socrata-catalog
 permits worker --lane discovery
 ```
 
-The other F2 finder names are `finder-arcgis-online`, `finder-arcgis-hub` and `finder-data-gov`. Set `DATA_GOV_API_KEY` in the discovery worker environment to use the [Data.gov catalog API](https://resources.data.gov/catalog-api/). To search all five finders for one issuer, run `permits discover issuer <issuer_id>`. Both commands queue work. A discovery worker executes it.
+The other F2 finder names are `finder-arcgis-online`, `finder-arcgis-hub` and `finder-data-gov`. Set `DATA_GOV_API_KEY` in the discovery worker environment to use the Data.gov catalog. Run `permits discover issuer <issuer_id>` to queue all eight registered finders for one issuer. A discovery worker executes the tasks. [Data.gov catalog API](https://resources.data.gov/catalog-api/)
 
 Run the reviewed registry first when multiple finders can return the same publisher and URL. The first observation supplies the configuration and proposed cells for the single verify task. Replaying a finder page keeps the original candidate and task. F1 reads local YAML and uses `localhost` as its queue host.
 

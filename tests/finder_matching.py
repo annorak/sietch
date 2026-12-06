@@ -76,6 +76,18 @@ def registry_hit(row):
 def check_matching(name: str) -> str:
     """Return issuer and platform metrics, raising AssertionError on a failed check."""
     name = BuiltinFinder(name)
+    if name == BuiltinFinder.CERTIFICATES:
+        from test_certificate_finder import matching_scores
+
+        return matching_scores()
+    if name == BuiltinFinder.COMMON_CRAWL:
+        from test_archive_finder import matching_scores
+
+        return matching_scores()
+    if name == BuiltinFinder.WEBSITE:
+        from test_website_finder import matching_scores
+
+        return matching_scores()
     with FIXTURE.open(encoding="utf-8", newline="") as stream:
         rows = list(csv.DictReader(stream, delimiter="|"))
     ids = {row["id"] for row in rows}
@@ -123,6 +135,13 @@ def check_matching(name: str) -> str:
                 predicted["issuer"].add((hit, candidate.issuer_id))
             if candidate.platform_guess is not None:
                 predicted["platform"].add((hit, candidate.platform_guess))
+    return score_labels(name, ids, expected, predicted)
+
+
+def score_labels(name, ids, expected, predicted):
+    assert len(ids) >= 50 and "" not in ids, (
+        f"{name}: expected at least 50 distinct labeled hits"
+    )
     evidence = [f"{len(ids)} labeled hits"]
     passed = True
     for field, gold in expected.items():

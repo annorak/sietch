@@ -14,15 +14,18 @@ from uuid import uuid4
 import pytest
 import respx
 from robots_cache import mock_robots_hosts
-from test_catalog_finders import CATALOG_PAGES, FIXTURES
+from test_catalog_finders import CATALOG_PAGES, FIXTURES, issuer
 from test_import_rules import ROOT, imports, violations
 
 from permits.core.discovery import DiscoveryBudget
-from permits.core.models import Candidate, Outcome, Source, Task
+from permits.core.models import BuiltinFinder, Candidate, Outcome, Source, Task
 from permits.core.source_registry import RegistryEntry
 from permits.db.discovery import insert_candidates
+from permits.discovery.finders.archive import ArchiveFinder
 from permits.discovery.finders.catalogs import catalog_finders
+from permits.discovery.finders.certificates import CertificateFinder
 from permits.discovery.finders.registry import RegistryFinder
+from permits.discovery.finders.website import WebsiteCrawlFinder
 from permits.fetch.errors import BlockedError
 from permits.fetch.fetcher import open_fetcher
 from permits.fetch.policy import policy_for_platform
@@ -34,6 +37,24 @@ pytest_plugins = ("test_migrations",)
 
 @pytest.fixture
 def finder(finder_name):
+    rules = {"opengov": {"url_pattern": r"^https://[a-z]+\.portal\.test/"}}
+    entry = RegistryEntry(
+        issuer_id="city",
+        url="https://alpha.portal.test/building",
+        platform="opengov",
+        cells=[{"issuer_id": "city", "permit_type": "building"}],
+        config={},
+    )
+    if finder_name == BuiltinFinder.CERTIFICATES:
+        return CertificateFinder([entry], rules)
+    if finder_name == BuiltinFinder.COMMON_CRAWL:
+        return ArchiveFinder([entry], rules)
+    if finder_name == BuiltinFinder.WEBSITE:
+        return WebsiteCrawlFinder(
+            [issuer("city", "City of Example", website="https://city.example/")],
+            ["building"],
+            rules,
+        )
     if finder_name == RegistryFinder.platform:
         entry = RegistryEntry.model_validate(
             {
@@ -66,8 +87,40 @@ class OfflinePage:
         client.put_object.side_effect = put_object
         self.raw = RawStore(client, "fixture")
         self.staging = Mock(spec=Staging)
+        self.staging.cached_get.return_value = None
         self.hosts = mock_robots_hosts()
         self.body = None
+        self.endpoint = getattr(finder, "endpoint", None)
+        if finder.platform == BuiltinFinder.WEBSITE:
+            self.endpoint = "https://city.example/"
+            self.body = b'<html><title>City of Example</title><body><a href="https://alpha.portal.test/building">Search building permit records</a></body></html>'
+            http.get(self.endpoint).respond(
+                200, content=self.body, headers={"content-type": "text/html"}
+            )
+        if finder.platform == BuiltinFinder.CERTIFICATES:
+            self.body = b'[{"id":123,"name_value":"alpha.portal.test","common_name":"alpha.portal.test","issuer_name":"Test CA"}]'
+            http.get(self.endpoint).respond(
+                200, content=self.body, headers={"content-type": "application/json"}
+            )
+        if finder.platform == BuiltinFinder.COMMON_CRAWL:
+            self.endpoint = "https://index.commoncrawl.org/CC-MAIN-2026-43-index"
+            self.spec = replace(
+                self.spec,
+                params={
+                    **self.spec.params,
+                    "collection": "CC-MAIN-2026-43",
+                    "pages": 1,
+                    "page": 0,
+                },
+            )
+            self.body = b'{"url":"https://alpha.portal.test/building","timestamp":"20261010000000","status":"200","mime":"text/html"}\n'
+            http.get(self.endpoint).respond(
+                200, content=self.body, headers={"content-type": "text/x-ndjson"}
+            )
+        if finder.platform in (BuiltinFinder.CERTIFICATES, BuiltinFinder.WEBSITE):
+            parts = urlsplit(self.endpoint)
+            with self.hosts.robots_cache(f"{parts.scheme}://{parts.netloc}") as cache:
+                cache.store(b"User-agent: *\nAllow: /\n")
         if finder.platform in CATALOG_PAGES:
             page = FIXTURES[CATALOG_PAGES[finder.platform]]["first"]
             self.body = (json.dumps(page, indent=2) + "\n").encode()
@@ -148,7 +201,7 @@ def test_labeled_hits(finder_name, record_property):
 
 @pytest.mark.finder_check("raw")
 def test_saved_response(page):
-    def staged(record):
+    def staged(record, **kwargs):
         assert page.objects[record.s3_key] == page.body
 
     page.staging.insert.side_effect = staged
@@ -170,7 +223,7 @@ def test_saved_response(page):
         len(page.body),
     )
     assert (record.url, record.task_id, record.connector, record.connector_version) == (
-        page.finder.endpoint,
+        page.endpoint,
         1,
         page.finder.platform,
         page.finder.version,
@@ -209,7 +262,7 @@ def test_run_stops_at_budget(page, db, cap, requests, dollars, price):
         assert first.next_tasks == [] and not page.http.calls
         expected = (0, Decimal(0))
     else:
-        (following,) = first.next_tasks
+        (following,) = first.next_tasks or [page.spec]
         second = page.run(following, reserve_send=reserve)
         assert second.outcome == Outcome.CAPPED, second.note
         assert f"{cap} cap" in second.note.lower()
@@ -229,11 +282,12 @@ def test_registered_robots_policy(page):
         assert page.finder.platform != RegistryFinder.platform
         assert page.run(page.spec).outcome == Outcome.DONE
         assert [call.request.url.path for call in page.http.calls] == [
-            urlsplit(page.finder.endpoint).path
+            urlsplit(page.endpoint).path
         ]
         return
     assert policy == "crawl"
-    target = getattr(page.finder, "endpoint", "https://portal.test/private")
+    page.hosts = mock_robots_hosts()
+    target = page.endpoint or "https://portal.test/private"
     origin = urlsplit(target)
     robots_url = f"{origin.scheme}://{origin.netloc}/robots.txt"
     policy_body = b"User-agent: *\nDisallow: /\n"

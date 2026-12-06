@@ -23,6 +23,7 @@ from permits.fetch.fetcher import (
 from permits.fetch.policy import FetchPolicy
 from permits.fetch.validators import (
     ContentValidator,
+    ValidateNotFound,
     Validator,
     check_challenge_header,
     validate_bulk_file,
@@ -71,7 +72,14 @@ class ReplayFetcher:
             headers = row.response_headers or {}
             normalized = {key.lower(): value for key, value in headers.items()}
             check_challenge_header(normalized.get("cf-mitigated"))
-            if row.status_code is None or not 200 <= row.status_code < 300:
+            permitted_404 = (
+                method == "GET"
+                and row.status_code == 404
+                and isinstance(validate, ValidateNotFound)
+            )
+            if row.status_code is None or (
+                not 200 <= row.status_code < 300 and not permitted_404
+            ):
                 raise ShapeError("Archived response was not a successful full fetch")
             if row.status_code == 206 or "content-range" in normalized:
                 raise ShapeError("Archived response is partial")
@@ -82,6 +90,7 @@ class ReplayFetcher:
                 content_type=row.content_type,
                 validate=validate,
                 expected_content_type=expected_content_type,
+                status=row.status_code,
             )
             return Fetched(
                 fetch_id=row.fetch_id,

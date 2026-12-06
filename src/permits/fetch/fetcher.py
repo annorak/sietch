@@ -17,18 +17,21 @@ from contextlib import (
 )
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
+from hashlib import sha256
 from io import BytesIO
 from math import ceil
 from tempfile import SpooledTemporaryFile
 from threading import Event
-from typing import BinaryIO, Protocol, cast
+from typing import Any, BinaryIO, Protocol, cast
 from uuid import uuid4
 
 import httpx
+from botocore.exceptions import ClientError
 from prometheus_client import Counter, Histogram
 
 from permits.core.config import load_settings
-from permits.core.models import Fetched, FetchRecord, Params, Task
+from permits.core.discovery import is_public_discovery_host
+from permits.core.models import BuiltinFinder, Fetched, FetchRecord, Params, Task
 from permits.db.hosts import Hosts
 from permits.fetch._body import ACCEPT_ENCODING, decoded_chunks, read_prefix
 from permits.fetch.errors import (
@@ -41,17 +44,19 @@ from permits.fetch.errors import (
     TemporaryError,
 )
 from permits.fetch.policy import FetchPolicy, policy_for_platform
+from permits.fetch.public_network import PinnedNetworkBackend
 from permits.fetch.robots import ROBOTS_BYTES, RobotsGate
 from permits.fetch.validators import (
     ContentValidator,
     ValidateHtml,
+    ValidateNotFound,
     Validator,
     check_challenge_header,
     validate_access,
     validate_bulk_file,
     validate_content,
 )
-from permits.storage.raw import RawStore
+from permits.storage.raw import RawStore, raw_key
 from permits.storage.staging import FileValidators, Staging
 
 _MAX_REDIRECTS = 5
@@ -260,6 +265,16 @@ def _check_deadline(deadline: float, lease_lost: Event | None) -> None:
         raise TemporaryError("Task or download deadline exceeded")
 
 
+def _ensure_public_address_backend(client: httpx.AsyncClient) -> None:
+    transport = cast(Any, client._transport)
+    pool = getattr(transport, "_pool", None)
+    backend = getattr(pool, "_network_backend", None)
+    if pool is None or backend is None:
+        raise RuntimeError("Website discovery requires HTTPX's direct transport")
+    if not isinstance(backend, PinnedNetworkBackend):
+        pool._network_backend = PinnedNetworkBackend(backend)
+
+
 def _validate_length(response: httpx.Response, body: BinaryIO) -> None:
     length = response.headers.get("Content-Length")
     if (
@@ -289,6 +304,7 @@ def _validate_body(
         content_type=response.headers.get("Content-Type"),
         validate=validate,
         expected_content_type=expected_content_type,
+        status=response.status_code,
     )
 
 
@@ -327,6 +343,11 @@ class _HttpFetcher(Fetcher):
         settings = load_settings()
         self._robots = RobotsGate(hosts, settings.user_agent, self._read_robots)
         self._data_gov_api_key = settings.data_gov_api_key
+        self._archive_cache_days = (
+            settings.common_crawl_cache_days
+            if task.source.platform == BuiltinFinder.COMMON_CRAWL
+            else 0
+        )
         self._client = httpx.AsyncClient(
             headers={
                 "User-Agent": settings.user_agent,
@@ -374,11 +395,80 @@ class _HttpFetcher(Fetcher):
             target = target.copy_merge_params(_form_params(params))
         public = public_search_headers(headers)
         request = self._client.build_request("GET", target, headers=public)
+        cache_key = None
+        if (
+            self._archive_cache_days
+            and validate is not None
+            and self._policy == "published_data"
+            and target.host == "index.commoncrawl.org"
+        ):
+            identity = (
+                self._version,
+                self._policy,
+                str(request.url),
+                sorted(request.headers.multi_items()),
+            )
+            cache_key = sha256(json.dumps(identity).encode()).hexdigest()
+            cached = self._cached_get(cache_key, validate, expected_content_type)
+            if cached is not None:
+                return cached
         result = self._fetch(
-            request, url, get_params(params, public), validate, expected_content_type
+            request,
+            url,
+            get_params(params, public),
+            validate,
+            expected_content_type,
+            cache_key=cache_key,
         )
         assert result is not None
         return result
+
+    def _cached_get(
+        self,
+        key: str,
+        validate: ContentValidator,
+        expected_content_type: str | tuple[str, ...] | None,
+    ) -> Fetched | None:
+        self._check_active()
+        row = self._staging.cached_get(key, self._archive_cache_days)
+        if row is None or not 200 <= row.status_code < 300:
+            return None
+        try:
+            contents = self._raw.read(row.sha256)
+        except ClientError as error:
+            if error.response["Error"]["Code"] in {"NoSuchKey", "NotFound", "404"}:
+                return None
+            raise
+        except ValueError as error:
+            raise ShapeError(
+                f"Corrupt immutable archive object at {raw_key(row.sha256)}"
+            ) from error
+        with ExitStack() as pending:
+            body = pending.enter_context(BytesIO(contents))
+            try:
+                check_challenge_header(row.headers.get("cf-mitigated"))
+                validate_content(
+                    body,
+                    final_url=row.final_url,
+                    content_type=row.headers.get("content-type"),
+                    validate=validate,
+                    expected_content_type=expected_content_type,
+                    status=row.status_code,
+                )
+            except (ShapeError, TemporaryError, BlockedError):
+                return None
+            self._check_active()
+            self._staging.record_cache_use(self._task.task_id, row)
+            self._scope.callback(pending.pop_all().close)
+            return Fetched(
+                fetch_id=row.fetch_id,
+                final_url=row.final_url,
+                status_code=row.status_code,
+                headers=row.headers,
+                body=body,
+                sha256=row.sha256,
+                s3_key=raw_key(row.sha256),
+            )
 
     def post(
         self,
@@ -500,6 +590,7 @@ class _HttpFetcher(Fetcher):
         file_format: str | None = None,
         previous: FileValidators | None = None,
         browser_resource: bool = False,
+        cache_key: str | None = None,
     ) -> Fetched | None:
         return self._runner.run(
             self._async_fetch(
@@ -511,6 +602,7 @@ class _HttpFetcher(Fetcher):
                 file_format=file_format,
                 previous=previous,
                 browser_resource=browser_resource,
+                cache_key=cache_key,
             )
         )
 
@@ -525,6 +617,7 @@ class _HttpFetcher(Fetcher):
         file_format: str | None = None,
         previous: FileValidators | None = None,
         browser_resource: bool = False,
+        cache_key: str | None = None,
     ) -> Fetched | None:
         with ExitStack() as pending:
             spool = pending.enter_context(
@@ -557,6 +650,7 @@ class _HttpFetcher(Fetcher):
                 response,
                 file_format,
                 browser_resource=browser_resource,
+                cache_key=cache_key,
             )
             self._hosts.record_response(response.url.host, succeeded=True)
             if result is not None:
@@ -573,6 +667,7 @@ class _HttpFetcher(Fetcher):
         file_format: str | None,
         *,
         browser_resource: bool = False,
+        cache_key: str | None = None,
     ) -> Fetched | None:
         content_type = response.headers.get("Content-Type")
         fetched_at = datetime.now(UTC)
@@ -617,6 +712,8 @@ class _HttpFetcher(Fetcher):
         self._check_active()
         if file_format is not None:
             self._staging.insert(record, file_format=file_format)
+        elif cache_key is not None and response.is_success:
+            self._staging.insert(record, cache_key=cache_key)
         else:
             self._staging.insert(record)
         _STAGED_BYTES.inc(stored.size)
@@ -771,7 +868,13 @@ class _HttpFetcher(Fetcher):
                         self._data_gov_api_key.get_secret_value()
                     )
             try:
-                response = await self._receive(request, body, deadline)
+                response = await self._receive(
+                    request,
+                    body,
+                    deadline,
+                    allow_not_found=request.method == "GET"
+                    and isinstance(validate, ValidateNotFound),
+                )
                 if response.next_request is None:
                     if response.status_code == 304:
                         sent = request.headers.get("If-None-Match")
@@ -826,7 +929,12 @@ class _HttpFetcher(Fetcher):
                 raise
 
     async def _receive(
-        self, request: httpx.Request, body: BinaryIO, deadline: float
+        self,
+        request: httpx.Request,
+        body: BinaryIO,
+        deadline: float,
+        *,
+        allow_not_found: bool = False,
     ) -> httpx.Response:
         async with self._exchange(self._client, request, deadline) as response:
             window_start = time.monotonic()
@@ -852,7 +960,12 @@ class _HttpFetcher(Fetcher):
                     or "If-Modified-Since" in request.headers
                 ):
                     return response
-                if response.is_success or response.status_code in {403, 503}:
+                permitted_404 = allow_not_found and response.status_code == 404
+                if (
+                    response.is_success
+                    or response.status_code in {403, 503}
+                    or permitted_404
+                ):
                     try:
                         async for chunk in decoded_chunks(
                             response,
@@ -863,18 +976,33 @@ class _HttpFetcher(Fetcher):
                         if response.status_code == 503:
                             raise _rate_limited(response) from error
                         raise
-                _classify(response, body)
+                if not permitted_404:
+                    _classify(response, body)
             return response
 
     @asynccontextmanager
     async def _exchange(
         self, client: httpx.AsyncClient, request: httpx.Request, deadline: float
     ) -> AsyncIterator[httpx.Response]:
+        website = self._task.source.platform == "finder-website-crawl"
+        if website and not is_public_discovery_host(request.url.host):
+            raise BlockedError(
+                f"Website discovery refuses nonpublic destination host {request.url.host}",
+                "blocked",
+            )
         timeout = asyncio.timeout(deadline - time.monotonic())
         sent = False
         result = "failure"
         try:
             async with timeout, AsyncExitStack() as receiving:
+                if website:
+                    transport = cast(Any, client)._transport_for_url(request.url)
+                    if transport is not client._transport:
+                        raise BlockedError(
+                            "Website discovery cannot pin destinations through the selected transport",
+                            "blocked",
+                        )
+                    _ensure_public_address_backend(client)
                 with self._hosts.send_slot(request.url.host) as wait:
                     if wait >= deadline - time.monotonic():
                         raise TemporaryError(

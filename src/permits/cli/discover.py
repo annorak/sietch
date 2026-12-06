@@ -1,5 +1,6 @@
 """Schedule finder and verification work for the discovery lane."""
 
+from collections.abc import Sequence
 from typing import Annotated
 from uuid import uuid4
 
@@ -10,8 +11,8 @@ from psycopg.rows import class_row
 from psycopg.types.json import Jsonb
 
 from permits.core.config import Settings
-from permits.core.models import Source, TaskSpec
-from permits.core.source_registry import load_registry_entries
+from permits.core.models import BuiltinFinder, Source, TaskSpec
+from permits.core.source_registry import RegistryEntry, load_registry_entries
 from permits.db.discovery import (
     BUILTIN_FINDER_PLATFORMS,
     ISSUER_ROUTE_SQL,
@@ -19,22 +20,51 @@ from permits.db.discovery import (
 )
 from permits.db.queue import Queue
 from permits.discovery.finders import Finder
+from permits.discovery.finders.archive import ArchiveFinder
 from permits.discovery.finders.catalogs import catalog_finders
+from permits.discovery.finders.certificates import CertificateFinder
+from permits.discovery.finders.publications import PublicPermitIndex
 from permits.discovery.finders.registry import RegistryFinder
+from permits.discovery.finders.website import WebsiteCrawlFinder
+from permits.discovery.fingerprints import load_fingerprints
 from permits.discovery.issuers_registry import load_registry
 
 discover_app = typer.Typer(no_args_is_help=True)
 
 
-def discovery_finders(db: psycopg.Connection) -> list[Finder]:
-    issuers = load_registry(db)
-    codes = [code for (code,) in db.execute("SELECT code FROM permit_types")]
-    # Registry references are checked when scheduling F1. A worker can also
-    # receive a manually declared source before the national seeds are loaded.
-    finders: list[Finder] = [
-        RegistryFinder(load_registry_entries()),
+def _finders(
+    db: psycopg.Connection, registry: RegistryFinder, selected: str | None = None
+) -> list[Finder]:
+    # Global catalog plans do not need local taxonomy, fingerprints, or publisher data.
+    needs_issuers = selected in {None, BuiltinFinder.WEBSITE}
+    issuers = load_registry(db) if needs_issuers else []
+    codes = (
+        [code for (code,) in db.execute("SELECT code FROM permit_types")]
+        if needs_issuers
+        else []
+    )
+    rules = (
+        load_fingerprints()
+        if selected
+        in {
+            None,
+            BuiltinFinder.CERTIFICATES,
+            BuiltinFinder.COMMON_CRAWL,
+            BuiltinFinder.WEBSITE,
+        }
+        else {}
+    )
+    return [
+        registry,
         *catalog_finders(issuers, codes),
+        CertificateFinder(registry.entries, rules),
+        ArchiveFinder(registry.entries, rules),
+        WebsiteCrawlFinder(issuers, codes, rules),
     ]
+
+
+def discovery_finders(db: psycopg.Connection) -> list[Finder]:
+    finders = _finders(db, RegistryFinder(load_registry_entries()))
     _register_sources(db, finders)
     return finders
 
@@ -48,6 +78,13 @@ def _register_sources(
                 f"{finder.platform} requires a bare host for issuer_search"
             )
     with db.transaction(), db.cursor(row_factory=class_row(Source)) as cursor:
+        if any(finder.platform == CertificateFinder.platform for finder in finders):
+            cursor.execute(
+                "INSERT INTO hosts (host, min_interval_ms) VALUES (%s, 5000) "
+                "ON CONFLICT (host) DO UPDATE SET min_interval_ms=5000 "
+                "WHERE hosts.min_interval_ms < 5000",
+                (CertificateFinder.host,),
+            )
         cursor.executemany(
             "INSERT INTO sources (source_id, platform, config) VALUES (%s,%s,%s) "
             "ON CONFLICT (source_id) DO UPDATE SET config=sources.config || EXCLUDED.config "
@@ -77,12 +114,16 @@ def _schedule(
     with psycopg.connect(
         settings.database_url.get_secret_value(), connect_timeout=10
     ) as db:
-        registry = (
-            _registry_finder(db)
-            if finder_name in {None, RegistryFinder.platform}
-            else RegistryFinder([])
-        )
-        finders: list[Finder] = [registry, *catalog_finders((), ())]
+        uses_registry = finder_name in {
+            None,
+            RegistryFinder.platform,
+            BuiltinFinder.CERTIFICATES,
+            BuiltinFinder.COMMON_CRAWL,
+        }
+        registry = RegistryFinder(load_registry_entries() if uses_registry else [])
+        if finder_name in {None, RegistryFinder.platform}:
+            _validate_registry(db, registry.entries)
+        finders = _finders(db, registry, finder_name)
         if finder_name is not None:
             names = [finder.platform for finder in finders]
             if finder_name not in names:
@@ -113,6 +154,8 @@ def _schedule(
         for finder in finders:
             if finder_name and finder_name != finder.platform:
                 continue
+            if finder_name is not None and isinstance(finder, PublicPermitIndex):
+                _validate_registry(db, finder.entries)
             source = sources[finder.platform]
             specs = (
                 finder.plan(source)
@@ -122,7 +165,7 @@ def _schedule(
                         "issuer_search",
                         {"issuer_id": issuer_id, "rediscovery_id": str(run_id)},
                         lane="discovery",
-                        host=finder.host,
+                        host=finder.issuer_host(issuer_id),
                         scope="item",
                         priority=50
                         if finder.platform == RegistryFinder.platform
@@ -144,8 +187,9 @@ def _schedule(
     )
 
 
-def _registry_finder(db: psycopg.Connection) -> RegistryFinder:
-    entries = load_registry_entries()
+def _validate_registry(
+    db: psycopg.Connection, entries: Sequence[RegistryEntry]
+) -> None:
     publishers = {entry.issuer_id for entry in entries}
     registered = {
         issuer
@@ -169,7 +213,6 @@ def _registry_finder(db: psycopg.Connection) -> RegistryFinder:
         raise ValueError(
             f"Registry covers unknown or retired cells: {sorted(missing_cells)}"
         )
-    return RegistryFinder(entries)
 
 
 @discover_app.command("run")

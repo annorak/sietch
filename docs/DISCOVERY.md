@@ -2,7 +2,31 @@
 
 The unit of discovery is a **cell**, identified by `(issuer_id, permit_type)`. Tulsa's building permits and Tulsa County's building permits have separate histories. One registry entry, catalog page or verified source can serve several cells. Each cell advances on its own evidence.
 
-F1 and the four F2 catalog adapters run today. The worker enforces request and fixed-price dollar limits across the tasks of each finder run. The later finders, attempt ledger, validated-response cache, unified review queue and audit draws remain design contracts.
+F1, four F2 catalogs, two F3 index adapters and the F4 website crawler run through the discovery worker. Each finder run has a shared request and dollar allowance. Production dispatch still fans out by issuer. The ordered F1–F4 run is an offline acceptance fixture. The durable stage coordinator, F5, F6 and audit draws remain design contracts.
+
+### Running F3 and F4
+
+| Finder | Input and result |
+| --- | --- |
+| `finder-certificate-transparency` (F3a) | Queries crt.sh for the exact hostname of a reviewed OpenGov or EnerGov publication. It retains matching certificate IDs and the raw fetch. The run report records that wildcard certificates can hide a tenant. Shared Accela hosts cannot corroborate an agency path. |
+| `finder-common-crawl` (F3b) | Searches the two latest eligible Common Crawl collections under a reviewed publication URL. It freezes collection IDs in queued tasks and validates captured URLs against the reviewed tenant and path. Archive timestamps date the capture. Current access and permit coverage still require verification. |
+| `finder-website-crawl` (F4) | Starts at each registered issuer website and follows relevant links through depth two, with 50 pages per issuer crawl including the homepage. Each task saves its page evidence and the remaining frontier. External portal links, PDF listings and HTML permit tables enter ordinary verification. |
+
+The two index finders use reviewed `config/sources/` entries that match an existing fingerprint. They require a known public permit URL. A new issuer without one can acquire its first lead through F4. A successful index report is evidence about the requested publication only.
+
+Use `permits discover run --finder finder-website-crawl` for a national website plan, or substitute either index finder. Inspect `tasks.finder_report` by `finder_run_id` and source for per-page results, exclusions and raw fetch IDs. `tasks.last_error` retains failure or cap reasons. A candidate has a row in `candidates` and a verification task with proposed cells. The cell's coverage status stays `searching`.
+
+F3a and F4 use the crawl policy, including robots checks on redirects. crt.sh has a five-second minimum send interval shared by workers, and the Fetcher and queue supply bounded retries. F3b uses Common Crawl's published index API. `COMMON_CRAWL_CACHE_DAYS` defaults to 7. Set it to 0 to disable reuse. Hits revalidate immutable bytes and record their original fetch ID and timestamp in `finder_cache_uses`. [Common Crawl index](https://index.commoncrawl.org/)
+
+Apply migration `0017_finder_evidence` before deploying any worker from this revision. The shared queue writes `tasks.finder_report` when a task finishes. On rollback, restore the earlier workers before downgrading the schema. Downgrading removes the finder reports and cache references.
+
+A missing cache object triggers a fresh request. If an existing object fails its SHA-256 check, the task records a failure with the immutable key. Inspect that object and its original manifest row before retrying.
+
+An F4 failure belongs to the issuer website named in its task. The queue saves the failed crawl and its evidence. Other issuers continue under their own host limits.
+
+F4 checks the resolved addresses before opening each connection, including connections for robots files and redirects. It connects to a vetted public IP and retains the original hostname for HTTP and TLS. If HTTPX selects a proxy, the crawl records the affected URL as blocked because the proxy controls the final connection. HTTPX's `NO_PROXY` selection still applies.
+
+When two links on the same page lead to one portal, its verification task includes the permit types supported by both links. A later page that links to the same portal retains its own permit-type evidence and fetch ID in its task report.
 
 ## Follow one cell
 
@@ -66,7 +90,7 @@ The Chain of Responsibility lives in the coordinator. Finders never call the nex
 
 **Rediscovery.** Prompt 2 already stores `pending_rediscovery(episode_id, issuer_id, trigger_task_id)` after a source loss when no route is available. Both immediate loss and pending recovery enter **F1** through the same admission operation. Reuse the original episode ID. Resolve affected active cells from the triggering source's service-area links, including other issuers, or use eligible issuer cells when no links exist. Preserve historical coverage while looking for a replacement. A former source or a candidate verified against that lost source is not a live alternative. Reverify new evidence for a recovered URL. Acknowledge the pending row only in the transaction that durably admits its target cells and F1 work. If admission cannot proceed, keep the row. A later duplicate trigger for the same episode reuses that work.
 
-**Deployment.** The checked-in CLI still queues F1/F2 sweeps and fans issuer searches out to registered routes. Before enabling ladder dispatch, add the ledger and its uniqueness constraints, deploy consumers, then switch both initial and loss dispatch to the coordinator. Let legacy jobs finish under their original payloads. Their evidence can seed a new episode, but an old `searching` row has no proof of completed stages. On rollback, stop new admission and retain open episodes, reviews and reservations for compatible workers to resume.
+**Deployment.** The CLI queues individual finder sweeps and fans issuer searches out to registered routes. Before enabling ladder dispatch, add the ledger and its uniqueness constraints, deploy consumers, then switch initial and loss dispatch to the coordinator. Let legacy jobs finish under their original payloads. Their evidence can seed a new episode. On rollback, stop new admission and retain open episodes, reviews and reservations for compatible workers to resume.
 
 ## Request limits, spend and raw response reuse
 

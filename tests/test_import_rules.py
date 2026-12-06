@@ -7,18 +7,17 @@ from pathlib import Path
 import pytest
 
 from permits.discovery.finders import Finder
+from permits.discovery.finders.archive import ArchiveFinder
 from permits.discovery.finders.catalogs import (
     ArcGISHub,
     ArcGISOnline,
     DataGov,
     SocrataCatalog,
 )
-from permits.discovery.finders.planned import (
-    SearchLlmFinder,
-    VendorFingerprintFinder,
-    WebsiteCrawlFinder,
-)
+from permits.discovery.finders.certificates import CertificateFinder
+from permits.discovery.finders.planned import SearchLlmFinder
 from permits.discovery.finders.registry import RegistryFinder
+from permits.discovery.finders.website import WebsiteCrawlFinder
 
 ROOT = Path(__file__).resolve().parents[1] / "src" / "permits"
 ALLOWED: dict[str, set[str]] = {
@@ -60,6 +59,7 @@ PARSING = {
     "hashlib",
     "html",
     "io",
+    "ipaddress",
     "itertools",
     "json",
     "math",
@@ -80,6 +80,7 @@ CORE_DISCOVERY = {
     "datetime",
     "decimal",
     "enum",
+    "ipaddress",
     "typing",
     "urllib.parse",
     "uuid",
@@ -125,7 +126,14 @@ def violations(path: Path, source: str) -> list[str]:
                     )
                 )
                 valid = valid or (
-                    relative.parts[-1] in {"__init__.py", "registry.py"}
+                    relative.parts[-1]
+                    in {
+                        "__init__.py",
+                        "registry.py",
+                        "publications.py",
+                        "certificates.py",
+                        "archive.py",
+                    }
                     and name == "permits.core.source_registry.RegistryEntry"
                 )
                 valid = valid or name == "permits.discovery.fingerprints.match_platform"
@@ -256,7 +264,8 @@ def test_automated_finders_inherit_template_run():
         ArcGISOnline,
         ArcGISHub,
         DataGov,
-        VendorFingerprintFinder,
+        CertificateFinder,
+        ArchiveFinder,
         WebsiteCrawlFinder,
         SearchLlmFinder,
     )
