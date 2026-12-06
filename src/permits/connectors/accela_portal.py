@@ -4,15 +4,16 @@ import csv
 import io
 import re
 from collections import Counter
+from collections.abc import Callable
 from typing import BinaryIO
 from urllib.parse import urlsplit
 
 from permits.connectors.accela_html import (
     Page,
-    _control,
     _grid,
     _page,
     _rows,
+    _search_controls,
     _search_page,
     _total,
     _url,
@@ -35,17 +36,11 @@ class Portal:
         self.detail_urls: dict[str, str] = {}
 
     def search(self, fetch: Fetcher, page: Page, start: str, end: str) -> Page:
+        start_field, end_field, target = _search_controls(page)
         fields = dict(page.fields)
-        fields[_control(page, "txtGSStartDate")] = start
-        fields[_control(page, "txtGSEndDate")] = end
-        targets = [
-            href
-            for href, label in page.links
-            if label.lower() == "search" and "PostBack" in href
-        ]
-        if len(targets) != 1:
-            raise ShapeError("Accela search postback was not uniquely identified")
-        return self.navigate(fetch, page, targets[0], fields)
+        fields[start_field] = start
+        fields[end_field] = end
+        return self.navigate(fetch, page, target, fields)
 
     def count(self, fetch: Fetcher, window: Window) -> int | TruncatedCount:
         page = _search_page(fetch, self.url)
@@ -61,7 +56,13 @@ class Portal:
         return count
 
     def navigate(
-        self, fetch: Fetcher, page: Page, href: str, fields: Params | None = None
+        self,
+        fetch: Fetcher,
+        page: Page,
+        href: str,
+        fields: Params | None = None,
+        *,
+        check: Callable[[Page], object] = _total,
     ) -> Page:
         data = dict(page.fields) if fields is None else fields
         match = re.fullmatch(r"javascript:__doPostBack\('([^']*)','([^']*)'\);?", href)
@@ -71,10 +72,10 @@ class Portal:
             )
         if match:
             data.update({"__EVENTTARGET": match[1], "__EVENTARGUMENT": match[2]})
-            return _page(fetch, _url(self.url, page.action or self.url), data)
+            return _page(fetch, _url(self.url, page.action or self.url), check, data)
         if fields is not None or href.lower().startswith("javascript:"):
             raise ShapeError("Accela search needs unsupported JavaScript")
-        return _page(fetch, _url(self.url, href))
+        return _page(fetch, _url(self.url, href), check)
 
     def require_details(self, headers: list[str], records: list[list[str]]) -> None:
         names = [name.strip() for name in headers]

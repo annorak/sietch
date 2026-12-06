@@ -23,7 +23,7 @@ from permits.fetch.fetcher import Fetcher
 from permits.fetch.validators import validate_access
 
 platform = "energov"
-version = "3"
+version = "4"
 
 
 _MODULES = {
@@ -166,27 +166,45 @@ def probe(url: str, fetch: Fetcher) -> ProbeResult:
     config: Params = {}
     try:
         html = ""
+        api_path = ""
 
-        def validate(body: BinaryIO) -> None:
-            nonlocal html
-            validate_access(body, content_type="text/html")
-            body.seek(0)
-            html = body.read().decode("utf-8-sig")
+        def validate(body: BinaryIO, *, allow_shell: bool = False) -> None:
+            nonlocal html, api_path
+            try:
+                html = body.read().decode("utf-8-sig")
+            except UnicodeError as error:
+                raise ShapeError("EnerGov application is not UTF-8 HTML") from error
             if re.search(r"globals\.require_authentication\s*=\s*true\b", html):
                 raise BlockedError("EnerGov application requires authentication")
             if not re.search(r"SelfService|EnerGov|Civic Access", html, re.IGNORECASE):
                 raise ShapeError("No EnerGov public application fingerprint")
-
-        page = fetch.get(url, validate=validate, expected_content_type="text/html")
-        match = re.search(r"globals\.webApiBaseUrl\s*=\s*['\"]([^'\"]+)['\"]", html)
-        if not match and re.search(r"<script\b[^>]*\bsrc=", html, re.IGNORECASE):
-            page = fetch.browser(page.final_url, validate=validate)
             match = re.search(r"globals\.webApiBaseUrl\s*=\s*['\"]([^'\"]+)['\"]", html)
-        if not match:
+            if match:
+                api_path = match[1]
+                return
+            if allow_shell and any(
+                urlsplit(urljoin(url, src))[:2] == urlsplit(url)[:2]
+                for src in re.findall(
+                    r"""<script\b[^>]*?\s+src\s*=\s*["']?([^"'\s>]+)""",
+                    html,
+                    re.IGNORECASE,
+                )
+            ):
+                validate_access(body, content_type="text/html")
+                return
             raise ShapeError(
                 "EnerGov application exposes no supported public API configuration"
             )
-        api = _api(page.final_url, match[1])
+
+        def document(body: BinaryIO) -> None:
+            validate(body, allow_shell=True)
+
+        page = fetch.get(url, validate=document, expected_content_type="text/html")
+        if not api_path:
+            page = fetch.browser(
+                page.final_url, validate=validate, validate_document=document
+            )
+        api = _api(page.final_url, api_path)
         config = {
             "url": page.final_url,
             "api_url": api,

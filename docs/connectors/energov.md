@@ -1,8 +1,9 @@
 # EnerGov CSS
 
-Version 3 drives the anonymous CSS JSON API advertised by
+Version 4 drives the anonymous CSS JSON API advertised by
 `globals.webApiBaseUrl`. The probe starts with HTTP. An EnerGov shell with
-external scripts and missing API configuration can request browser hydration.
+a script on the portal host and missing API configuration can request browser hydration.
+The probe accepts a configured public shell that also displays a staff sign-in widget.
 Unknown layouts remain unverified. No API endpoint is inferred from a hostname.
 An explicit authentication-required flag blocks access before API discovery or browser fallback.
 

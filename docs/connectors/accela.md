@@ -11,8 +11,10 @@ landing page. It recognizes hosted portals and self-hosted pages with Accela
 markers, extracts module search URLs from links and navigation scripts, and
 checks each module's search controls. Publisher hints come from observed page
 headings. A public page explicitly requiring JavaScript may request browser
-hydration. Missing controls alone do not justify a browser retry. Login and
-CAPTCHA remain blocked.
+hydration. Version `2026.12.5.1` accepts public search controls, results and
+record details alongside staff sign-in widgets. Postbacks use the public
+WebForms action and fields. A login or CAPTCHA that prevents access still
+blocks the request.
 
 ## Earliest history and planning
 

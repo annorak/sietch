@@ -8,7 +8,7 @@ from uuid import uuid4
 import pytest
 
 from permits.core.models import FetchRecord
-from permits.fetch.errors import ShapeError
+from permits.fetch.errors import BlockedError, ShapeError
 from permits.fetch.replay import ReplayFetcher
 
 
@@ -63,6 +63,17 @@ def test_replay_missing_request_fails_without_network_fallback():
     with pytest.raises(ShapeError, match="No archived response"):
         fetch.get("https://unrecorded.test")
     fetch.close()
+
+
+def test_replay_checks_challenge_header_in_archived_headers():
+    row = record(response_headers={"CF-Mitigated": "challenge", "X-Publisher": "Café"})
+    fetch = ReplayFetcher([row], lambda digest: b"id,type\n1,building\n")
+    try:
+        with pytest.raises(BlockedError) as error:
+            fetch.download_file(row.url, file_format="csv")
+        assert error.value.reason == "captcha"
+    finally:
+        fetch.close()
 
 
 def test_replay_matches_method_and_parameters():

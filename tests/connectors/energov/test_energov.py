@@ -6,6 +6,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
@@ -306,13 +307,16 @@ def test_api_auth_failure_is_blocked(task):
 
 
 @pytest.mark.connector_check("captcha")
-def test_probe_captcha_blocked():
-    result = energov.probe(
-        URL,
-        Fetch(
-            '<html><script src="https://www.google.com/recaptcha/api.js"></script></html>'
-        ),
-    )
+def test_probe_captcha_blocked(make_task, open_portal):
+    captcha = '<html><div class="g-recaptcha" data-sitekey="fixture"></div></html>'
+    task = make_task("energov", {}, kind="probe", host="permits.example.gov")
+    with open_portal(task, lambda _: httpx.Response(200, html=captcha)) as (
+        fetch,
+        raw,
+        *_,
+    ):
+        result = energov.probe(URL, fetch)
+        raw.put.assert_not_called()
     assert not result.ok
     assert result.access == "captcha"
 
@@ -332,7 +336,8 @@ def test_gone_reaches_worker(task):
         energov.run(task, Fetch(GoneError("HTTP404")))
 
 
-def test_probe_verifies_anonymous_api_search():
+@pytest.mark.parametrize("widget", ["", '<form><input type="password"></form>'])
+def test_probe_verifies_anonymous_api_search(widget):
     secondary = envelope(
         {
             "SearchFilters": [{"FilterValue": 2, "FilterName": "Permit"}],
@@ -342,7 +347,7 @@ def test_probe_verifies_anonymous_api_search():
         }
     )
     fetch = Fetch(
-        SHELL,
+        SHELL + widget,
         TENANTS,
         envelope(DEFAULTS),
         secondary,

@@ -26,7 +26,6 @@ from permits.connectors.registry import LISTING_CONFIGS, parse_listing_config
 from permits.core.config import load_settings
 from permits.core.models import (
     Candidate,
-    Fetched,
     Issuer,
     Outcome,
     Params,
@@ -37,7 +36,11 @@ from permits.core.models import (
     TaskSpec,
     Verification,
 )
-from permits.discovery.fingerprints import load_fingerprints, match_platform
+from permits.discovery.fingerprints import (
+    fetch_fingerprint,
+    load_fingerprints,
+    match_platform,
+)
 from permits.fetch.errors import BlockedError, GoneError, ShapeError
 from permits.fetch.fetcher import Fetcher
 from permits.fetch.policy import policy_for_platform
@@ -145,7 +148,7 @@ class VerifyConnector:
     """Complete candidate decisions as data; transient Fetcher errors remain retryable."""
 
     platform = "discovery-verify"
-    version = "3"
+    version = "4"
 
     def __init__(
         self,
@@ -327,7 +330,7 @@ class VerifyConnector:
             )
         final_url = url
         platform: str | None = None
-        fingerprinted_page: Fetched | None = None
+        fingerprinted_url: str | None = None
         try:
             declared_mock = (
                 task.params.get("finder") == "operator-declaration"
@@ -368,9 +371,8 @@ class VerifyConnector:
             ):
                 return self._verify_bulk(task, fetch, url, name, kind)
             if platform is None:
-                fingerprinted_page = fetch.get(url)
-                final_url = fingerprinted_page.final_url
-                platform = match_platform(final_url, fingerprinted_page, self._rules)
+                final_url, platform = fetch_fingerprint(url, fetch, self._rules)
+                fingerprinted_url = final_url
             if platform is None:
                 return self._decision(
                     "needs_review",
@@ -431,17 +433,11 @@ class VerifyConnector:
             if (
                 not declared_mock
                 and not declared_listing
+                and final_url != fingerprinted_url
                 and match_platform(final_url, None, self._rules) != platform
             ):
-                if (
-                    fingerprinted_page is None
-                    or fingerprinted_page.final_url != final_url
-                ):
-                    fingerprinted_page = fetch.get(final_url)
-                if (
-                    match_platform(final_url, fingerprinted_page, self._rules)
-                    != platform
-                ):
+                _, observed = fetch_fingerprint(final_url, fetch, self._rules)
+                if observed != platform:
                     return self._decision(
                         "needs_review",
                         "Redirected response does not confirm the platform",

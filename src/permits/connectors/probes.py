@@ -6,7 +6,6 @@ from datetime import date, datetime
 from typing import BinaryIO, cast
 from urllib.parse import parse_qs, urlsplit, urlunsplit
 
-from permits.core.html import PageEvidence, page_text, publisher_heading
 from permits.core.models import Fetched, Params, ProbeResult
 from permits.fetch.errors import BlockedError, ShapeError
 from permits.fetch.fetcher import Fetcher
@@ -425,44 +424,4 @@ def probe_ckan(url: str, fetch: Fetcher) -> ProbeResult:
         text,
         bool(records) and _has_record(records[0], fields),
         total,
-    )
-
-
-def probe_html(platform: str, url: str, fetch: Fetcher) -> ProbeResult:
-    def validate(body: BinaryIO) -> None:
-        text = body.read().decode("utf-8", errors="replace").lower()
-        if "<html" not in text and "<!doctype html" not in text:
-            raise ShapeError("Expected an HTML public portal")
-
-    page = fetch.get(url, validate=validate, expected_content_type="text/html")
-    evidence = PageEvidence()
-    evidence.feed(page_text(page))
-    text = " ".join(evidence.text)
-    # Shell pages and lists of summary reports cannot establish record-level access.
-    records = False
-    for index, row in enumerate(evidence.table_rows[:-1]):
-        header = " ".join(row)
-        sample = evidence.table_rows[index + 1]
-        if (
-            re.search(r"permit\s*(?:number|id|#)", header, re.IGNORECASE)
-            and re.search(r"address|parcel", header, re.IGNORECASE)
-            and len(sample) == len(row)
-            and all(sample)
-            and sample != row
-        ):
-            records = True
-            break
-    if platform == "pdf_listing":
-        records = False
-    issuer = publisher_heading(evidence.headings)
-    return _result(
-        platform,
-        page,
-        {
-            "base_url": page.final_url,
-            "permit_type_evidence": " ".join(evidence.headings),
-        },
-        issuer,
-        text,
-        records,
     )

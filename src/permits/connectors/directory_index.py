@@ -13,10 +13,15 @@ from permits.core.html import publisher_heading
 from permits.core.models import Outcome, ProbeResult, Result, Source, Task, TaskSpec
 from permits.fetch.errors import ShapeError
 from permits.fetch.fetcher import Fetcher
-from permits.fetch.validators import Validator, validate_bulk_file, validate_pdf
+from permits.fetch.validators import (
+    ValidateAtUrl,
+    Validator,
+    validate_bulk_file,
+    validate_pdf,
+)
 
 platform = "directory_index"
-version = "2"
+version = "3"
 _FORMATS = {"pdf", "csv", "xls", "xlsx", "zip"}
 
 
@@ -173,6 +178,37 @@ def probe(url: str, fetch: Fetcher) -> ProbeResult:
     return probe_configured(config, fetch)
 
 
+def _fetch_publisher(page_url: str, directory: str, fetch: Fetcher) -> str:
+    issuer: str
+
+    def validate(body: BinaryIO, final_url: str) -> None:
+        nonlocal issuer
+        soup = BeautifulSoup(body.read(), "html.parser")
+        heading = publisher_heading(
+            [item.get_text(" ", strip=True) for item in soup.select("title, h1, h2")]
+        )
+        if heading is None:
+            raise ShapeError(
+                "Publisher page lacks an independently observed issuer heading"
+            )
+        base = document_base(soup, final_url)
+        for anchor in soup.select("a[href]"):
+            try:
+                if http_url(urljoin(base, str(anchor["href"]))) == directory:
+                    issuer = heading
+                    return
+            except ValueError:
+                continue
+        raise ShapeError(
+            "Publisher page must link directly to the configured directory"
+        )
+
+    fetch.get(
+        page_url, expected_content_type="text/html", validate=ValidateAtUrl(validate)
+    )
+    return issuer
+
+
 def probe_configured(config: DirectoryIndexConfig, fetch: Fetcher) -> ProbeResult:
     """Require publisher evidence from the index or a page linking directly to it."""
     url = config.url
@@ -186,30 +222,7 @@ def probe_configured(config: DirectoryIndexConfig, fetch: Fetcher) -> ProbeResul
         ]
     )
     if issuer is None and config.publisher_page is not None:
-        publisher = fetch.get(config.publisher_page, expected_content_type="text/html")
-        publisher.body.seek(0)
-        evidence = BeautifulSoup(publisher.body.read(), "html.parser")
-        base = document_base(evidence, publisher.final_url)
-        for anchor in evidence.select("a[href]"):
-            try:
-                if http_url(urljoin(base, str(anchor["href"]))) == url:
-                    break
-            except ValueError:
-                continue
-        else:
-            raise ShapeError(
-                "Publisher page must link directly to the configured directory"
-            )
-        issuer = publisher_heading(
-            [
-                item.get_text(" ", strip=True)
-                for item in evidence.select("title, h1, h2")
-            ]
-        )
-        if issuer is None:
-            raise ShapeError(
-                "Publisher page lacks an independently observed issuer heading"
-            )
+        issuer = _fetch_publisher(config.publisher_page, url, fetch)
     return ProbeResult(
         ok=bool(children),
         platform=platform,

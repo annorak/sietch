@@ -2,6 +2,7 @@
 
 import re
 from collections import Counter
+from collections.abc import Callable
 from datetime import date, datetime
 from html.parser import HTMLParser
 from typing import BinaryIO
@@ -10,8 +11,9 @@ from urllib.parse import urljoin, urlsplit
 from permits.connectors.window import TruncatedCount, Window
 from permits.core.html import PageEvidence
 from permits.core.models import Params
-from permits.fetch.errors import BlockedError, ShapeError
+from permits.fetch.errors import ShapeError
 from permits.fetch.fetcher import Fetcher
+from permits.fetch.validators import validate_access
 
 
 class Page(HTMLParser):
@@ -22,15 +24,12 @@ class Page(HTMLParser):
         self.fields: Params = {}
         self.links: list[tuple[str, str]] = []
         self.action = ""
+        self.form_fields: Params | None = None
+        self.form_action = ""
+        self.form_has_password = False
+        self.form_has_record_action = False
         self.has_export_frame = False
         self.export_frame_src: str | None = None
-        self.javascript_required = bool(
-            re.search(
-                r"enable javascript|javascript is required|requires javascript",
-                text,
-                re.IGNORECASE,
-            )
-        )
         self.grid_depth = 0
         self.grid_rows: list[list[str]] = []
         self.grid_row: list[str] = []
@@ -48,13 +47,27 @@ class Page(HTMLParser):
         self.rows = self.grid_rows or evidence.table_rows
         self.text = " ".join(evidence.text)
         self.headings = evidence.headings
+        self.javascript_required = bool(
+            re.search(
+                r"enable javascript|javascript is required|requires javascript",
+                self.text,
+                re.IGNORECASE,
+            )
+        )
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         attributes = {key: value or "" for key, value in attrs}
+        if tag == "form":
+            self.form_fields = {}
+            self.form_action = attributes.get("action", "")
+            self.form_has_password = False
+            self.form_has_record_action = False
+        fields = self.fields if self.form_fields is None else self.form_fields
         if tag == "iframe" and attributes.get("id") == "iframeExport":
             if self.has_export_frame:
                 raise ShapeError("Accela returned duplicate export frames")
             self.has_export_frame = True
+            self.form_has_record_action = True
             self.export_frame_src = attributes.get("src") or None
         if tag == "table" and (
             self.grid_depth or attributes.get("id", "").endswith("gdvPermitList")
@@ -72,11 +85,12 @@ class Page(HTMLParser):
         if (
             tag == "option"
             and self.select
-            and ("selected" in attributes or self.select not in self.fields)
+            and ("selected" in attributes or self.select not in fields)
         ):
-            self.fields[self.select] = attributes.get("value", "")
-        if tag == "form":
-            self.action = attributes.get("action", "")
+            fields[self.select] = attributes.get("value", "")
+        if tag == "input" and attributes.get("type", "").strip().lower() == "password":
+            self.form_has_password = True
+            return
         if tag == "input" and attributes.get("name"):
             if attributes.get("type", "").lower() in {
                 "submit",
@@ -85,14 +99,12 @@ class Page(HTMLParser):
                 "reset",
             }:
                 return
-            if attributes.get("type", "").lower() == "password":
-                raise BlockedError("Accela search requires login")
             if (
                 attributes.get("type", "").lower() in {"checkbox", "radio"}
                 and "checked" not in attributes
             ):
                 return
-            self.fields[attributes["name"]] = attributes.get("value", "")
+            fields[attributes["name"]] = attributes.get("value", "")
         if tag == "a":
             self.anchor = attributes.get("href", "")
             self.label = ""
@@ -106,6 +118,14 @@ class Page(HTMLParser):
             self.grid_cell += data
 
     def handle_endtag(self, tag: str) -> None:
+        if tag == "form" and self.form_fields is not None:
+            # A page can contain a separate staff sign-in form.
+            if (
+                "__VIEWSTATE" in self.form_fields
+                and (not self.form_has_password or self.form_has_record_action)
+            ) or any(name.endswith("txtGSStartDate") for name in self.form_fields):
+                self.fields, self.action = self.form_fields, self.form_action
+            self.form_fields = None
         if self.grid_depth == 1 and tag in {"td", "th"} and self.grid_cell is not None:
             self.grid_row.append(" ".join(self.grid_cell.split()))
             self.grid_cell = None
@@ -118,6 +138,15 @@ class Page(HTMLParser):
         if tag == "select":
             self.select = None
         if tag == "a" and self.anchor is not None:
+            if "postback" in self.anchor.lower() and self.label.strip(" >").lower() in {
+                "search",
+                "date",
+                "next",
+                "download results",
+                "export csv",
+                "download csv",
+            }:
+                self.form_has_record_action = True
             self.links.append((self.anchor, self.label.strip()))
             self.anchor = None
 
@@ -136,21 +165,40 @@ def _url(base: str, href: str) -> str:
 
 
 def _page(
-    fetch: Fetcher, url: str, data: Params | None = None, *, browser: bool = False
+    fetch: Fetcher,
+    url: str,
+    check: Callable[[Page], object],
+    data: Params | None = None,
+    *,
+    render_shell: bool = False,
 ) -> Page:
     page: Page
+    needs_browser = False
 
-    def validate(body: BinaryIO) -> None:
-        nonlocal page
-        text = body.read().decode("utf-8-sig")
+    def validate(body: BinaryIO, *, allow_shell: bool = False) -> None:
+        nonlocal page, needs_browser
+        try:
+            text = body.read().decode("utf-8-sig")
+        except UnicodeError as error:
+            raise ShapeError("Accela returned invalid UTF-8 HTML") from error
         if "<html" not in text.lower():
             raise ShapeError("Accela returned no HTML document")
         page = Page(text)
+        try:
+            check(page)
+        except ShapeError:
+            if not allow_shell or not page.javascript_required:
+                raise
+            validate_access(body, content_type="text/html")
+            needs_browser = True
 
-    if browser:
-        fetch.browser(url, validate=validate)
-    elif data is None:
-        fetch.get(url, validate=validate, expected_content_type="text/html")
+    def document(body: BinaryIO) -> None:
+        validate(body, allow_shell=render_shell)
+
+    if data is None:
+        fetch.get(url, validate=document, expected_content_type="text/html")
+        if needs_browser:
+            fetch.browser(url, validate=validate, validate_document=document)
     else:
         fetch.post(url, data=data, validate=validate, expected_content_type="text/html")
     return page
@@ -163,16 +211,21 @@ def _control(page: Page, suffix: str) -> str:
     return matches[0]
 
 
-def _search_page(fetch: Fetcher, url: str, page: Page | None = None) -> Page:
-    page = page or _page(fetch, url)
-    if (
-        not any(name.endswith("txtGSStartDate") for name in page.fields)
-        and page.javascript_required
-    ):
-        page = _page(fetch, url, browser=True)
-    _control(page, "txtGSStartDate")
-    _control(page, "txtGSEndDate")
-    return page
+def _search_controls(page: Page) -> tuple[str, str, str]:
+    start = _control(page, "txtGSStartDate")
+    end = _control(page, "txtGSEndDate")
+    targets = [
+        href
+        for href, label in page.links
+        if label.lower() == "search" and "PostBack" in href
+    ]
+    if len(targets) != 1:
+        raise ShapeError("Accela search postback was not uniquely identified")
+    return start, end, targets[0]
+
+
+def _search_page(fetch: Fetcher, url: str) -> Page:
+    return _page(fetch, url, _search_controls, render_shell=True)
 
 
 def _date(value: str) -> date:
@@ -239,6 +292,8 @@ def _total(page: Page) -> int | TruncatedCount:
     elif len(counts) == 1:
         total, truncated = counts.pop()
     else:
+        if page.spans.get("ctl00_PlaceHolderMain_lblPermitNumber"):
+            raise ShapeError("Accela search returned a singleton detail redirect")
         raise ShapeError("Accela result count is absent or contradictory")
     if total == 0:
         if truncated:

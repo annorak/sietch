@@ -274,6 +274,126 @@ def test_wrong_content_type(fetch, raw, staging):
 
 
 @pytest.mark.parametrize(
+    ("status", "headers", "html"),
+    [
+        (200, {"Cf-Mitigated": "challenge"}, '<a href="permits.pdf">Permits</a>'),
+        (
+            200,
+            {},
+            '<script src="/cdn-cgi/challenge-platform/h/g/orchestrate/chl_page/v1"></script>',
+        ),
+        (
+            403,
+            {},
+            '<script src="/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1"></script>',
+        ),
+        (503, {}, '<script src="https://js.hcaptcha.com/1/api.js"></script>'),
+        (
+            403,
+            {},
+            '<p>One moment please</p><script src="https://js.hcaptcha.com/1/api.js"></script>',
+        ),
+        (
+            503,
+            {},
+            '<title>Verify you are human</title><script src="/cdn-cgi/challenge-platform/h/g/check.js"></script>',
+        ),
+    ],
+)
+def test_interstitial_precedes_content(fetch, raw, staging, status, headers, html):
+    validate = Mock(side_effect=AssertionError("interstitial reached the validator"))
+    with respx.mock() as router:
+        router.get(URL).respond(status, html=html, headers=headers)
+        with pytest.raises(BlockedError) as error:
+            fetch.get(URL, validate=validate)
+    assert error.value.reason == "captcha"
+    validate.assert_not_called()
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("html", "reason"),
+    [
+        ('<form><input type="password"></form>', "login_required"),
+        ('<div class="g-recaptcha" data-sitekey="public"></div>', "captcha"),
+        (
+            '<script src="https://www.google.com/recaptcha/api.js?render=site-key"></script>',
+            None,
+        ),
+        ("<html></html>", None),
+    ],
+)
+def test_listing_shape_failure_diagnosed_after_validation(
+    fetch, raw, staging, html, reason
+):
+    shape_error = ShapeError("Missing permit report links")
+    validate = Mock(side_effect=shape_error)
+    with respx.mock() as router:
+        router.get(URL).respond(html=html)
+        with pytest.raises(BlockedError if reason else ShapeError) as error:
+            fetch.get(URL, validate=validate)
+    validate.assert_called_once()
+    if reason:
+        assert error.value.reason == reason
+    else:
+        assert error.value is shape_error
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+@pytest.mark.parametrize("status", [403, 503])
+def test_score_script_preserves_http_failure(fetch, status):
+    html = '<script src="https://www.google.com/recaptcha/api.js?render=site-key"></script>'
+    with respx.mock() as router:
+        router.get(URL).respond(status, html=html, headers={"Retry-After": "70"})
+        with pytest.raises(
+            PlainForbiddenError if status == 403 else RateLimitedError
+        ) as error:
+            fetch.get(URL)
+    if status == 503:
+        assert error.value.retry_after_s == 70
+
+
+def test_unreadable_503_preserves_retry_after(fetch, raw, staging):
+    with respx.mock() as router:
+        router.get(URL).respond(
+            503,
+            content=b"encoded",
+            headers={"Content-Encoding": "unknown", "Retry-After": "80"},
+        )
+        with pytest.raises(RateLimitedError) as error:
+            fetch.get(URL)
+    assert error.value.retry_after_s == 80
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+def test_public_report_with_interactive_widget_round_trips_through_replay(
+    fetch, staging
+):
+    from permits.fetch.replay import ReplayFetcher
+
+    link = b'<a href="/may.pdf">May permits</a>'
+    html = b"<main>" + link + b'</main><form><div class="h-captcha"></div></form>'
+
+    def require_report(body):
+        if link not in body.read():
+            raise ShapeError("Missing May permit report")
+
+    with respx.mock() as router:
+        router.get(URL).respond(content=html, content_type="text/html")
+        page = fetch.get(URL, validate=require_report)
+    assert page.body.read() == html
+    record = staging.insert.call_args.args[0]
+    replay = ReplayFetcher([record], lambda digest: html)
+    try:
+        assert replay.get(URL, validate=require_report).body.read() == html
+    finally:
+        replay.close()
+
+
+@pytest.mark.parametrize(
     ("headers", "wire_body", "error"),
     [
         ({"Content-Type": "application/pdf"}, b"<html>Listing</html>", ShapeError),
@@ -1027,7 +1147,30 @@ def test_vendor_redirect_checks_the_destination_policy_before_fetching(
     )
 
 
-def test_browser_hydrates_through_metered_fetches(task, hosts, raw, staging):
+@pytest.mark.parametrize(
+    ("fragment", "requires_login"),
+    [
+        (
+            b'<div class="results" ng-repeat="row in rows"><span class="permit-no">Permit 42</span></div>',
+            False,
+        ),
+        (
+            (
+                b'<header><form><input type="password"></form></header>'
+                b"<table><tr><td><span>Permit 42</span></td></tr></table>"
+            ),
+            False,
+        ),
+        (
+            b'<form action="/staff"><label>Password<input type="password"></label></form>',
+            True,
+        ),
+    ],
+    ids=["text-fragment", "public-table-with-staff-login", "login"],
+)
+def test_browser_hydrates_through_metered_fetches(
+    task, hosts, raw, staging, fragment, requires_login
+):
     from permits.fetch.fetcher import BROWSER_INTERNAL_GET_NOTE
     from permits.fetch.replay import ReplayFetcher
 
@@ -1042,60 +1185,89 @@ def test_browser_hydrates_through_metered_fetches(task, hosts, raw, staging):
 
     raw.put.side_effect = store
 
-    def validate(body):
-        assert b"<main>Permit 42</main>" in body.read()
+    def requires(marker):
+        def validate(body):
+            if marker not in body.read():
+                raise ShapeError(f"Missing {marker!r}")
+
+        return validate
+
+    shell = b'<html><body><main></main><script src="/load.js"></script></body></html>'
+    script = (
+        b'const xhr = new XMLHttpRequest(); xhr.open("GET", "/permit-fragment");'
+        b'xhr.onload = () => {document.querySelector("main").innerHTML = xhr.responseText};'
+        b"xhr.send()"
+    )
+    validate = requires(b"Permit 42</span>")
+    document = requires(b'<script src="/load.js">')
+    post_shape = requires(b"<main>Search complete</main>")
+    latest_shape = requires(b"<main>Latest connector response</main>")
 
     with respx.mock() as router, open_fetcher(task, "1", hosts, raw, staging) as fetch:
         router.get(URL).mock(
             side_effect=[
                 httpx.Response(
                     200,
-                    html='<html><body><main></main><script src="/load.js"></script></body></html>',
-                    headers={"Set-Cookie": "session=fixture; Path=/"},
+                    content=shell,
+                    headers={
+                        "Content-Type": "text/html",
+                        "Set-Cookie": "session=fixture; Path=/",
+                    },
                 ),
                 httpx.Response(200, html="<main>Latest connector response</main>"),
             ]
         )
         router.get("https://city.example/load.js").respond(
-            text='document.querySelector("main").textContent = "Permit 42";',
+            content=script,
             content_type="application/javascript",
         )
-        postback = router.post(URL).respond(html="<main>Search complete</main>")
+        router.get("https://city.example/permit-fragment").respond(
+            content=fragment, content_type="text/html"
+        )
         with fetch.form_session():
-            result = fetch.browser(URL, validate=validate)
-            assert b"<main>Permit 42</main>" in result.body.read()
-            fetch.post(URL, data={"query": "permits"})
-            latest = fetch.get(URL)
+            if requires_login:
+                with pytest.raises(BlockedError) as gate:
+                    fetch.browser(URL, validate=validate, validate_document=document)
+                assert gate.value.reason == "login_required"
+                assert raw.put.call_count == staging.insert.call_count == 2
+                assert fragment not in bodies.values()
+                return
+            postback = router.post(URL).respond(html="<main>Search complete</main>")
+            result = fetch.browser(URL, validate=validate, validate_document=document)
+            assert b"Permit 42</span>" in result.body.read()
+            fetch.post(URL, data={"query": "permits"}, validate=post_shape)
+            latest = fetch.get(URL, validate=latest_shape)
             assert latest.body.read() == b"<main>Latest connector response</main>"
         assert postback.calls.last.request.headers["referer"] == URL
         assert postback.calls.last.request.headers["cookie"] == "session=fixture"
     records = [c.args[0] for c in staging.insert.call_args_list]
-    assert [r.method for r in records] == ["GET", "GET", "BROWSER", "POST", "GET"]
-    assert hosts.send_slot.call_args_list == [call(HOST)] * 4
+    assert [r.method for r in records] == [
+        "GET",
+        "GET",
+        "GET",
+        "BROWSER",
+        "POST",
+        "GET",
+    ]
+    assert hosts.send_slot.call_args_list == [call(HOST)] * 5
     assert [record.note for record in records] == [
+        BROWSER_INTERNAL_GET_NOTE,
         BROWSER_INTERNAL_GET_NOTE,
         BROWSER_INTERNAL_GET_NOTE,
         "Rendered DOM snapshot",
         None,
         None,
     ]
-    assert bodies[records[0].sha256] != bodies[records[4].sha256]
-    assert (
-        bodies[records[0].sha256]
-        == b'<html><body><main></main><script src="/load.js"></script></body></html>'
-    )
-    assert (
-        bodies[records[1].sha256]
-        == b'document.querySelector("main").textContent = "Permit 42";'
-    )
+    assert bodies[records[0].sha256] != bodies[records[-1].sha256]
+    assert [bodies[r.sha256] for r in records[:3]] == [shell, script, fragment]
     replay = ReplayFetcher(records, bodies.__getitem__)
     try:
         assert replay.browser(URL, validate=validate).sha256 == result.sha256
         assert (
-            replay.post(URL, data={"query": "permits"}).body.read()
+            replay.post(URL, data={"query": "permits"}, validate=post_shape).body.read()
             == b"<main>Search complete</main>"
         )
-        assert replay.get(URL).sha256 == latest.sha256
+        assert replay.get(URL, validate=latest_shape).sha256 == latest.sha256
     finally:
         replay.close()
 

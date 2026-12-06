@@ -147,8 +147,16 @@ def test_synthetic_negative_publisher_count_is_not_reinterpreted_as_positive(
 
 
 @pytest.mark.connector_check("login")
-def test_synthetic_login_at_search_is_blocked_before_archival(window_task, open_portal):
-    login = '<html><form><input type="password" name="password"></form></html>'
+@pytest.mark.parametrize(
+    "login",
+    [
+        '<html><form><input type="password" name="password"></form></html>',
+        "<html><p>Sign in to search.</p></html>",
+    ],
+)
+def test_synthetic_login_at_search_is_blocked_before_archival(
+    window_task, open_portal, login
+):
     with open_portal(window_task, handler_for(login)) as (fetch, raw, staging, calls):
         try:
             result = build_registry()["opengov"].run(window_task, fetch)
@@ -157,6 +165,33 @@ def test_synthetic_login_at_search_is_blocked_before_archival(window_task, open_
         assert result.outcome is Outcome.BLOCKED
         assert len(calls) == 2
         assert raw.put.call_count == staging.insert.call_count == 1
+
+
+def test_staff_login_notice_does_not_hide_public_permit_results(
+    window_task, open_portal
+):
+    page = result_page().replace(
+        "<body>", "<body><header>Staff: sign in to continue.</header>"
+    )
+    with open_portal(window_task, handler_for(page)) as (fetch, *_):
+        result = build_registry()["opengov"].run(window_task, fetch)
+    assert result.outcome is Outcome.DONE
+    assert result.saved_count == 2
+
+
+def test_public_search_never_submits_a_password_control(window_task, open_portal):
+    serve = handler_for(result_page())
+
+    def handle(request):
+        if str(request.url) == ENTRY:
+            widget = '<input name="staff_pass" type="password" value="fixture-only">'
+            return httpx.Response(200, html=FORM.replace("</form>", widget + "</form>"))
+        assert "staff_pass" not in request.url.params
+        return serve(request)
+
+    with open_portal(window_task, handle) as (fetch, *_):
+        result = build_registry()["opengov"].run(window_task, fetch)
+    assert result.outcome is Outcome.DONE
 
 
 @pytest.mark.connector_check("split")

@@ -7,6 +7,10 @@ It submits the observed form and preserves either a linked CSV response or
 all pages reachable through an explicit next-page link. CSV columns are matched
 by their observed names, so order and unrelated publisher columns may vary.
 
+Version 4 checks the public date form, result table or requested record before
+classifying staff sign-in notices and CAPTCHA widgets. It omits password inputs
+from public form submissions.
+
 Every search window is checked against its reported count and issue-date range.
 Inexact totals, login or CAPTCHA screens, changed schemas, repeated IDs,
 cross-origin form or pagination links, and incomplete exports cannot complete.

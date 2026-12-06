@@ -5,6 +5,7 @@ from datetime import date
 from itertools import pairwise
 from unittest.mock import MagicMock as Mock
 
+import httpx
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
@@ -55,12 +56,32 @@ def test_actual_search_control_and_postback_shape():
     assert fetch.get.call_count == 2
 
 
-def test_probe_checks_search_login_even_when_landing_is_public():
-    home = "<html><script>var x = [['URL','/EXAMPLE/Cap/CapHome.aspx?module=Building']]</script></html>"
-    result = probe(
-        URL.split("/Cap/")[0],
-        fetching(home, '<html><input type="password" name="pw"></html>'),
+def test_staff_form_is_not_part_of_the_public_search_postback():
+    staff = """<form action="/staff/login">
+        <input type="hidden" name="__VIEWSTATE" value="staff-state">
+        <input name="staff_account"><input name="staff_password" type="password">
+        </form>"""
+    fetch = fetching(
+        SEARCH.replace("</html>", staff + "</html>"), "<html>No records found</html>"
     )
+    assert Portal(URL, 1000).count(fetch, WINDOW) == 0
+    assert fetch.post.call_args.args == (URL,)
+    assert "staff_account" not in fetch.post.call_args.kwargs["data"]
+    assert "staff_password" not in fetch.post.call_args.kwargs["data"]
+
+
+def test_probe_checks_search_login_even_when_landing_is_public(make_task, open_portal):
+    home = "<html><script>var x = [['URL','/EXAMPLE/Cap/CapHome.aspx?module=Building']]</script></html>"
+    bodies = iter([home, '<html><form><input type="password" name="pw"></form></html>'])
+    url = URL.split("/Cap/")[0]
+    task = make_task("accela", {}, kind="probe", host="aca-prod.accela.com")
+    with open_portal(task, lambda _: httpx.Response(200, html=next(bodies))) as (
+        fetch,
+        raw,
+        *_,
+    ):
+        result = probe(url, fetch)
+        assert raw.put.call_count == 1
     assert not result.ok
     assert result.access == "login_required"
     assert "Building" in result.config["modules"]
@@ -102,9 +123,20 @@ def test_empty_has_explicit_evidence():
     assert portal.export(fetch, WINDOW) == {}
 
 
-def test_login_page_raises_blocked():
-    with pytest.raises(BlockedError):
-        Page('<html><input name="pw" type="password"></html>')
+def test_login_page_raises_blocked(make_task, open_portal):
+    from permits.connectors.accela_html import _search_page
+
+    task = make_task("accela", {}, kind="probe", host="aca-prod.accela.com")
+    login = '<html><form><input name="pw" type="password"></form></html>'
+    with open_portal(task, lambda _: httpx.Response(200, html=login)) as (
+        fetch,
+        raw,
+        *_,
+    ):
+        with pytest.raises(BlockedError) as blocked:
+            _search_page(fetch, URL)
+        assert blocked.value.access == "login_required"
+        raw.put.assert_not_called()
 
 
 @pytest.mark.connector_check("done")
@@ -329,7 +361,10 @@ def evidence_page(end, content, start=""):
     )
 
 
-def test_earliest_requires_empty_preceding_range_and_preserved_bounds(monkeypatch):
+@pytest.mark.parametrize("sorted_count", ["Showing 1-1 of 1 ", ""])
+def test_earliest_requires_empty_preceding_range_and_preserved_bounds(
+    monkeypatch, sorted_count
+):
     from types import SimpleNamespace
 
     from permits.connectors import accela
@@ -345,7 +380,10 @@ def test_earliest_requires_empty_preceding_range_and_preserved_bounds(monkeypatc
         "Showing 1-1 of 1<a href=\"javascript:__doPostBack('date','')\">Date</a>"
         + rows,
     )
-    fetch = fetching(result, result, evidence_page("01/09/2020", "No records found"))
+    sorted_page = evidence_page("01/31/2020", sorted_count + rows)
+    fetch = fetching(
+        result, sorted_page, evidence_page("01/09/2020", "No records found")
+    )
     assert accela._earliest(fetch, URL, Page(SEARCH)) == date(2020, 1, 10)
     assert (
         fetch.post.call_args.kwargs["data"][

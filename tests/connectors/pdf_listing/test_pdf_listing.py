@@ -114,6 +114,26 @@ def test_archived_page_fans_out_to_each_unique_report(task, open_portal):
     check()
 
 
+def test_wordpress_monthly_reports_with_contact_form_recaptcha(task, open_portal):
+    reports = [f"permits-{month:02}.pdf" for month in range(1, 13)]
+    links = "".join(f'<a href="{name}">Permit report</a>' for name in reports)
+    body = f"""<!doctype html><html><head>
+        <script id="google-recaptcha-js"
+          src="https://www.google.com/recaptcha/api.js?render=public-site-key"></script>
+        </head><body class="page-template-default"><main id="reports">{links}</main>
+        <footer><form class="wpcf7-form">Contact us</form></footer></body></html>"""
+    with open_portal(
+        task,
+        lambda _: httpx.Response(200, text=body, headers={"Content-Type": "text/html"}),
+    ) as (fetch, _, staging, _):
+        result = pdf_listing.run(task, fetch)
+    assert result.outcome is Outcome.DONE
+    assert [child.params["url"] for child in result.next_tasks] == [
+        f"https://fayette.example.test/permits/{name}" for name in reports
+    ]
+    assert staging.insert.call_count == 1
+
+
 @pytest.mark.connector_check("split_coverage")
 def test_pagination_covers_second_page_and_deduplicates_file_tasks(task, open_portal):
     page_two = b'<html><a href="reports/2020-01-03.pdf">Permits Issued</a><a href="reports/2020-01-24.pdf">Permits Issued</a></html>'

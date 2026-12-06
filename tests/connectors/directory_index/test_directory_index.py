@@ -1,5 +1,6 @@
 """Offline Apache/nginx wire fixtures through the real Fetcher."""
 
+from contextlib import closing
 from dataclasses import replace
 from datetime import date
 from hashlib import sha256
@@ -19,6 +20,7 @@ from permits.fetch.errors import (
     ShapeError,
     TemporaryError,
 )
+from permits.fetch.replay import ReplayFetcher
 from permits.worker.outcomes import from_fetch_error
 
 ROOT = "https://portal.test/archive/"
@@ -324,7 +326,7 @@ def test_publisher_page_requires_observed_heading_and_direct_index_link(
             headers={"Content-Type": "text/html"},
         )
 
-    with open_portal(task, handler) as (fetch, *_):
+    with open_portal(task, handler) as (fetch, raw, staging, _):
         if linked:
             assert (
                 connector.probe_configured(config, fetch).issuer_hint
@@ -333,6 +335,60 @@ def test_publisher_page_requires_observed_heading_and_direct_index_link(
         else:
             with pytest.raises(ShapeError, match="link directly"):
                 connector.probe_configured(config, fetch)
+            assert raw.put.call_count == staging.insert.call_count == 1
+
+
+def test_publisher_link_uses_redirect_destination_with_staff_login(task, open_portal):
+    publisher = "https://portal.test/city/permits"
+    config = connector.DirectoryIndexConfig(url=ROOT, publisher_page=publisher)
+
+    def handler(request):
+        if str(request.url) == publisher:
+            return httpx.Response(302, headers={"Location": "/records"})
+        if str(request.url) == ROOT:
+            body = index(["permit.pdf"])
+        else:
+            assert request.url.path == "/records"
+            body = (
+                '<header><form><input type="password"></form></header>'
+                '<h1>Example County</h1><a href="archive/">Published permits</a>'
+            )
+        return httpx.Response(200, text=body, headers={"Content-Type": "text/html"})
+
+    with open_portal(task, handler) as (fetch, raw, staging, calls):
+        result = connector.probe_configured(config, fetch)
+    assert result.ok and result.issuer_hint == "Example County"
+    assert raw.put.call_count == staging.insert.call_count == 2
+    bodies = {
+        sha256(call.response.content).hexdigest(): call.response.content
+        for call in calls
+    }
+    rows = [call.args[0] for call in staging.insert.call_args_list]
+    with closing(ReplayFetcher(rows, bodies.__getitem__)) as replay:
+        assert connector.probe_configured(config, replay) == result
+
+
+def test_staff_login_directory_is_not_the_published_archive(task, open_portal):
+    publisher = "https://portal.test/permits"
+    config = connector.DirectoryIndexConfig(url=ROOT, publisher_page=publisher)
+    login = (
+        '<h1>Example County</h1><form><input type="password"></form>'
+        '<a href="/staff/">Staff portal</a>'
+    )
+    with (
+        open_portal(
+            task,
+            lambda req: httpx.Response(
+                200,
+                text=login if str(req.url) == publisher else index(["permit.pdf"]),
+                headers={"Content-Type": "text/html"},
+            ),
+        ) as (fetch, raw, staging, _),
+        pytest.raises(BlockedError) as failure,
+    ):
+        connector.probe_configured(config, fetch)
+    assert failure.value.reason == "login_required"
+    assert raw.put.call_count == staging.insert.call_count == 1
 
 
 def test_index_path_is_not_publisher_evidence(task, open_portal):

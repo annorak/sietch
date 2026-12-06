@@ -11,6 +11,7 @@ from permits.connectors.accela_html import (
     _grid,
     _page,
     _rows,
+    _search_controls,
     _search_page,
     _total,
     _url,
@@ -32,7 +33,7 @@ from permits.fetch.errors import BlockedError, ShapeError
 from permits.fetch.fetcher import Fetcher
 
 platform = "accela"
-version = "2026.12.5"
+version = "2026.12.5.1"
 DEFAULT_MAX_RESULTS = 1000
 HISTORY_GRID_MAX_RECORDS = 100
 DETAIL_FIELDS = {"Record Type": "lblPermitType", "Status": "lblRecordStatus"}
@@ -58,38 +59,40 @@ def probe(url: str, fetch: Fetcher) -> ProbeResult:
     try:
         with fetch.form_session():
             target = _entry(url)
-            page = _page(fetch, target)
-            if page.javascript_required and not any(
-                name.endswith("txtGSStartDate") for name in page.fields
-            ):
-                page = _page(fetch, target, browser=True)
             hosted = urlsplit(url).hostname in {"aca-prod.accela.com", "aca.accela.com"}
-            if not hosted and not re.search(
-                "accela|citizen access", page.text, re.IGNORECASE
-            ):
-                raise ShapeError("No Accela Citizen Access fingerprint")
-            issuer = publisher_heading(page.headings)
             modules: dict[str, str] = {}
-            for href, _ in [*page.links, (target, "")]:
-                query = {
-                    key.lower(): value
-                    for key, value in parse_qs(urlsplit(href).query).items()
-                }
-                module_values = query.get("module", [])
-                if len(module_values) == 1:
-                    search_url = _url(target, href)
-                    if "/cap/" in urlsplit(search_url).path.lower():
-                        modules.setdefault(module_values[0], search_url)
+
+            def check_landing(page: Page) -> None:
+                if not hosted and not re.search(
+                    "accela|citizen access", page.text, re.IGNORECASE
+                ):
+                    raise ShapeError("No Accela Citizen Access fingerprint")
+                modules.clear()
+                for href, _ in [*page.links, (target, "")]:
+                    query = {
+                        key.lower(): value
+                        for key, value in parse_qs(urlsplit(href).query).items()
+                    }
+                    module_values = query.get("module", [])
+                    if len(module_values) == 1:
+                        search_url = _url(target, href)
+                        if "/cap/" in urlsplit(search_url).path.lower():
+                            modules.setdefault(module_values[0], search_url)
+                if not modules:
+                    raise ShapeError("No public Accela module search links found")
+                if target in modules.values():
+                    _search_controls(page)
+
+            page = _page(fetch, target, check_landing, render_shell=True)
+            issuer = publisher_heading(page.headings)
             config["modules"] = dict(modules)
             config["permit_type_evidence"] = " ".join([*page.headings, *modules])
-            if not modules:
-                raise ShapeError("No public Accela module search links found")
             earliest: dict[str, str] = {}
             totals: dict[str, int] = {}
             notes: dict[str, str] = {}
             for module, search_url in modules.items():
-                search = _search_page(
-                    fetch, search_url, page if search_url == target else None
+                search = (
+                    page if search_url == target else _search_page(fetch, search_url)
                 )
                 try:
                     oldest = _earliest(fetch, search_url, search)
@@ -254,14 +257,19 @@ def _earliest(fetch: Fetcher, url: str, search: Page) -> date | None:
     positive = cutoff
     links = [href for href, label in current.links if label.strip().lower() == "date"]
     if len(links) == 1:
-        current = portal.navigate(fetch, current, links[0])
-        check_bounds(current, cutoff)
-        headers, records = _grid(current)
-        if "Date" not in headers or not records:
-            raise ShapeError("Accela oldest-record query has no Date records")
-        candidate = min(_date(record[headers.index("Date")]) for record in records)
-        if candidate > cutoff or candidate == date.min:
-            raise ShapeError("Accela earliest date cannot be verified")
+        candidate: date
+
+        def check_sorted_grid(page: Page) -> None:
+            nonlocal candidate
+            check_bounds(page, cutoff)
+            headers, records = _grid(page)
+            if "Date" not in headers or not records:
+                raise ShapeError("Accela oldest-record query has no Date records")
+            candidate = min(_date(record[headers.index("Date")]) for record in records)
+            if candidate > cutoff or candidate == date.min:
+                raise ShapeError("Accela earliest date cannot be verified")
+
+        current = portal.navigate(fetch, current, links[0], check=check_sorted_grid)
         positive = candidate - timedelta(days=1)
         count = query(positive)
         if count == 0:
@@ -325,18 +333,21 @@ def _detail(task: Task, fetch: Fetcher) -> Result:
         raise ShapeError("Accela detail task has invalid identity or required fields")
     if urlsplit(url).hostname != task.host:
         raise ShapeError("Accela detail task has the wrong host")
-    page = _page(fetch, url)
-    if (
-        page.spans.get("ctl00_PlaceHolderMain_lblPermitNumber", "").strip()
-        != identifier
-    ):
-        raise ShapeError("Accela detail identity differs from search record")
-    for field in required:
-        assert isinstance(field, str)
-        if not page.spans.get(
-            "ctl00_PlaceHolderMain_" + DETAIL_FIELDS[field], ""
-        ).strip():
-            raise ShapeError(f"Accela detail lacks required field {field}")
+
+    def check_detail(page: Page) -> None:
+        if (
+            page.spans.get("ctl00_PlaceHolderMain_lblPermitNumber", "").strip()
+            != identifier
+        ):
+            raise ShapeError("Accela detail identity differs from search record")
+        for field in required:
+            assert isinstance(field, str)
+            if not page.spans.get(
+                "ctl00_PlaceHolderMain_" + DETAIL_FIELDS[field], ""
+            ).strip():
+                raise ShapeError(f"Accela detail lacks required field {field}")
+
+    _page(fetch, url, check_detail)
     return Result(Outcome.DONE)
 
 

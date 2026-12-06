@@ -22,10 +22,11 @@ from permits.fetch.fetcher import (
 )
 from permits.fetch.policy import FetchPolicy
 from permits.fetch.validators import (
+    ContentValidator,
     Validator,
-    check_content_type,
-    validate_access,
+    check_challenge_header,
     validate_bulk_file,
+    validate_content,
 )
 
 
@@ -50,7 +51,7 @@ class ReplayFetcher:
         method: str,
         url: str,
         params: Params | None,
-        validate: Validator | None,
+        validate: ContentValidator | None,
         expected_content_type: str | tuple[str, ...] | None = None,
     ) -> Fetched:
         for index, row in enumerate(self._records):
@@ -67,24 +68,24 @@ class ReplayFetcher:
             body = self._bodies.enter_context(
                 BytesIO(saved) if isinstance(saved, bytes) else saved
             )
+            headers = row.response_headers or {}
+            normalized = {key.lower(): value for key, value in headers.items()}
+            check_challenge_header(normalized.get("cf-mitigated"))
             if row.status_code is None or not 200 <= row.status_code < 300:
                 raise ShapeError("Archived response was not a successful full fetch")
-            headers = row.response_headers or {}
-            if row.status_code == 206 or "content-range" in {
-                key.lower() for key in headers
-            }:
+            if row.status_code == 206 or "content-range" in normalized:
                 raise ShapeError("Archived response is partial")
-            content_type = row.content_type
-            if expected_content_type is not None:
-                check_content_type(content_type, expected_content_type)
-            validate_access(body, content_type=content_type)
-            body.seek(0)
-            if validate is not None:
-                validate(body)
-            body.seek(0)
+            final_url = row.final_url or url
+            validate_content(
+                body,
+                final_url=final_url,
+                content_type=row.content_type,
+                validate=validate,
+                expected_content_type=expected_content_type,
+            )
             return Fetched(
                 fetch_id=row.fetch_id,
-                final_url=row.final_url or url,
+                final_url=final_url,
                 status_code=row.status_code,
                 headers=headers,
                 body=body,
@@ -101,7 +102,7 @@ class ReplayFetcher:
         *,
         params: Params | None = None,
         headers: dict[str, str] | None = None,
-        validate: Validator | None = None,
+        validate: ContentValidator | None = None,
         expected_content_type: str | tuple[str, ...] | None = None,
     ) -> Fetched:
         return self._request(
@@ -140,7 +141,13 @@ class ReplayFetcher:
         params = json_params(data, public_search_headers(headers))
         return self._request("POST", url, params, validate, expected_content_type)
 
-    def browser(self, url: str, *, validate: Validator | None = None) -> Fetched:
+    def browser(
+        self,
+        url: str,
+        *,
+        validate: Validator | None = None,
+        validate_document: Validator | None = None,
+    ) -> Fetched:
         return self._request("BROWSER", url, None, validate)
 
     def download_file(self, url: str, *, file_format: str) -> None:

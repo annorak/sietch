@@ -75,7 +75,10 @@ class _Parser(HTMLParser):
                 values.get("action") or "", (values.get("method") or "get").lower()
             )
         if tag == "input" and self.form:
-            name, kind = values.get("name"), (values.get("type") or "text").lower()
+            name, kind = (
+                values.get("name"),
+                (values.get("type") or "text").strip().lower(),
+            )
             if name:
                 self.form.input_types[name] = kind
                 if kind not in {
@@ -85,6 +88,7 @@ class _Parser(HTMLParser):
                     "checkbox",
                     "radio",
                     "file",
+                    "password",
                 }:
                     self.form.fields[name] = values.get("value") or ""
                 elif kind in {"checkbox", "radio"} and "checked" in values:

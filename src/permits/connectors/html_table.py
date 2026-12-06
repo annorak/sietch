@@ -22,7 +22,7 @@ from permits.fetch.errors import ShapeError
 from permits.fetch.fetcher import Fetcher
 
 platform = "html_table"
-version = "2"
+version = "3"
 
 
 class HtmlTableConfig(PaginatedListingConfig):

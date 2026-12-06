@@ -129,6 +129,19 @@ def open_portal():
         pytest.param(
             (
                 200,
+                (
+                    "<html><title>EnerGov</title><script src='app.js'></script>"
+                    "<noscript>Please enable JavaScript</noscript>"
+                    "<form><input type='password'></form></html>"
+                ),
+                "login",
+            ),
+            id="js-shell-login",
+            marks=pytest.mark.connector_check("login"),
+        ),
+        pytest.param(
+            (
+                200,
                 '<html><script src="https://www.google.com/recaptcha/api.js"></script></html>',
                 "captcha",
             ),

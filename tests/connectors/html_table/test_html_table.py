@@ -56,7 +56,11 @@ def task(make_task):
 def test_archives_whole_page_counts_data_rows_and_preserves_provenance(
     task, open_portal
 ):
-    body = page((1, 2))
+    body = page((1, 2)).replace(
+        b"<html>",
+        b'<html><header><form action="/staff/login">'
+        b'<input type="password" name="password"></form></header>',
+    )
     task = replace(
         task, expected_count=2, source=replace(task.source, reported_total=999)
     )

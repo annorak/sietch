@@ -43,11 +43,13 @@ from permits.fetch.errors import (
 from permits.fetch.policy import FetchPolicy, policy_for_platform
 from permits.fetch.robots import ROBOTS_BYTES, RobotsGate
 from permits.fetch.validators import (
+    ContentValidator,
+    ValidateHtml,
     Validator,
-    check_content_type,
+    check_challenge_header,
     validate_access,
     validate_bulk_file,
-    validate_pdf,
+    validate_content,
 )
 from permits.storage.raw import RawStore
 from permits.storage.staging import FileValidators, Staging
@@ -93,7 +95,7 @@ class Fetcher(Protocol):
         *,
         params: Params | None = None,
         headers: dict[str, str] | None = None,
-        validate: Validator | None = None,
+        validate: ContentValidator | None = None,
         expected_content_type: str | tuple[str, ...] | None = None,
     ) -> Fetched:
         """GET a resource with standard access checks and any supplied body validator."""
@@ -126,7 +128,13 @@ class Fetcher(Protocol):
         """Submit a public search as JSON and retain its request for replay."""
         ...
 
-    def browser(self, url: str, *, validate: Validator | None = None) -> Fetched:
+    def browser(
+        self,
+        url: str,
+        *,
+        validate: Validator | None = None,
+        validate_document: Validator | None = None,
+    ) -> Fetched:
         """Fetch a browser-lane resource under the same request and persistence rules."""
         raise NotImplementedError
 
@@ -181,6 +189,13 @@ def _retry_after(header: str | None) -> int | None:
         return None
 
 
+def _rate_limited(response: httpx.Response) -> RateLimitedError:
+    return RateLimitedError(
+        f"HTTP {response.status_code} from {response.url.host}",
+        _retry_after(response.headers.get("Retry-After")),
+    )
+
+
 def _classify(response: httpx.Response, body: BinaryIO) -> None:
     status = response.status_code
     if response.is_success:
@@ -188,18 +203,16 @@ def _classify(response: httpx.Response, body: BinaryIO) -> None:
     message = f"HTTP {status} from {response.url.host}"
     if status == 401:
         raise BlockedError(message)
-    if status == 403:
-        body.seek(0)
+    if status in {403, 503}:
         validate_access(
-            body, content_type=response.headers.get("Content-Type"), forbidden=True
+            body, content_type=response.headers.get("Content-Type"), status=status
         )
+    if status == 403:
         raise PlainForbiddenError(message)
     if status in (404, 410):
         raise GoneError(message, status)
     if status in (429, 503):
-        raise RateLimitedError(
-            message, _retry_after(response.headers.get("Retry-After"))
-        )
+        raise _rate_limited(response)
     if response.is_server_error:
         raise TemporaryError(message)
     raise ShapeError(message)
@@ -261,25 +274,19 @@ def _validate_length(response: httpx.Response, body: BinaryIO) -> None:
 def _validate_body(
     response: httpx.Response,
     body: BinaryIO,
-    validate: Validator | None,
+    validate: ContentValidator | None,
     expected_content_type: str | tuple[str, ...] | None,
 ) -> None:
     if response.status_code == 206 or "Content-Range" in response.headers:
         raise TemporaryError("Received a partial response to a full request")
     _validate_length(response, body)
-    content_type = response.headers.get("Content-Type")
-    media_type = (content_type or "").partition(";")[0].strip().lower()
-    body.seek(0)
-    validate_access(body, content_type=content_type)
-    if expected_content_type is not None:
-        check_content_type(content_type, expected_content_type)
-    if media_type == "application/pdf" and validate is not validate_pdf:
-        body.seek(0)
-        validate_pdf(body)
-    if validate is not None:
-        body.seek(0)
-        validate(body)
-    body.seek(0)
+    validate_content(
+        body,
+        final_url=str(response.url),
+        content_type=response.headers.get("Content-Type"),
+        validate=validate,
+        expected_content_type=expected_content_type,
+    )
 
 
 class _HttpFetcher(Fetcher):
@@ -346,7 +353,7 @@ class _HttpFetcher(Fetcher):
         *,
         params: Params | None = None,
         headers: dict[str, str] | None = None,
-        validate: Validator | None = None,
+        validate: ContentValidator | None = None,
         expected_content_type: str | tuple[str, ...] | None = None,
     ) -> Fetched:
         target = httpx.URL(url)
@@ -415,8 +422,14 @@ class _HttpFetcher(Fetcher):
         assert result is not None
         return result
 
-    def browser(self, url: str, *, validate: Validator | None = None) -> Fetched:
-        from permits.fetch.browser import render_page
+    def browser(
+        self,
+        url: str,
+        *,
+        validate: Validator | None = None,
+        validate_document: Validator | None = None,
+    ) -> Fetched:
+        from permits.fetch.browser import render_page, validate_fragment
 
         if self._task.lane != "browser":
             raise BrowserRequired(
@@ -426,16 +439,21 @@ class _HttpFetcher(Fetcher):
             self._client.build_request("GET", url),
             url,
             None,
-            None,
+            validate_document,
             "text/html",
             browser_resource=True,
         )
         assert document is not None
 
-        async def get_resource(resource_url: str) -> Fetched:
+        async def get_resource(resource_url: str, resource_type: str) -> Fetched:
             request = self._client.build_request("GET", resource_url)
+            validator: ContentValidator | None = None
+            if resource_type in {"xhr", "fetch"}:
+                validator = ValidateHtml(validate_fragment)
+            elif resource_type == "document":
+                validator = validate_document
             resource = await self._async_fetch(
-                request, resource_url, None, None, None, browser_resource=True
+                request, resource_url, None, validator, None, browser_resource=True
             )
             assert resource is not None
             return resource
@@ -463,7 +481,7 @@ class _HttpFetcher(Fetcher):
         request: httpx.Request,
         url: str,
         params: Params | None,
-        validate: Validator | None,
+        validate: ContentValidator | None,
         expected_content_type: str | tuple[str, ...] | None,
         *,
         file_format: str | None = None,
@@ -488,7 +506,7 @@ class _HttpFetcher(Fetcher):
         request: httpx.Request,
         url: str,
         params: Params | None,
-        validate: Validator | None,
+        validate: ContentValidator | None,
         expected_content_type: str | tuple[str, ...] | None,
         *,
         file_format: str | None = None,
@@ -695,7 +713,7 @@ class _HttpFetcher(Fetcher):
         self,
         request: httpx.Request,
         body: BinaryIO,
-        validate: Validator | None,
+        validate: ContentValidator | None,
         expected_content_type: str | tuple[str, ...] | None,
         whole_file: bool,
         previous: FileValidators | None,
@@ -789,17 +807,24 @@ class _HttpFetcher(Fetcher):
         self, request: httpx.Request, body: BinaryIO, deadline: float
     ) -> httpx.Response:
         async with self._exchange(self._client, request, deadline) as response:
+            check_challenge_header(response.headers.get("cf-mitigated"))
             if response.next_request is None:
                 if response.status_code == 304 and (
                     "If-None-Match" in request.headers
                     or "If-Modified-Since" in request.headers
                 ):
                     return response
-                if response.is_success or response.status_code == 403:
-                    async for chunk in decoded_chunks(
-                        response, lambda: _check_deadline(deadline, self._lease_lost)
-                    ):
-                        body.write(chunk)
+                if response.is_success or response.status_code in {403, 503}:
+                    try:
+                        async for chunk in decoded_chunks(
+                            response,
+                            lambda: _check_deadline(deadline, self._lease_lost),
+                        ):
+                            body.write(chunk)
+                    except (httpx.RequestError, ShapeError, TemporaryError) as error:
+                        if response.status_code == 503:
+                            raise _rate_limited(response) from error
+                        raise
                 _classify(response, body)
             return response
 

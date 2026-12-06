@@ -2,7 +2,7 @@
 
 import csv
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import date, timedelta
 from io import StringIO
@@ -17,6 +17,7 @@ from permits.connectors.opengov_details import (
     validate_detail,
 )
 from permits.connectors.opengov_html import (
+    Form,
     Page,
     date_fields,
     issue_date,
@@ -46,9 +47,10 @@ from permits.core.models import (
 )
 from permits.fetch.errors import BlockedError, ShapeError
 from permits.fetch.fetcher import Fetcher
+from permits.fetch.validators import Validator, validate_access
 
 platform = "opengov"
-version = "3"
+version = "4"
 _MAX_RESULTS = 50_000
 _JS_REQUIRED = re.compile(
     r"(?:enable javascript|javascript (?:is )?required|requires javascript)",
@@ -75,27 +77,75 @@ def _read(page: Fetched) -> str:
         page.body.seek(0)
 
 
-def _public_page(body: str) -> Page:
-    parsed = parse(body)
-    visible = " ".join(parsed.text).lower()
-    if re.search(r"(?:complete|enter|solve) (?:the |a )?captcha", visible):
-        raise BlockedError("OpenGov search requires a CAPTCHA", "captcha")
-    if re.search(
-        r"(?:sign in|log in|login) (?:to continue|to search|is required)", visible
-    ):
-        raise BlockedError("OpenGov search requires login")
-    return parsed
+def _html_validator(check: Callable[[Page], None]) -> Validator:
+    def validate(body: BinaryIO) -> None:
+        try:
+            page = parse(body.read().decode("utf-8-sig"))
+        except UnicodeError as error:
+            raise ShapeError("OpenGov page is not UTF-8 HTML") from error
+        try:
+            check(page)
+        except ShapeError:
+            visible = " ".join(page.text).lower()
+            if re.search(r"(?:complete|enter|solve) (?:the |a )?captcha", visible):
+                raise BlockedError(
+                    "OpenGov search requires a CAPTCHA", "captcha"
+                ) from None
+            if re.search(
+                r"(?:sign in|log in|login) (?:to continue|to search|is required)",
+                visible,
+            ):
+                raise BlockedError("OpenGov search requires login") from None
+            raise
+
+    return validate
 
 
-def _entry(fetch: Fetcher, url: str) -> tuple[Fetched, Page]:
-    fetched = fetch.get(url, expected_content_type="text/html")
-    page = _public_page(_read(fetched))
-    if not page.forms and _JS_REQUIRED.search(" ".join(page.text)):
-        fetched = fetch.browser(fetched.final_url)
-        page = _public_page(_read(fetched))
+def _entry(
+    fetch: Fetcher, url: str, names: tuple[str, str] | None = None
+) -> tuple[Fetched, Page, Form]:
+    page: Page | None = None
+    form: Form | None = None
+
+    def check(candidate: Page) -> None:
+        nonlocal page, form
+        page = candidate
+        forms = (
+            [f for f in page.forms if "date" in f.input_types.values()]
+            if names is None
+            else [f for f in page.forms if all(name in f.fields for name in names)]
+        )
+        if len(forms) != 1:
+            raise ShapeError(
+                "OpenGov needs one public search form with matching date controls"
+            )
+        if names is None:
+            date_fields(forms[0])
+        form = forms[0]
+
+    validate = _html_validator(check)
+
+    def document(body: BinaryIO) -> None:
+        nonlocal page
+        page = None
+        try:
+            validate(body)
+        except ShapeError:
+            if page is None or not _JS_REQUIRED.search(" ".join(page.text)):
+                raise
+            validate_access(body, content_type="text/html")
+
+    fetched = fetch.get(url, expected_content_type="text/html", validate=document)
+    if form is None:
+        fetched = fetch.browser(
+            fetched.final_url,
+            validate=validate,
+            validate_document=document,
+        )
     if not same_origin(fetched.final_url, url):
         raise ShapeError("OpenGov entry redirected to another origin")
-    return fetched, page
+    assert form is not None and page is not None
+    return fetched, page, form
 
 
 def _search(
@@ -110,13 +160,7 @@ def _search(
     url = module.get("url", entry)
     if not same_origin(url, entry):
         raise ShapeError("OpenGov module link changes the portal origin")
-    fetched, landing = _entry(fetch, url)
-    forms = [
-        form for form in landing.forms if all(name in form.fields for name in names)
-    ]
-    if len(forms) != 1:
-        raise ShapeError("OpenGov search requires one matching date form")
-    form = forms[0]
+    fetched, _, form = _entry(fetch, url, names)
     action = urljoin(fetched.final_url, form.action or fetched.final_url)
     if not same_origin(action, entry):
         raise ShapeError("OpenGov form action changes the portal origin")
@@ -132,12 +176,9 @@ def _search(
     rows: list[list[str]]
     count: int
 
-    def validate(body: BinaryIO) -> None:
+    def check(page: Page) -> None:
         nonlocal parsed, headers, rows, count
-        try:
-            parsed = _public_page(body.read().decode("utf-8-sig"))
-        except UnicodeError as error:
-            raise ShapeError("OpenGov result is not UTF-8 HTML") from error
+        parsed = page
         headers, rows = record_table(parsed)
         validate_rows(rows, headers, window.start, window.end)
         count = page_total(parsed, len(rows))
@@ -163,6 +204,7 @@ def _search(
             ):
                 raise ShapeError("OpenGov did not confirm the unbounded history query")
 
+    validate = _html_validator(check)
     if form.method == "get":
         result = fetch.get(
             action, params=fields, validate=validate, expected_content_type="text/html"
@@ -262,20 +304,15 @@ def _history(
 def probe(url: str, fetch: Fetcher) -> ProbeResult:
     try:
         with fetch.form_session():
-            fetched, page = _entry(fetch, url)
-            forms = [form for form in page.forms if "date" in form.input_types.values()]
-            if len(forms) != 1:
-                raise ShapeError(
-                    "OpenGov needs one public search form with date controls"
-                )
-            names = date_fields(forms[0])
+            fetched, page, form = _entry(fetch, url)
+            names = date_fields(form)
             if not (urlsplit(fetched.final_url).hostname or "").endswith(
                 OPENGOV_PORTAL_SUFFIXES
             ) and not re.search(
                 r"OpenGov|ViewPoint\s*Cloud", _read(fetched), re.IGNORECASE
             ):
                 raise ShapeError("Public search page lacks an OpenGov fingerprint")
-            mapping = modules(page, fetched.final_url, forms[0])
+            mapping = modules(page, fetched.final_url, form)
             if not mapping:
                 raise ShapeError("OpenGov page does not expose a permit module or type")
             cutoff = load_settings().backfill_as_of
@@ -587,9 +624,9 @@ def _grid_pages(
         rows: list[list[str]]
         count: int
 
-        def validate(body: BinaryIO) -> None:
+        def check(candidate: Page) -> None:
             nonlocal page, next_headers, rows, count
-            page = _decode_public_page(body)
+            page = candidate
             next_headers, rows = record_table(page)
             validate_rows(rows, next_headers, window.start, window.end)
             count = page_total(page, len(rows))
@@ -601,7 +638,7 @@ def _grid_pages(
                 raise ShapeError("OpenGov next page repeated a record ID")
 
         fetched = fetch.get(
-            next_url, validate=validate, expected_content_type="text/html"
+            next_url, validate=_html_validator(check), expected_content_type="text/html"
         )
         if not same_origin(fetched.final_url, entry):
             raise ShapeError("OpenGov next page redirected to another origin")
@@ -669,13 +706,6 @@ def _detail_tasks(
     )
 
 
-def _decode_public_page(body: BinaryIO) -> Page:
-    try:
-        return _public_page(body.read().decode("utf-8-sig"))
-    except UnicodeError as error:
-        raise ShapeError("OpenGov detail or result page is not UTF-8 HTML") from error
-
-
 def _run_detail(
     task: Task, fetch: Fetcher, entry: str, window: Window, required: list[str]
 ) -> Result:
@@ -711,9 +741,9 @@ def _run_detail(
     if not same_origin(url, entry) or not window.start <= expected <= window.end:
         raise ShapeError("OpenGov detail task changes origin or record date bounds")
 
-    def validate(body: BinaryIO) -> None:
+    def check(page: Page) -> None:
         validate_detail(
-            _decode_public_page(body),
+            page,
             identity_field,
             identity,
             cast(list[str], fields),
@@ -721,7 +751,9 @@ def _run_detail(
             expected,
         )
 
-    saved = fetch.get(url, validate=validate, expected_content_type="text/html")
+    saved = fetch.get(
+        url, validate=_html_validator(check), expected_content_type="text/html"
+    )
     if not same_origin(saved.final_url, entry):
         raise ShapeError("OpenGov detail redirected to another origin")
     return Result(Outcome.DONE)

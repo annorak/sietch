@@ -4,9 +4,10 @@ import codecs
 import json
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from html.parser import HTMLParser
 from typing import BinaryIO
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from zipfile import is_zipfile
 
 import ijson  # type: ignore[import-untyped]
@@ -15,7 +16,26 @@ from permits.fetch.errors import BlockedError, ShapeError, TemporaryError
 
 type Validator = Callable[[BinaryIO], None]
 
+
+@dataclass(frozen=True)
+class ValidateAtUrl:
+    """Validate content that depends on the response URL after redirects."""
+
+    check: Callable[[BinaryIO, str], None]
+
+
+@dataclass(frozen=True)
+class ValidateHtml:
+    """Validate HTML in a response that may also carry non-HTML resources."""
+
+    check: Validator
+
+
+type ContentValidator = Validator | ValidateAtUrl | ValidateHtml
+
 _CHUNK_SIZE = 64 * 1024
+_MESSAGE_LIMIT = 256
+CAPTCHA_WIDGET_CLASSES = frozenset({"g-recaptcha", "h-captcha", "cf-turnstile"})
 _SOFT_ERROR = re.compile(
     r"(?:(?:http\s+)?(?:error\s+)?5\d\d\s*[-:]?\s*)?"
     r"(?:internal server error|service (?:temporarily )?unavailable|"
@@ -25,18 +45,22 @@ _SOFT_ERROR = re.compile(
 )
 
 
-def _check_error_text(text: str, *, forbidden: bool) -> None:
-    if forbidden:
-        if text.strip().casefold() == "just a moment...":
-            raise BlockedError("HTTP 403 challenge page", "captcha")
-        return
-    if _SOFT_ERROR.fullmatch(" ".join(text.split())):
-        raise TemporaryError(
-            "Server returned an error message with a successful HTTP status"
-        )
+_CHALLENGE_SCRIPT = re.compile(
+    r"/cdn-cgi/challenge-platform/(?:[^/'\"?\s]+/)*orchestrate/chl_page/"
+)
+_CHALLENGE_PROMPT = re.compile(
+    r"verify (?:that )?you are (?:a )?human|checking your browser|security (?:check|verification)",
+    re.IGNORECASE,
+)
 
 
-def _is_captcha_script(src: str) -> bool:
+def check_challenge_header(mitigated: str | None) -> None:
+    if mitigated and mitigated.strip().lower() == "challenge":
+        raise BlockedError("Cloudflare challenge response", "captcha")
+
+
+def _check_captcha_url(src: str, status: int) -> bool:
+    """Reject interstitial orchestration and recognize embedded CAPTCHA resources."""
     try:
         url = urlsplit(src)
     except ValueError:
@@ -44,57 +68,114 @@ def _is_captcha_script(src: str) -> bool:
     host = url.hostname or ""
     if url.scheme not in {"", "http", "https"}:
         return False
+    if _CHALLENGE_SCRIPT.match(url.path):
+        raise BlockedError("Cloudflare interstitial challenge script", "captcha")
+    if url.path.startswith("/cdn-cgi/challenge-platform/"):
+        return status in {403, 503}
     if host == "hcaptcha.com" or host.endswith(".hcaptcha.com"):
         return True
     if host == "challenges.cloudflare.com":
-        return url.path.startswith(("/turnstile/", "/cdn-cgi/challenge-platform/"))
-    return host in {
-        "google.com",
-        "www.google.com",
-        "recaptcha.net",
-        "www.recaptcha.net",
-        "www.gstatic.com",
-    } and url.path.startswith("/recaptcha/")
+        return url.path.startswith("/turnstile/")
+    return (
+        host
+        in {
+            "google.com",
+            "www.google.com",
+            "recaptcha.net",
+            "www.recaptcha.net",
+        }
+        and url.path.startswith("/recaptcha/")
+        and "render" not in parse_qs(url.query, keep_blank_values=True)
+    )
 
 
 class _AccessPage(HTMLParser):
-    def __init__(self, *, forbidden: bool) -> None:
+    def __init__(self, status: int) -> None:
         super().__init__()
-        self.forbidden = forbidden
+        self.status = status
         self.heading: str | None = None
         self.page_text = ""
-        self.hidden = False
+        self.hidden: str | None = None
+        self.has_password = False
+        self.has_captcha_widget = False
+        self.has_captcha_script = False
+        self.has_soft_error = False
+        self.has_links_or_controls = False
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag in {"title", "h1"}:
             self.heading = ""
         if tag in {"script", "style"}:
-            self.hidden = True
-        if tag in {"input", "script"}:
-            attributes = dict(attrs)
-            if (
-                tag == "input"
-                and (attributes.get("type") or "").strip().lower() == "password"
-            ):
-                raise BlockedError("Login page contains a password input")
-            if tag == "script" and _is_captcha_script(attributes.get("src") or ""):
-                raise BlockedError("Page contains a CAPTCHA script", "captcha")
+            self.hidden = tag
+        attributes = dict(attrs)
+        if tag in {"input", "table", "select", "textarea"} or (
+            tag == "a" and attributes.get("href")
+        ):
+            self.has_links_or_controls = True
+        if tag in {"script", "iframe"} and _check_captcha_url(
+            attributes.get("src") or "", self.status
+        ):
+            if tag == "script":
+                self.has_captcha_script = True
+            else:
+                self.has_captcha_widget = True
+        if (
+            tag == "input"
+            and (attributes.get("type") or "").strip().lower() == "password"
+        ):
+            self.has_password = True
+        classes = (attributes.get("class") or "").split()
+        if CAPTCHA_WIDGET_CLASSES.intersection(classes):
+            self.has_captcha_widget = True
 
     def handle_data(self, data: str) -> None:
         if self.hidden:
+            if (
+                self.hidden == "script"
+                and "window._cf_chl_opt" in data
+                and _CHALLENGE_SCRIPT.search(data)
+            ):
+                raise BlockedError(
+                    "Cloudflare interstitial challenge script", "captcha"
+                )
             return
-        # All recognized messages fit within 256 characters.
-        if len(self.page_text) < 256:
-            self.page_text = (self.page_text + data).lstrip()[:256]
-        if self.heading is not None and len(self.heading) < 256:
-            self.heading = (self.heading + data).lstrip()[:256]
+        if len(self.page_text) < _MESSAGE_LIMIT:
+            self.page_text = (self.page_text + data).lstrip()[:_MESSAGE_LIMIT]
+        if self.heading is not None and len(self.heading) < _MESSAGE_LIMIT:
+            self.heading = (self.heading + data).lstrip()[:_MESSAGE_LIMIT]
 
     def handle_endtag(self, tag: str) -> None:
         if tag in {"script", "style"}:
-            self.hidden = False
+            self.hidden = None
         if tag in {"title", "h1"} and self.heading is not None:
-            _check_error_text(self.heading, forbidden=self.forbidden)
+            self.check_message(self.heading)
             self.heading = None
+
+    def check_message(self, text: str) -> None:
+        if self.status in {403, 503} and text.strip().casefold() == "just a moment...":
+            raise BlockedError(f"HTTP {self.status} challenge page", "captcha")
+        if _SOFT_ERROR.fullmatch(" ".join(text.split())):
+            self.has_soft_error = True
+
+    def diagnose(self) -> None:
+        challenge_prompt = not self.page_text.strip() or (
+            len(self.page_text) < _MESSAGE_LIMIT
+            and (
+                _CHALLENGE_PROMPT.search(self.page_text) is not None
+                or self.status in {403, 503}
+                and not self.has_links_or_controls
+            )
+        )
+        if self.status == 503 and not challenge_prompt:
+            return
+        if self.has_captcha_widget or (self.has_captcha_script and challenge_prompt):
+            raise BlockedError("Page requires a CAPTCHA", "captcha")
+        if self.status != 503 and self.has_password:
+            raise BlockedError("Login page contains a password input")
+        if self.status == 200 and self.has_soft_error:
+            raise TemporaryError(
+                "Server returned an error message with a successful HTTP status"
+            )
 
 
 def validate_pdf(body: BinaryIO) -> None:
@@ -177,10 +258,10 @@ def require_json_keys(*keys: str) -> Validator:
     return validate
 
 
-def validate_access(
-    body: BinaryIO, *, content_type: str | None = None, forbidden: bool = False
-) -> None:
-    """Recognize login, CAPTCHA and soft error pages even when HTTP reports success."""
+def _inspect_page(
+    body: BinaryIO, content_type: str | None, status: int
+) -> _AccessPage | None:
+    body.seek(0)
     prefix = body.read(_CHUNK_SIZE)
     encoding = "utf-8-sig"
     if prefix.startswith((codecs.BOM_UTF32_BE, codecs.BOM_UTF32_LE)):
@@ -192,17 +273,67 @@ def validate_access(
     media_type = (content_type or "").partition(";")[0].strip().lower()
     is_html = media_type in {"text/html", "application/xhtml+xml"}
     if not is_html and not text.lstrip().startswith("<"):
-        if len(prefix) < _CHUNK_SIZE:
-            _check_error_text(text, forbidden=forbidden)
-        return
+        if (
+            status == 200
+            and len(prefix) < _CHUNK_SIZE
+            and _SOFT_ERROR.fullmatch(" ".join(text.split()))
+        ):
+            raise TemporaryError(
+                "Server returned an error message with a successful HTTP status"
+            )
+        return None
 
-    page = _AccessPage(forbidden=forbidden)
+    page = _AccessPage(status)
     page.feed(text)
     while chunk := body.read(_CHUNK_SIZE):
         page.feed(decoder.decode(chunk))
     page.feed(decoder.decode(b"", final=True))
     page.close()
-    _check_error_text(page.page_text, forbidden=forbidden)
+    page.check_message(page.page_text)
+    return page
+
+
+def validate_access(
+    body: BinaryIO, *, content_type: str | None = None, status: int = 200
+) -> None:
+    """Diagnose access barriers when there is no usable response (e.g. HTTP 403)."""
+    page = _inspect_page(body, content_type, status)
+    if page is not None:
+        page.diagnose()
+
+
+def validate_content(
+    body: BinaryIO,
+    *,
+    final_url: str,
+    content_type: str | None,
+    validate: ContentValidator | None,
+    expected_content_type: str | tuple[str, ...] | None = None,
+) -> None:
+    """Reject interstitials, require the expected content and diagnose failed shapes."""
+    page = _inspect_page(body, content_type, 200)
+    if isinstance(validate, ValidateHtml):
+        validate = validate.check if page is not None else None
+    try:
+        if expected_content_type is not None:
+            check_content_type(content_type, expected_content_type)
+        media_type = (content_type or "").partition(";")[0].strip().lower()
+        if media_type == "application/pdf" and validate is not validate_pdf:
+            body.seek(0)
+            validate_pdf(body)
+        if validate is not None:
+            body.seek(0)
+            if isinstance(validate, ValidateAtUrl):
+                validate.check(body, final_url)
+            else:
+                validate(body)
+        elif page is not None:
+            raise ShapeError("HTML responses require a content validator")
+    except ShapeError:
+        if page is not None:
+            page.diagnose()
+        raise
+    body.seek(0)
 
 
 def check_content_type(actual: str | None, expected: str | tuple[str, ...]) -> None:

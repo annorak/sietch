@@ -29,7 +29,7 @@ from permits.fetch.fetcher import Fetcher
 from permits.fetch.validators import validate_pdf
 
 platform = "pdf_listing"
-version = "2"
+version = "3"
 
 
 class PdfListingConfig(PaginatedListingConfig):

@@ -11,11 +11,15 @@ import pytest
 
 from permits.connectors import arcgis, ckan, opengov, pdf_listing
 from permits.core.models import Fetched, Outcome
-from permits.discovery.fingerprints import load_fingerprints, match_platform
+from permits.discovery.fingerprints import (
+    fetch_fingerprint,
+    load_fingerprints,
+    match_platform,
+)
 from permits.discovery.verify import VerifyConnector, issuer_matches
 from permits.fetch.errors import BlockedError, GoneError, ShapeError, TemporaryError
 from permits.fetch.policy import policy_for_platform
-from permits.fetch.validators import check_content_type, validate_access
+from permits.fetch.validators import validate_content
 
 BASE = "https://data.example.gov"
 META = BASE + "/api/views/abcd-1234.json"
@@ -47,6 +51,7 @@ class FixtureFetcher:
     def __init__(self, responses):
         self.responses = responses
         self.calls = []
+        self.saved = []
         self.policy = "crawl"
         self.request_policies = []
 
@@ -71,13 +76,14 @@ class FixtureFetcher:
             raise value
         page = value
         page.body.seek(0)
-        validate_access(page.body, content_type=page.headers["content-type"])
-        page.body.seek(0)
-        if expected_content_type:
-            check_content_type(page.headers["content-type"], expected_content_type)
-        if validate:
-            validate(page.body)
-        page.body.seek(0)
+        validate_content(
+            page.body,
+            content_type=page.headers["content-type"],
+            final_url=page.final_url,
+            expected_content_type=expected_content_type,
+            validate=validate,
+        )
+        self.saved.append(page.final_url)
         return page
 
 
@@ -237,16 +243,35 @@ def test_unknown_platform_and_platform_disagreement_require_review():
             )
         }
     )
-    assert (
-        VerifyConnector().run(task(url=url), fetch).verification.status
-        == "needs_review"
-    )
+    unknown = VerifyConnector().run(task(url=url), fetch)
+    assert unknown.outcome == Outcome.DONE
+    assert unknown.verification.status == "needs_review"
+    assert fetch.saved == [url]
     assert (
         VerifyConnector()
         .run(task(platform_guess="arcgis"), fetcher())
         .verification.status
         == "needs_review"
     )
+
+
+def test_empty_fingerprint_page_reports_a_shape_failure():
+    url = "https://example.gov/permits"
+    fetch = FixtureFetcher(
+        {url: fetched(url, b"<html><body></body></html>", "text/html")}
+    )
+    result = VerifyConnector().run(task(url=url, platform_guess=None), fetch)
+    assert result.outcome == Outcome.BROKEN
+    assert result.verification.status == "needs_review"
+
+
+def test_unknown_login_page_with_a_permit_heading_is_blocked():
+    url = "https://example.gov/permits"
+    page = b'<h1>Building permits</h1><form>Log in<input type="password"></form>'
+    fetch = FixtureFetcher({url: fetched(url, page, "text/html")})
+    result = VerifyConnector().run(task(url=url, platform_guess=None), fetch)
+    assert result.outcome == Outcome.BLOCKED
+    assert fetch.saved == []
 
 
 def test_observed_county_is_not_city_even_with_same_place_name():
@@ -754,6 +779,25 @@ def test_short_link_probes_observed_final_dataset_url():
     assert set(fetch.request_policies[1:]) == {"published_data"}
 
 
+@pytest.mark.parametrize(
+    ("body", "error"),
+    [
+        (b"<html><body></body></html>", ShapeError),
+        (
+            b'<script src="https://www.google.com/recaptcha/api.js?render=site-key"></script>',
+            ShapeError,
+        ),
+        (b'<form>Log in<input type="password"></form>', BlockedError),
+    ],
+)
+def test_short_link_to_a_known_platform_requires_public_content(body, error):
+    short = "https://short.example.gov/permits"
+    fetch = FixtureFetcher({short: fetched(META, body, "text/html")})
+    with pytest.raises(error):
+        fetch_fingerprint(short, fetch, load_fingerprints())
+    assert fetch.saved == []
+
+
 def test_self_hosted_portal_redirect_uses_saved_final_page_marker():
     short = "https://short.example.gov/portal"
     final = "https://permits.example.gov/citizen/Cap/CapHome.aspx?module=Building"
@@ -779,6 +823,22 @@ def test_self_hosted_portal_redirect_uses_saved_final_page_marker():
     assert result.verification.status == "verified", result.verification.reason
     assert result.verification.final_url == final
     assert [url for url, params in fetch.calls] == [short, final]
+
+
+def test_branded_login_on_a_short_link_still_blocks_its_public_probe():
+    short = "https://short.example.gov/permits"
+    final = "https://permits.example.gov/public/Cap/CapHome.aspx"
+    page = fetched(
+        final,
+        b'<title>Accela Citizen Access</title><form>Staff login<input type="password"></form>',
+        "text/html",
+    )
+    fetch = FixtureFetcher({short: page, final: page})
+    result = VerifyConnector().run(task(url=short, platform_guess=None), fetch)
+    assert result.outcome == Outcome.BLOCKED
+    assert result.verification.blocked
+    assert result.verification.platform == "accela"
+    assert [url for url, _ in fetch.calls] == [short, final]
 
 
 def bulk_task(**overrides):
@@ -1028,15 +1088,28 @@ def test_disabled_self_hosted_fingerprint_never_probes_injected_connector(
     connector.probe.assert_not_called()
 
 
+def test_fingerprint_accepts_staff_login_next_to_a_public_listing(disabled_vendors):
+    url = "https://example.gov/building"
+    page = b"""<html><header><form><input type="password"></form></header>
+        <p>Accela Citizen Access</p>
+        <a href="/permits/2020">Published building permits</a></html>"""
+    fetch = FixtureFetcher({url: fetched(url, page, "text/html")})
+    result = VerifyConnector().run(task(url=url, platform_guess=None), fetch)
+    assert result.verification.platform == "accela"
+    assert "disabled" in result.verification.reason
+
+
 def test_disabled_policy_preserves_ambiguous_page_decision(disabled_vendors):
     url = "https://permits.example.gov/"
     fetch = FixtureFetcher(
         {url: fetched(url, b"EnerGov Accela Citizen Access", "text/html")}
     )
     result = VerifyConnector().run(task(url=url, platform_guess=None), fetch)
+    assert result.outcome == Outcome.DONE
     assert result.verification.status == "needs_review"
     assert result.verification.reason == "No unambiguous platform fingerprint"
     assert fetch.calls == [(url, None)]
+    assert fetch.saved == [url]
 
 
 @pytest.mark.parametrize("platform", ["accela", "energov", "opengov"])
