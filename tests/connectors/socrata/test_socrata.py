@@ -1,7 +1,9 @@
 import json
+import re
 from dataclasses import replace
 from datetime import date, timedelta
 from hashlib import sha256
+from operator import ge, lt
 from unittest.mock import Mock
 
 import httpx
@@ -38,6 +40,53 @@ RECORDS = [
     }
     for number in range(1, 4)
 ]
+
+
+def counted_portal(records, *, truncate=False):
+    """Serve SoQL in native row-ID order, which differs from the displayed ID order."""
+    positions = {r[":id"]: i for i, r in enumerate(records)}
+
+    def handle(request):
+        query = request.url.params
+        rows = records
+        where = query.get("$where", "")
+        for predicate in where.split(" AND "):
+            if not predicate:
+                continue
+            if predicate == "issued_date IS NULL":
+                rows = [r for r in rows if r.get("issued_date") is None]
+                continue
+            field, op, literal = re.fullmatch(
+                r"(issued_date|:id) (>=|<) '([^']+)'", predicate
+            ).groups()
+            boundary = positions[literal] if field == ":id" else literal
+            compare = {">=": ge, "<": lt}[op]
+            if field == ":id":
+                rows = [r for r in rows if compare(positions[r[field]], boundary)]
+            else:
+                rows = [
+                    r
+                    for r in rows
+                    if r.get(field) is not None and compare(r[field], boundary)
+                ]
+        if query["$select"] == "count(*) AS total":
+            return httpx.Response(200, json=[{"total": str(len(rows))}])
+        assert query["$order"] == ":id ASC"
+        if truncate:
+            rows = [r for r in rows if r != records[-1]]
+        offset, limit = int(query.get("$offset", 0)), int(query["$limit"])
+        page = rows[offset : offset + limit]
+        if query["$select"] == ":id":
+            page = [{":id": r[":id"]} for r in page]
+        elif "AS __permits_in_range" in query["$select"]:
+            bounds = " AND ".join(
+                term for term in where.split(" AND ") if term.startswith(":id ")
+            )
+            assert query["$select"] == f"*, :id, ({bounds}) AS __permits_in_range"
+            page = [{**r, "__permits_in_range": True} for r in page]
+        return httpx.Response(200, json=page)
+
+    return handle
 
 
 def portal(*, records=None, total=None, fault=None, truncate=False):
@@ -163,16 +212,129 @@ def test_probe_reuses_metadata_and_coverage(task, open_portal):
     assert raw.put.call_count == staging.insert.call_count == len(calls) == 3
 
 
-def test_plan_clamps_to_cutoff_and_requires_reviewed_start(task, monkeypatch):
+@pytest.mark.parametrize("truncate", [False, True])
+def test_snapshot_pages_keep_null_and_future_rows(task, open_portal, truncate):
+    records = [
+        {":id": "row-z", "event_time": None},
+        {":id": "row-a", "event_time": "2010-01-01"},
+        {":id": "row-q", "event_time": "2099-01-01"},
+    ]
+    source = replace(
+        task.source,
+        config={k: v for k, v in CONFIG.items() if k != "date_field"},
+        date_from=None,
+    )
+    [spec] = socrata.plan(source)
+    assert spec.kind == "snapshot"
+    work = replace(task, source=source, kind=spec.kind, params=spec.params)
+    with open_portal(work, counted_portal(records, truncate=truncate)) as (
+        fetch,
+        _,
+        _,
+        calls,
+    ):
+        result = socrata.run(work, fetch)
+    assert result.outcome is (Outcome.RETRY if truncate else Outcome.DONE)
+    assert result.expected_count == 3
+    assert result.saved_count == (2 if truncate else 3)
+    assert calls[0].request.url.params["$select"] == "count(*) AS total"
+    assert "$where" not in calls[0].request.url.params
+    pages = calls[1:]
+    assert [p.request.url.params["$offset"] for p in pages] == ["0", "2"]
+    assert all(p.request.url.params["$order"] == ":id ASC" for p in pages)
+    assert all("$where" not in p.request.url.params for p in pages)
+    assert all(p.request.url.params["$limit"] == "2" for p in pages)
+    assert [r for page in pages for r in page.response.json()] == (
+        records[:-1] if truncate else records
+    )
+
+
+def test_plans_and_collects_null_dates(task, open_portal):
+    records = [{":id": "row-1", "issued_date": None}, {":id": "row-2"}]
+    specs = socrata.plan(task.source)
+    assert "undated" in {spec.kind for spec in specs}
+    spec = next(spec for spec in specs if spec.kind == "undated")
+    work = replace(task, kind=spec.kind, params=spec.params)
+    with open_portal(work, portal(records=records)) as (fetch, _, _, calls):
+        result = socrata.run(work, fetch)
+    assert result.outcome is Outcome.DONE
+    assert result.saved_count == result.expected_count == len(records)
+    assert all(c.request.url.params["$where"] == "issued_date IS NULL" for c in calls)
+
+
+def test_undated_id_partitions_collect_only_null_dates(task, open_portal):
+    undated = [{":id": key} for key in ["z", "a", "y", "b", "x"]]
+    records = [*RECORDS, *undated]
+    source = replace(task.source, config={**CONFIG, "max_results": 2})
+    specs = socrata.plan(source)
+    assert "undated" in {spec.kind for spec in specs}
+    pending = [next(spec for spec in specs if spec.kind == "undated")]
+    downloaded = []
+    while pending:
+        spec = pending.pop(0)
+        work = replace(task, source=source, kind=spec.kind, params=spec.params)
+        with open_portal(work, counted_portal(records)) as (fetch, _, _, calls):
+            result = socrata.run(work, fetch)
+        if result.outcome is Outcome.SPLIT:
+            assert len(result.next_tasks) == 2
+            pending.extend(result.next_tasks)
+            assert all("*," not in c.request.url.params["$select"] for c in calls)
+        else:
+            assert result.outcome is Outcome.DONE
+            assert result.saved_count == result.expected_count <= 2
+            downloaded.extend(
+                r[":id"]
+                for c in calls
+                if c.request.url.params["$select"].startswith("*")
+                for r in c.response.json()
+            )
+    assert sorted(downloaded) == sorted(r[":id"] for r in undated)
+
+
+def test_reconciliation_counts_both_excluded_date_ranges(
+    task, open_portal, monkeypatch
+):
+    monkeypatch.setenv("BACKFILL_AS_OF", "2020-01-02")
+    records = [
+        {":id": "before", "issued_date": "2019-12-31T23:59:59"},
+        {":id": "start", "issued_date": "2020-01-01T00:00:00"},
+        {":id": "end", "issued_date": "2020-01-02T23:59:59"},
+        {":id": "after", "issued_date": "2020-01-03T00:00:00"},
+        {":id": "later", "issued_date": "2099-01-01T00:00:00"},
+        {":id": "pending"},
+    ]
+    collected = []
+    outcomes = {}
+    for spec in socrata.plan(task.source):
+        work = replace(task, kind=spec.kind, params=spec.params)
+        with open_portal(work, counted_portal(records)) as (fetch, _, _, calls):
+            outcome = socrata.run(work, fetch)
+        assert outcome.outcome is Outcome.DONE
+        outcomes[spec.kind] = outcome
+        collected.extend(
+            r[":id"]
+            for call in calls
+            if call.request.url.params["$select"] == "*, :id"
+            for r in call.response.json()
+        )
+    assert sorted(collected) == ["end", "pending", "start"]
+    assert outcomes["reconcile"].reconciliation == {
+        "unfiltered_total": 6,
+        "before_date_from": 1,
+        "after_cutoff": 2,
+    }
+
+
+def test_plan_clamps_to_cutoff_and_snapshots_without_a_window(task, monkeypatch):
     monkeypatch.setenv("BACKFILL_AS_OF", "2020-01-10")
     specs = socrata.plan(task.source)
-    assert len(specs) == 1
+    assert [spec.kind for spec in specs] == ["window", "undated", "reconcile"]
     assert specs[0].scope == "source"
     assert specs[0].params == {"from": "2020-01-01", "to": "2020-01-10"}
     assert specs[0].host == task.source.host
-    assert socrata.plan(replace(task.source, date_from=date(2020, 1, 11))) == []
-    with pytest.raises(ValueError, match="date_from"):
-        socrata.plan(replace(task.source, date_from=None))
+    for start in [date(2020, 1, 11), None]:
+        [spec] = socrata.plan(replace(task.source, date_from=start))
+        assert spec.kind == "snapshot"
 
 
 @pytest.mark.connector_check("done")

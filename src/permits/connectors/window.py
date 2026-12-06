@@ -1,12 +1,102 @@
 """Shared count, split and export contract for date-limited portals."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import date, timedelta
-from typing import Protocol
+from typing import Literal, Protocol
 
+from permits.core.config import load_settings
+from permits.core.coverage import date_slice_bounds
 from permits.core.models import Outcome, Params, Result, Task, TaskSpec
 from permits.fetch.fetcher import Fetcher
+
+type ReconciliationCount = Literal[
+    "unfiltered_total", "before_date_from", "after_cutoff"
+]
+type RangeSplit = tuple[Params, Params] | Result
+
+
+def split_id_range(lower: int, upper: int, total: int) -> RangeSplit:
+    if lower >= upper:
+        return Result(
+            Outcome.BROKEN,
+            expected_count=total,
+            note="Cannot subdivide this object-ID range",
+        )
+    middle = (lower + upper) // 2
+    return {"oid_min": lower, "oid_max": middle}, {
+        "oid_min": middle + 1,
+        "oid_max": upper,
+    }
+
+
+def split_ranges(task: Task, total: int, ranges: RangeSplit) -> Result:
+    if isinstance(ranges, Result):
+        return ranges
+    return Result(
+        Outcome.SPLIT,
+        expected_count=total,
+        next_tasks=[
+            TaskSpec(
+                task.kind,
+                {**task.params, **bounds},
+                scope="item",
+                lane=task.lane,
+                priority=task.priority,
+                host=task.host,
+            )
+            for bounds in ranges
+        ],
+        note=f"Subdivide {total} records by ID",
+    )
+
+
+def _matches_source(task: Task, cutoff: date) -> bool:
+    bounds = date_slice_bounds(task.source, cutoff)
+    return bounds is not None and all(
+        task.params.get(k) == v for k, v in bounds.items()
+    )
+
+
+def run_undated(
+    task: Task,
+    cap: int,
+    *,
+    count: Callable[[], int],
+    ranges: Callable[[int], RangeSplit],
+    export: Callable[[int], Result],
+) -> Result:
+    """Count the null-date slice, subdivide it by ID above the cap, or export it."""
+    if not _matches_source(task, load_settings().backfill_as_of):
+        return Result(
+            Outcome.BROKEN, note="Undated task differs from the current source plan"
+        )
+    total = count()
+    if total > cap:
+        return split_ranges(task, total, ranges(total))
+    return export(total)
+
+
+def run_reconciliation(
+    task: Task, count: Callable[[ReconciliationCount, date | None], int]
+) -> Result:
+    """Fetch independent control counts; commit them together on successful completion."""
+    cutoff = load_settings().backfill_as_of
+    if not _matches_source(task, cutoff):
+        return Result(
+            Outcome.BROKEN,
+            note="Reconciliation task differs from the current source plan",
+        )
+    return Result(
+        Outcome.DONE,
+        reconciliation={
+            "unfiltered_total": count("unfiltered_total", None),
+            "before_date_from": count("before_date_from", task.source.date_from),
+            "after_cutoff": count("after_cutoff", cutoff + timedelta(days=1))
+            if cutoff < date.max
+            else 0,
+        },
+    )
 
 
 @dataclass(frozen=True)

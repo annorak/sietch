@@ -3,13 +3,21 @@
 import json
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import BinaryIO, cast
 from urllib.parse import urlsplit, urlunsplit
 
 from permits.connectors.probes import probe_arcgis
-from permits.connectors.window import Window
+from permits.connectors.window import (
+    Window,
+    run_reconciliation,
+    run_undated,
+    split_id_range,
+    split_ranges,
+)
 from permits.core.config import load_settings
+from permits.core.coverage import legacy_arcgis_snapshot, plan_counted_source
 from permits.core.models import (
     Outcome,
     Params,
@@ -23,7 +31,7 @@ from permits.fetch.errors import BlockedError, ShapeError
 from permits.fetch.fetcher import Fetcher
 
 platform = "arcgis"
-version = "2"
+version = "3"
 
 
 def _request[T](
@@ -127,53 +135,38 @@ def probe(url: str, fetch: Fetcher) -> ProbeResult:
 
 
 def plan(source: Source) -> list[TaskSpec]:
-    """Plan an issue-date window, or a snapshot if no date field is known."""
+    """Plan dated and undated work, or collect the whole published layer."""
     endpoint = _url(source.config)
-    cutoff = load_settings().backfill_as_of
-    end = min(source.date_to, cutoff) if source.date_to is not None else cutoff
-    if source.date_from is not None and source.date_from > end:
-        return []
-    params: Params = {"as_of": cutoff.isoformat()}
-    kind = "snapshot"
-    if source.config.get("date_field") is not None:
-        if source.date_from is None:
-            params["to"] = end.isoformat()
-        else:
-            params = {"from": source.date_from.isoformat(), "to": end.isoformat()}
-            kind = "window"
-    return [
-        TaskSpec(
-            kind=kind, params=params, host=source.host or urlsplit(endpoint).hostname
-        )
-    ]
+    return plan_counted_source(
+        source,
+        source.host or urlsplit(endpoint).hostname,
+        cutoff=load_settings().backfill_as_of,
+    )
 
 
-def _where(task: Task, schema: dict[str, str], oid: str) -> tuple[str, Window | None]:
-    date_field = task.source.config.get("date_field")
+def _where(task: Task, date_field: str | None, oid: str) -> tuple[str, Window | None]:
     cutoff = load_settings().backfill_as_of
-    if task.source.date_from is not None and task.source.date_from > cutoff:
-        raise ShapeError("ArcGIS source begins after BACKFILL_AS_OF")
-    if date_field is not None and (
-        not isinstance(date_field, str)
-        or schema.get(date_field) != "esriFieldTypeDate"
-        or re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", date_field) is None
-    ):
-        raise ShapeError("ArcGIS date_field requires an identified date field")
     window = None
-    where = "1=1"
     if task.kind == "window":
         window = Window.from_params(task.params)
         if date_field is None:
             raise ShapeError("ArcGIS window requires date_field")
         where = f"{date_field} >= TIMESTAMP '{window.start} 00:00:00' AND "
+    elif task.kind == "undated":
+        if date_field is None:
+            raise ShapeError("ArcGIS undated slice requires date_field")
+        where = f"{date_field} IS NULL"
     elif task.kind == "snapshot":
         if task.params.get("as_of") != cutoff.isoformat():
             raise ShapeError("ArcGIS snapshot task differs from BACKFILL_AS_OF")
-        if date_field is not None:
-            upper = task.params.get("to")
-            if not isinstance(upper, str) or task.source.date_from is not None:
-                raise ShapeError("ArcGIS upper-bound snapshot requires replanning")
-            window = Window(date.min, date.fromisoformat(upper))
+        where = "1=1"
+        if "to" in task.params:
+            filters = {
+                k: v for k, v in task.params.items() if k not in {"oid_min", "oid_max"}
+            }
+            if filters != legacy_arcgis_snapshot(task.source, cutoff):
+                raise ShapeError("ArcGIS upper-bound snapshot differs from its source")
+            window = Window(date.min, date.fromisoformat(cast(str, filters["to"])))
             where = ""
     else:
         raise ShapeError("Unsupported ArcGIS task kind")
@@ -182,8 +175,8 @@ def _where(task: Task, schema: dict[str, str], oid: str) -> tuple[str, Window | 
             task.source.date_to is not None and window.end > task.source.date_to
         ):
             raise ShapeError("ArcGIS task exceeds BACKFILL_AS_OF or source.date_to")
-        end = window.end + timedelta(days=1)
-        where += f"{date_field} < TIMESTAMP '{end} 00:00:00'"
+        stop = window.end + timedelta(days=1)
+        where += f"{date_field} < TIMESTAMP '{stop} 00:00:00'"
     if "oid_min" in task.params or "oid_max" in task.params:
         lower, upper = task.params.get("oid_min"), task.params.get("oid_max")
         if type(lower) is not int or type(upper) is not int or lower > upper:
@@ -212,72 +205,84 @@ def _ids(data: Params) -> list[int]:
     return cast(list[int], ids)
 
 
-def _split(task: Task, lower: int, upper: int, total: int) -> Result:
-    if lower >= upper:
-        return Result(
-            Outcome.BROKEN,
-            expected_count=total,
-            note="ArcGIS single object-ID range exceeds result cap",
+@dataclass(frozen=True)
+class _Layer:
+    fetch: Fetcher
+    query: str
+    oid: str
+    cap: int
+    pagination: bool
+
+    def count(self, where: str) -> int:
+        return _request(
+            self.fetch, self.query, {"where": where, "returnCountOnly": True}, _count
         )
-    midpoint = (lower + upper) // 2
-    return Result(
-        Outcome.SPLIT,
-        next_tasks=[
-            TaskSpec(
-                kind=task.kind,
-                scope="item",
-                params={**task.params, "oid_min": first, "oid_max": last},
-                lane=task.lane,
-                host=task.host,
-                priority=task.priority,
+
+    def ranges(
+        self, task: Task, where: str, total: int
+    ) -> tuple[Params, Params] | Result:
+        if "oid_min" in task.params:
+            return split_id_range(
+                cast(int, task.params["oid_min"]),
+                cast(int, task.params["oid_max"]),
+                total,
             )
-            for first, last in ((lower, midpoint), (midpoint + 1, upper))
-        ],
-        expected_count=total,
-        note=f"ArcGIS object-ID range has {total} records above the result cap",
-    )
-
-
-def _range_split(
-    task: Task, fetch: Fetcher, query: str, where: str, total: int
-) -> Result:
-    if "oid_min" in task.params:
-        return _split(
-            task,
-            cast(int, task.params["oid_min"]),
-            cast(int, task.params["oid_max"]),
-            total,
+        ids = _request(
+            self.fetch, self.query, {"where": where, "returnIdsOnly": True}, _ids
         )
-    ids = _request(fetch, query, {"where": where, "returnIdsOnly": True}, _ids)
-    if len(ids) != total:
-        return Result(
-            Outcome.RETRY,
-            expected_count=total,
-            note="ArcGIS ID count differs from count query",
-        )
-    if not ids:
-        return Result(
-            Outcome.RETRY,
-            expected_count=total,
-            note="ArcGIS transfer limit contradicts an empty count",
-        )
-    return _split(task, min(ids), max(ids), total)
+        if len(ids) != total or not ids:
+            return Result(
+                Outcome.RETRY,
+                expected_count=total,
+                note="ArcGIS ID inventory is empty or differs from the count query",
+            )
+        return split_id_range(min(ids), max(ids), total)
 
 
 def run(task: Task, fetch: Fetcher) -> Result:
     """Save validated pages and compare unique saved records to the count query."""
     endpoint = _url(task.source.config)
     oid, cap, pagination, schema = _request(fetch, endpoint, {}, _metadata)
+    layer = _Layer(fetch, endpoint + "/query", oid, cap, pagination)
+    date_field = task.source.config.get("date_field")
+    if date_field is not None and (
+        not isinstance(date_field, str)
+        or schema.get(date_field) != "esriFieldTypeDate"
+        or re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", date_field) is None
+    ):
+        raise ShapeError("ArcGIS date_field requires an identified date field")
+    if task.kind == "reconcile":
+
+        def count(kind: str, boundary: date | None) -> int:
+            if kind == "unfiltered_total":
+                return layer.count("1=1")
+            op = "<" if kind == "before_date_from" else ">="
+            return layer.count(f"{date_field} {op} TIMESTAMP '{boundary} 00:00:00'")
+
+        return run_reconciliation(task, count)
     try:
-        where, window = _where(task, schema, oid)
+        where, window = _where(task, date_field, oid)
     except (TypeError, ValueError) as error:
         raise ShapeError(f"Invalid ArcGIS window: {error}") from error
-    query = endpoint + "/query"
-    total = _request(fetch, query, {"where": where, "returnCountOnly": True}, _count)
-    partition = not pagination or task.scope == "source"
-    if partition and total > cap:
-        return _range_split(task, fetch, query, where, total)
+    if task.kind == "undated":
+        return run_undated(
+            task,
+            cap,
+            count=lambda: layer.count(where),
+            ranges=lambda total: layer.ranges(task, where, total),
+            export=lambda total: _export(task, layer, where, window, total),
+        )
+    total = layer.count(where)
+    if (not pagination or task.scope == "source") and total > cap:
+        return split_ranges(task, total, layer.ranges(task, where, total))
+    return _export(task, layer, where, window, total)
 
+
+def _export(
+    task: Task, layer: _Layer, where: str, window: Window | None, total: int
+) -> Result:
+    oid, cap, pagination = layer.oid, layer.cap, layer.pagination
+    date_field = cast(str | None, task.source.config.get("date_field"))
     start_ms, end_ms = float("-inf"), float("inf")
     if window is not None:
         if window.start != date.min:
@@ -321,7 +326,8 @@ def run(task: Task, fetch: Fetcher) -> Result:
             ) <= value <= cast(int, task.params["oid_max"]):
                 raise ShapeError("ArcGIS feature lies outside the object-ID range")
             if window is not None:
-                stamp = attributes.get(cast(str, task.source.config["date_field"]))
+                assert date_field is not None
+                stamp = attributes.get(date_field)
                 if type(stamp) not in {int, float}:
                     raise ShapeError("ArcGIS feature requires a numeric issue date")
                 if not start_ms <= cast(float, stamp) < end_ms:
@@ -334,6 +340,12 @@ def run(task: Task, fetch: Fetcher) -> Result:
                     ) from error
                 month = issued.date().isoformat()[:7]
                 months[month] = months.get(month, 0) + 1
+            elif task.kind == "undated" and (
+                date_field not in attributes or attributes[date_field] is not None
+            ):
+                raise ShapeError(
+                    "ArcGIS undated feature requires a null date attribute"
+                )
             page_ids.append(value)
 
     while True:
@@ -347,10 +359,10 @@ def run(task: Task, fetch: Fetcher) -> Result:
                 resultRecordCount=cap,
                 orderByFields=f"{oid} ASC",
             )
-        _request(fetch, query, params, validate)
+        _request(layer.fetch, layer.query, params, validate)
         saved_count += len(page_ids)
         if not pagination and more:
-            return _range_split(task, fetch, query, where, total)
+            return split_ranges(task, total, layer.ranges(task, where, total))
         if saved_count > total or not page_ids and (more or saved_count < total):
             return Result(
                 Outcome.RETRY,
@@ -367,8 +379,8 @@ def run(task: Task, fetch: Fetcher) -> Result:
                 expected_count=total,
                 note="ArcGIS transfer limit exceeds reported count",
             )
-        if partition:
-            return _range_split(task, fetch, query, where, total)
+        if task.scope == "source":
+            return split_ranges(task, total, layer.ranges(task, where, total))
         previous = page_ids[-1]
     if saved_count != total:
         return Result(

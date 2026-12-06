@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 
-from permits.connectors import arcgis, ckan, opengov, pdf_listing
+from permits.connectors import arcgis, ckan, opengov, pdf_listing, socrata
 from permits.core.models import Fetched, Outcome
 from permits.discovery.fingerprints import (
     fetch_fingerprint,
@@ -383,12 +383,14 @@ def test_publisher_name_order_and_f1_reviewed_config():
     result = VerifyConnector().run(
         task(
             finder="finder-registry",
-            config={"date_field": "issued", "dataset_id": "wrong"},
+            config={"page_size": 500, "date_field": "issued", "dataset_id": "wrong"},
         ),
         fetcher(),
     )
     assert result.verification.status == "verified"
-    assert result.verification.config["date_field"] == "issued"
+    assert result.verification.config["page_size"] == 500
+    assert result.verification.config.get("date_field") is None
+    assert "snapshot" in result.verification.reason
     assert result.verification.config["dataset_id"] == "abcd-1234"
 
 
@@ -548,6 +550,33 @@ def test_optional_aggregate_failure_retains_public_record_evidence():
     assert verification.status == "verified"
     assert verification.reported_total is None
     assert verification.config["coverage_note"] == "Aggregate not supported"
+
+
+@pytest.mark.parametrize(
+    "dates,chosen",
+    [
+        (
+            ["application_filed_at", "permit_final_on", "permit_issuance_dt"],
+            "permit_issuance_dt",
+        ),
+        (["permit_applied_on", "approved_at"], "approved_at"),
+        (["applicationFiledOn", "last_modified"], "applicationFiledOn"),
+        (["issued_on", "permit_issue_dt", "approved_on"], None),
+        (["last_modified"], None),
+    ],
+)
+def test_socrata_probe_records_ranked_dates_or_snapshot(dates, chosen):
+    columns = [
+        *METADATA["columns"],
+        {"fieldName": "issue_text", "dataTypeName": "text"},
+        *({"fieldName": name, "dataTypeName": "calendar_date"} for name in dates),
+    ]
+    fetch = fetcher({**METADATA, "columns": columns})
+    probe = socrata.probe(META, fetch)
+    assert probe.config.get("date_field") == chosen
+    assert all(name in probe.notes for name in dates), probe.notes
+    assert ("snapshot" in probe.notes.lower()) == (chosen is None)
+    assert "issue_text" not in probe.notes
 
 
 def test_optional_aggregate_auth_failure_still_blocks_access():

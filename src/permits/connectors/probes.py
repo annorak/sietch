@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections.abc import Iterable
 from datetime import date, datetime
 from typing import BinaryIO, cast
 from urllib.parse import parse_qs, urlsplit, urlunsplit
@@ -110,6 +111,47 @@ def _result(
     )
 
 
+_DATE_RANKS = (
+    {"issue", "issued", "issuance"},
+    {"final", "finaled", "finalized", "approved", "approval"},
+    {"applied", "filed", "filing"},
+)
+
+
+def _choose_date(
+    result: ProbeResult, columns: Iterable[tuple[str | None, str | None]]
+) -> str | None:
+    ranked = []
+    for name, label in columns:
+        if not name or not re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9]*", name):
+            continue
+        words = re.sub(r"([a-z])([A-Z])", r"\1 \2", f"{name} {label or ''}").lower()
+        tokens = set(re.findall(r"[a-z]+", words))
+        rank = next(
+            (i for i, group in enumerate(_DATE_RANKS) if group & tokens),
+            len(_DATE_RANKS),
+        )
+        ranked.append((rank, name))
+    ranked.sort()
+    best = [
+        name
+        for rank, name in ranked
+        if rank == ranked[0][0] and rank < len(_DATE_RANKS)
+    ]
+    chosen = best[0] if len(best) == 1 else None
+    alternatives = ", ".join(name for _, name in ranked if name != chosen) or "none"
+    if chosen:
+        decision = (
+            f"Selected {chosen}. Other date columns in rank order: {alternatives}."
+        )
+    else:
+        reason = "tied permit dates" if best else "no recognized permit date"
+        decision = f"Using snapshot because of {reason}. Date columns: {alternatives}."
+    result.notes += f". {decision}"
+    result.config["date_field"] = chosen
+    return chosen
+
+
 def probe_socrata(url: str, fetch: Fetcher) -> ProbeResult:
     parsed = urlsplit(url)
     match = re.search(
@@ -156,25 +198,18 @@ def probe_socrata(url: str, fetch: Fetcher) -> ProbeResult:
         text,
         sample_has_records,
     )
-    date_fields = [
-        field.get("fieldName")
-        for field in fields
-        if field.get("fieldName")
-        in {
-            "issued_date",
-            "issue_date",
-            "date_issued",
-            "permit_issue_date",
-            "issuance_date",
-        }
-        and field.get("dataTypeName")
-        in {"calendar_date", "floating_timestamp", "fixed_timestamp"}
-    ]
-    date_field = date_fields[0] if len(date_fields) == 1 else None
+    date_field = _choose_date(
+        result,
+        (
+            (_string(field, "fieldName"), _string(field, "name"))
+            for field in fields
+            if field.get("dataTypeName")
+            in {"calendar_date", "date", "floating_timestamp", "fixed_timestamp"}
+        ),
+    )
     select = "count(*) AS total"
-    if isinstance(date_field, str):
+    if date_field is not None:
         select += f", min({date_field}) AS earliest"
-        result.config["date_field"] = date_field
 
     def validate_coverage(body: BinaryIO) -> None:
         try:
@@ -292,21 +327,14 @@ def probe_arcgis(url: str, fetch: Fetcher) -> ProbeResult:
         bool(features)
         and _has_record(cast(Params, cast(Params, features[0])["attributes"]), fields),
     )
-    date_fields = [
-        field.get("name")
-        for field in fields
-        if field.get("type") == "esriFieldTypeDate"
-        and str(field.get("name", "")).lower()
-        in {
-            "issued_date",
-            "issue_date",
-            "date_issued",
-            "permit_issue_date",
-            "issuance_date",
-        }
-    ]
-    if len(date_fields) == 1:
-        result.config["date_field"] = date_fields[0]
+    _choose_date(
+        result,
+        (
+            (_string(field, "name"), _string(field, "alias"))
+            for field in fields
+            if field.get("type") == "esriFieldTypeDate"
+        ),
+    )
     try:
         _, coverage = read_json(
             fetch,

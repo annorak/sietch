@@ -14,7 +14,13 @@ from permits.cli import app
 pytest_plugins = ("test_migrations",)
 
 AS_OF = "2020-01-31"
-TIER1 = ("slice_counts", "window_coverage", "empty_months", "task_states")
+TIER1 = (
+    "slice_counts",
+    "window_coverage",
+    "empty_months",
+    "task_states",
+    "total_reconciles",
+)
 REVIEW = {
     "backfill_as_of": AS_OF,
     "coverage": {
@@ -78,8 +84,11 @@ def signoff(db, database_url, monkeypatch, tmp_path):
     for name in TIER1:
         db.execute(
             "INSERT INTO completeness_checks(source_id,check_name,passed,details) "
-            "VALUES ('portal',%s,true,'{}')",
-            (name,),
+            "VALUES ('portal',%s,true,%s)",
+            (
+                name,
+                Jsonb({"as_of": AS_OF}) if name == "total_reconciles" else Jsonb({}),
+            ),
         )
     publish(db)
     review = tmp_path / "review.yaml"

@@ -13,7 +13,7 @@ from permits.checks.signoff_evidence import (
     is_current,
     is_waived,
 )
-from permits.checks.tier1 import TIER1_CHECK_NAMES
+from permits.checks.tier1 import required_tier1_checks
 
 type Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 type Metric = Literal[
@@ -253,9 +253,9 @@ def evaluate_coverage(
     unwaived = []
     for source in checks.sources:
         all_passed = True
-        for name in TIER1_CHECK_NAMES:
+        for name in required_tier1_checks(source["platform"]):
             check = checks.latest.get((source["source_id"], name))
-            if check is None or not is_current(check, source):
+            if check is None or not is_current(check, source, as_of):
                 all_passed = False
                 unwaived.append(f"{source['source_id']}/{name}")
             elif not check["passed"]:
@@ -267,7 +267,7 @@ def evaluate_coverage(
         passed = False
     add(
         "tier1",
-        "99% of sources passing all four Tier 1 checks, with waivers for the rest",
+        "99% of sources passing their required Tier 1 checks, with waivers for the rest",
         _percent(passing_sources, len(checks.sources)),
         bool(checks.sources)
         and passing_sources * 100 >= len(checks.sources) * 99

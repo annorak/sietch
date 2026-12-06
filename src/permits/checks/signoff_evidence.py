@@ -1,6 +1,7 @@
 """Read the source and check evidence shared by the M1 report and its coverage targets."""
 
 from dataclasses import dataclass
+from datetime import date
 from typing import Any, Self
 
 from psycopg import Connection
@@ -55,9 +56,15 @@ class SourceChecks:
         return cls(sources, checks)
 
 
-def is_current(check: Row | None, source: Row) -> bool:
-    return check is not None and (
-        source["last_task_at"] is None or check["checked_at"] >= source["last_task_at"]
+def is_current(check: Row | None, source: Row, as_of: date) -> bool:
+    if check is None or (
+        source["last_task_at"] is not None
+        and check["checked_at"] < source["last_task_at"]
+    ):
+        return False
+    return bool(
+        check["check_name"] != "total_reconciles"
+        or check["details"].get("as_of") == as_of.isoformat()
     )
 
 

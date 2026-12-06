@@ -473,6 +473,7 @@ CREATE TABLE tasks (
   last_error      text,
   expected_count  integer,                       -- records the source said this slice holds
   saved_count     integer,                       -- records we saved for this slice
+  reconciliation  jsonb,                         -- independent total and exclusion counts
   created_at      timestamptz NOT NULL DEFAULT now(),
   finished_at     timestamptz,
   UNIQUE (source_id, kind, params_hash)          -- planning twice never creates duplicates
@@ -745,6 +746,7 @@ class Result:
     candidates: list["Candidate"] = field(
         default_factory=list
     )  # discovery finders only
+    reconciliation: dict[str, int] | None = None
 
 
 class Connector(Protocol):
@@ -816,6 +818,23 @@ def run_window(task, fetch, connector) -> Result:
 ```
 
 For example, Accela Citizen Access can export search results as CSV, and the export contains every matching record, not just the pages shown on screen (where the agency has the export turned on). For ArcGIS layers, the connector pages through results; a response flag called `exceededTransferLimit` says whether more records remain, and ArcGIS Server returns 1,000 results per query by default.
+
+Socrata and ArcGIS also plan one `undated` root for rows where the selected
+date field is null. For example, a pending application belongs here when the
+source uses an issue date and the permit has yet to be issued.
+The shared window helper counts the slice, divides it into disjoint ID ranges
+when it exceeds the cap, and exports each range. Tier 1 requires a completed
+undated slice even when its count is zero.
+
+A separate `reconcile` task counts the whole source, the rows before
+`date_from`, and the rows after the last day of `BACKFILL_AS_OF`. It stores
+all three counts together. Tier 1 adds the two exclusions to the dated and
+undated rows saved and compares the sum with the unfiltered count. Rows between
+an earlier `date_to` and the cutoff will expose a gap in this comparison.
+If the source has no usable date field or date range, the connector collects
+a whole snapshot and checks its saved rows against the unfiltered count.
+Raw snapshots retain null and post-cutoff dates. Equal counts establish row
+coverage for a stable source. Publishers can change records between requests.
 
 ### 9.5 Rules for writing a connector
 
@@ -1384,6 +1403,7 @@ staging portals and all nine saved counts match the counts reported by the porta
 | Check | Passes when |
 |---|---|
 | `slice_counts` | `saved_count` equals `expected_count` for every task where the source reported a count |
+| `total_reconciles` | For Socrata and ArcGIS, every planned slice has evidence. Dated rows saved + undated rows saved + rows before `date_from` + rows after `BACKFILL_AS_OF` equal the unfiltered count. For whole snapshots, all saved rows equal the unfiltered count. |
 | `window_coverage` | Finished windows cover `date_from` through `date_to` with no gaps or overlaps |
 | `empty_months` | No month has zero records while its neighbors average 50 or more (flagged ones are reviewed by a person) |
 | `task_states` | Zero tasks `ready` or `running`; every `dead` task resolved |
@@ -1558,13 +1578,18 @@ Pause the affected hosts and sources immediately. Forward the notice to counsel 
 
 **Tier 1 and coverage reports**
 
-Apply migration `0007_task_month_counts` before starting updated workers.
+Apply migration `0015_task_reconciliation` before starting updated workers.
 Dated downloads store counts by issue month with the task outcome. When a
-source has no pending tasks, the worker records four check results in the same
+source has no pending tasks, the worker records its applicable checks in the same
 transaction as the final outcome. Split parents use the counts of their
 completed children. For pre-migration work, a saved count establishes a
 single-month total. A multi-month window without monthly evidence needs review.
 Set `EMPTY_MONTH_NEIGHBOR_THRESHOLD` to change the default of 50.
+
+Run `permits sources replan <id>` on previously collected Socrata and ArcGIS
+sources to enqueue missing roots. Re-run Tier 1 before signing off those
+sources. A previous check of dated windows alone does not establish the
+unfiltered total.
 
 `permits checks run --tier 1` checks every permit source. Add `--source <id>`
 to check one. The command prints the evidence and exits with status 1 when any

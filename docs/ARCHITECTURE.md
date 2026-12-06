@@ -43,14 +43,14 @@ Package initializers mark namespaces. The three exceptions, `cli`, `discovery.fi
 | `worker.outcomes` | Maps classified Fetcher exceptions to connector results with notes and retry hints. The runtime handles host-busy postponement and unexpected crashes separately. |
 | `connectors.base` | Defines the structural `Connector` protocol from section 9.2. Platform modules provide `platform`, `version`, `probe(url, fetch)`, `plan(source)`, and `run(task, fetch)`. |
 | `connectors.registry` | Indexes the connectors supplied at startup by platform and rejects duplicate names. The CLI supplies both platform and discovery connectors. |
-| `connectors.window` | Runs the common count, split, export and count-comparison sequence for inclusive date ranges. A one-day slice above the cap is `BROKEN`; a count mismatch is `RETRY`. |
+| `connectors.window` | Uses Template Method to count, split and export date windows and null-date ID ranges. Socrata and ArcGIS supply the platform queries. Their independent total and exclusion counts are committed with the reconciliation task. |
 | `discovery.finders` | Exposes the finder connector contract for discovery-lane sources. Finders put candidates in `Result` and set each task's target host. |
 | `discovery.verify` | Calls a matched connector's probe and checks the issuer and access evidence before a candidate can become a source. Ambiguous identity goes to review. |
 | `discovery.fingerprints` | Matches reviewed URL and page markers to a possible platform for verification. |
 | `discovery.rules` | Applies reviewed state rules and issuer attributes to determine expected permit types. |
 | `requests.tracker` | Tracks coordinator updates and follow-up dates. For a received file, it uses raw storage and staging to record the request, operator and note. |
 | `requests.templates` | Renders correspondence for an operator to review against the chosen federal or state law. |
-| `checks.tier1` | Checks slice counts, date windows, empty months and task states per source, and records the supporting evidence. |
+| `checks.tier1` | Checks slice counts, date windows, empty months and task states. Socrata and ArcGIS also reconcile saved rows and exclusions with the unfiltered source count using the same root plan as the collectors. |
 | `checks.tier2` | Checks structured records for permit-number gaps and compares building totals with Census benchmarks. It includes the inventory reconciliation result in sign-off. |
 | `cli` | Constructs dependencies and dispatches the Typer commands in section 12.5. Planning resolves the connector and passes its initial task specs to the queue. |
 

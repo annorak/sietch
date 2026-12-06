@@ -121,6 +121,7 @@ class Result:
     verification: Verification | None = None
     month_counts: dict[str, int] | None = None
     plain_403: bool = False
+    reconciliation: dict[str, int] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -219,6 +220,7 @@ class Task:
     scope: TaskScope = "source"
     plain_403_count: int = 0
     stopped_by_task_id: int | None = None
+    reconciliation: dict[str, int] | None = None
 
     @property
     def source_id(self) -> str:

@@ -394,7 +394,7 @@ class Queue:
             self._connection.execute(
                 """
                 UPDATE tasks SET status=%(status)s, outcome=%(outcome)s,
-                    saved_count=%(saved)s, month_counts=%(months)s,
+                    saved_count=%(saved)s, month_counts=%(months)s, reconciliation=%(reconciliation)s,
                     expected_count=coalesce(%(expected)s, expected_count),
                     last_error=%(error)s, plain_403_count=%(count_403)s,
                     next_attempt_at=coalesce(now() + %(delay)s::interval, next_attempt_at),
@@ -406,6 +406,9 @@ class Queue:
                     "status": policy.status,
                     "outcome": outcome.value,
                     "saved": result.saved_count,
+                    "reconciliation": Jsonb(result.reconciliation)
+                    if result.reconciliation is not None
+                    else None,
                     "months": Jsonb(result.month_counts)
                     if result.month_counts is not None
                     else None,

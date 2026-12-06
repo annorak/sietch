@@ -507,7 +507,8 @@ class VerifyConnector:
                 verification=Verification(
                     status="verified",
                     reason="Public permit records and publisher confirmed; "
-                    + identity_reason,
+                    + identity_reason
+                    + (f". {probe.notes}" if platform in {"socrata", "arcgis"} else ""),
                     platform=platform,
                     config=config,
                     final_url=final_url,

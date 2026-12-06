@@ -27,7 +27,7 @@ from permits.checks.signoff_evidence import (
     is_current,
     is_waived,
 )
-from permits.checks.tier1 import TIER1_CHECK_NAMES
+from permits.checks.tier1 import required_tier1_checks
 from permits.checks.tier2 import CHECK_NAMES as TIER2_CHECK_NAMES
 from permits.checks.tier2 import (
     SourceEvidence,
@@ -175,7 +175,7 @@ def evaluate_signoff(
     )
     return [
         _final_cells(cells),
-        _finished_sources(evidence.sources, tasks, evidence.latest),
+        _finished_sources(evidence.sources, tasks, evidence.latest, as_of),
         _dead_tasks(db, tasks, review),
         _completeness(evidence.sources, evidence.latest, as_of, archive_at),
         _ledger(db, archive_at),
@@ -210,7 +210,10 @@ def _final_cells(cells: list[Row]) -> Criterion:
 
 
 def _finished_sources(
-    sources: list[Row], tasks: list[Row], checks: dict[tuple[str, str], Row]
+    sources: list[Row],
+    tasks: list[Row],
+    checks: dict[tuple[str, str], Row],
+    as_of: date,
 ) -> Criterion:
     details = []
     pending = [task for task in tasks if task["status"] in {"ready", "running"}]
@@ -225,10 +228,11 @@ def _finished_sources(
         )
     for source in sources:
         current = [
-            checks.get((source["source_id"], name)) for name in TIER1_CHECK_NAMES
+            checks.get((source["source_id"], name))
+            for name in required_tier1_checks(source["platform"])
         ]
         reviewed = all(
-            is_current(check, source)
+            is_current(check, source, as_of)
             and check is not None
             and (check["passed"] or is_waived(check))
             for check in current
@@ -336,8 +340,9 @@ def _completeness(
     details = []
     passed = bool(sources)
     for source in sources:
+        tier1 = required_tier1_checks(source["platform"])
         expected = (
-            *TIER1_CHECK_NAMES,
+            *tier1,
             *required_tier2_checks(
                 source["config"], bps_place=bool(source["bps_issuer_ids"])
             ),
@@ -361,9 +366,9 @@ def _completeness(
                     (target, "MISSING", "No recorded result; run the required check")
                 )
                 continue
-            current = is_current(check, source)
+            current = is_current(check, source, as_of)
             evidence_error = None
-            if name not in TIER1_CHECK_NAMES:
+            if name not in tier1:
                 evidence = (
                     check["details"] if isinstance(check["details"], dict) else {}
                 )

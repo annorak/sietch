@@ -174,9 +174,11 @@ def test_limited_snapshot_finishes_only_after_all_files_and_remains_partial(db, 
     )
 
 
-def test_worker_completion_persists_checks_and_cell_coverage(db):
+def test_worker_completion_persists_checks_and_cell_coverage(db, monkeypatch):
+    monkeypatch.setenv("BACKFILL_AS_OF", "2020-01-31")
     db.execute(
-        "UPDATE sources SET host='example.test', date_from='2020-01-01', date_to='2020-01-31'"
+        """UPDATE sources SET config='{"date_field":"issued"}', host='example.test',
+        date_from='2020-01-01', date_to='2020-01-31'"""
     )
     db.execute(
         "INSERT INTO cells (issuer_id, permit_type) VALUES ('city', 'test_type')"
@@ -185,19 +187,41 @@ def test_worker_completion_persists_checks_and_cell_coverage(db):
     queue = Queue(db, max_claim_seconds=3600, on_source_finished=run_tier1)
     with db.cursor(row_factory=class_row(Source)) as cursor:
         snapshot = cursor.execute("SELECT * FROM sources").fetchone()
+    bounds = {"date_field": "issued", "date_from": "2020-01-01", "as_of": "2020-01-31"}
     queue.enqueue(
-        snapshot, [TaskSpec("window", {"from": "2020-01-01", "to": "2020-01-31"})]
+        snapshot,
+        [
+            TaskSpec("window", {"from": "2020-01-01", "to": "2020-01-31"}),
+            TaskSpec("undated", bounds),
+            TaskSpec("reconcile", bounds),
+        ],
     )
-    work = queue.claim("http", "worker")
-    assert work is not None
-    assert queue.finish(work, Result(Outcome.DONE, saved_count=3, expected_count=3))
+    outcomes = {
+        "window": Result(Outcome.DONE, saved_count=3, expected_count=3),
+        "undated": Result(Outcome.DONE, saved_count=1, expected_count=1),
+        "reconcile": Result(
+            Outcome.DONE,
+            reconciliation={
+                "unfiltered_total": 9,
+                "before_date_from": 2,
+                "after_cutoff": 3,
+            },
+        ),
+    }
+    for _ in range(3):
+        work = queue.claim("http", "worker")
+        assert work is not None
+        assert queue.finish(work, outcomes[work.kind])
     assert db.execute("SELECT status FROM sources").fetchone() == ("done",)
     assert db.execute(
         "SELECT status,covered_from,covered_to FROM cells"
     ).fetchone() == ("covered", date(2020, 1, 1), date(2020, 1, 31))
     assert db.execute(
         "SELECT count(*) FROM completeness_checks WHERE passed"
-    ).fetchone() == (4,)
+    ).fetchone() == (5,)
+    assert db.execute(
+        "SELECT details->'after_cutoff', details->'undated_rows' FROM completeness_checks WHERE check_name='total_reconciles'"
+    ).fetchone() == (3, 1)
 
 
 def test_paused_source_is_not_completed(db):
@@ -205,6 +229,175 @@ def test_paused_source_is_not_completed(db):
     results = run_tier1(db, "portal")
     assert not all(result.passed for result in results)
     assert db.execute("SELECT status FROM sources").fetchone() == ("paused",)
+
+
+def test_socrata_cannot_finish_with_only_matching_dated_counts(db, monkeypatch):
+    monkeypatch.setenv("BACKFILL_AS_OF", "2020-01-31")
+    db.execute(
+        """UPDATE sources SET config='{"date_field":"issued"}',
+        date_from='2020-01-01', date_to='2020-01-31', host='example.test'"""
+    )
+    with db.cursor(row_factory=class_row(Source)) as cursor:
+        source = cursor.execute("SELECT * FROM sources").fetchone()
+    queue = Queue(db, max_claim_seconds=3600, on_source_finished=run_tier1)
+    queue.enqueue(
+        source, [TaskSpec("window", {"from": "2020-01-01", "to": "2020-01-31"})]
+    )
+    work = queue.claim("http", "worker")
+    assert queue.finish(work, Result(Outcome.DONE, saved_count=3, expected_count=3))
+    assert db.execute("SELECT status FROM sources").fetchone() == ("active",)
+    assert db.execute(
+        "SELECT passed FROM completeness_checks WHERE check_name='total_reconciles'"
+    ).fetchone() == (False,)
+
+
+@pytest.fixture
+def reconciled_windows():
+    bounds = {"as_of": "2020-03-31", "date_from": "2020-01-01", "date_field": "issued"}
+    window = task(kind="window", count=3, month_counts={"2020-01": 3})
+    undated = task(2, kind="undated", params=bounds, count=2, month_counts=None)
+    evidence = task(
+        3,
+        kind="reconcile",
+        params=bounds,
+        expected_count=None,
+        saved_count=None,
+        month_counts=None,
+        reconciliation={
+            "unfiltered_total": 12,
+            "before_date_from": 3,
+            "after_cutoff": 4,
+        },
+    )
+    tasks = [window, undated, evidence]
+    return [TaskSpec(t["kind"], t["params"].copy()) for t in tasks], tasks
+
+
+def test_total_reconciles_records_downloads_and_both_exclusions(reconciled_windows):
+    plan, tasks = reconciled_windows
+    result = checks(tasks, reconciliation_plan=plan)["total_reconciles"]
+    assert result.passed
+    assert {
+        k: result.details[k]
+        for k in (
+            "unfiltered_total",
+            "dated_rows",
+            "undated_rows",
+            "before_date_from",
+            "after_cutoff",
+        )
+    } == {
+        "unfiltered_total": 12,
+        "dated_rows": 3,
+        "undated_rows": 2,
+        "before_date_from": 3,
+        "after_cutoff": 4,
+    }
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [
+        "window",
+        "undated",
+        "reconcile",
+        "unfiltered_total",
+        "before_date_from",
+        "after_cutoff",
+    ],
+)
+def test_total_reconciles_requires_evidence_even_for_empty_slices(
+    reconciled_windows, missing
+):
+    plan, tasks = reconciled_windows
+    for t in tasks[:2]:
+        t.update(saved_count=0, expected_count=0, month_counts={})
+    counts = tasks[-1]["reconciliation"]
+    counts.update(dict.fromkeys(counts, 0))
+    if missing in counts:
+        del counts[missing]
+    else:
+        tasks = [t for t in tasks if t["kind"] != missing]
+    assert not checks(tasks, reconciliation_plan=plan)["total_reconciles"].passed
+
+
+@pytest.mark.parametrize(
+    "mutation", ["mismatch", "stale", "leaf_missing", "mixed_snapshot"]
+)
+def test_total_reconciles_rejects_inconsistent_tasks(reconciled_windows, mutation):
+    plan, tasks = reconciled_windows
+    parent = tasks[1]
+    parent.update(status="split", saved_count=None)
+    tasks.extend(
+        task(
+            i,
+            parent_task_id=2,
+            kind="undated",
+            params=parent["params"] | bounds,
+            count=1,
+        )
+        for i, bounds in [(4, {"id_before": "b"}), (5, {"id_from": "b"})]
+    )
+    assert checks(tasks, reconciliation_plan=plan)["total_reconciles"].passed
+    if mutation == "mismatch":
+        tasks[2]["reconciliation"]["unfiltered_total"] += 1
+    elif mutation == "stale":
+        tasks[2]["params"] = tasks[2]["params"] | {"as_of": "2020-03-30"}
+    elif mutation == "leaf_missing":
+        tasks[-1]["status"] = "dead"
+    else:
+        tasks.append(task(6, kind="snapshot", params={"as_of": "2020-03-31"}, count=0))
+    assert not checks(tasks, reconciliation_plan=plan)["total_reconciles"].passed
+
+
+def test_counted_snapshot_needs_no_dates_and_requires_full_export():
+    params = {"as_of": "2020-03-31"}
+    plan = [TaskSpec("snapshot", params)]
+    snapshot = task(kind="snapshot", params=params, count=4, month_counts=None)
+    assert all(
+        r.passed
+        for r in evaluate_checks([snapshot], None, None, reconciliation_plan=plan)
+    )
+    snapshot["saved_count"] = 3
+    assert not checks([snapshot], reconciliation_plan=plan)["total_reconciles"].passed
+
+
+def test_replanned_arcgis_snapshot_supersedes_completed_upper_bound(db, monkeypatch):
+    from permits.cli.source_operations import plan_source
+
+    cutoff = date(2020, 3, 31)
+    monkeypatch.setenv("BACKFILL_AS_OF", cutoff.isoformat())
+    db.execute(
+        """UPDATE sources SET platform='arcgis', host='example.test', date_to='2020-03-01',
+        config='{"date_field":"issued","layer_url":"https://example.test/FeatureServer/0"}'"""
+    )
+    with db.cursor(row_factory=class_row(Source)) as cur:
+        source = cur.execute("SELECT * FROM sources").fetchone()
+    queue = Queue(db, max_claim_seconds=3600)
+    queue.enqueue(
+        source,
+        [TaskSpec("snapshot", {"to": "2020-03-01", "as_of": cutoff.isoformat()})],
+    )
+    assert queue.finish(
+        queue.claim("http", "v2"), Result(Outcome.DONE, expected_count=2, saved_count=2)
+    )
+    assert not next(
+        r for r in run_tier1(db, "portal") if r.name == "total_reconciles"
+    ).passed
+    db.execute("UPDATE sources SET status='done'")
+    assert plan_source(db, "portal", queue, cutoff) == 1
+    full = queue.claim("http", "v3")
+    assert full.params == {"as_of": cutoff.isoformat()}
+    assert queue.finish(full, Result(Outcome.DONE, expected_count=5, saved_count=5))
+    results = {r.name: r for r in run_tier1(db, "portal")}
+    assert results["total_reconciles"].passed, results["total_reconciles"].details
+    assert results["total_reconciles"].details["snapshot_rows"] == 5
+    assert db.execute("SELECT status FROM sources").fetchone() == ("done",)
+
+    db.execute("UPDATE tasks SET saved_count=1 WHERE kind='snapshot' AND params ? 'to'")
+    assert not next(
+        r for r in run_tier1(db, "portal") if r.name == "total_reconciles"
+    ).passed
 
 
 @pytest.mark.parametrize("outcome", [Outcome.BROKEN, Outcome.GONE, Outcome.BLOCKED])
@@ -322,7 +515,7 @@ def test_concurrent_final_windows_complete_once(db, database_url):
     import psycopg
 
     db.execute(
-        "UPDATE sources SET host='example.test', date_from='2020-01-01', date_to='2020-01-31'"
+        "UPDATE sources SET platform='mock', host='example.test', date_from='2020-01-01', date_to='2020-01-31'"
     )
     db.execute("INSERT INTO cells (issuer_id,permit_type) VALUES ('city','test_type')")
     db.execute("INSERT INTO source_cells VALUES ('portal','city','test_type')")

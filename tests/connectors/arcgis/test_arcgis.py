@@ -68,20 +68,24 @@ def portal(
             selected = [
                 row for row in selected if row["attributes"]["FID"] <= int(upper[1])
             ]
-        dates = re.findall(r"TIMESTAMP '([\d-]+) 00:00:00'", where)
-        if dates:
-            bounds = [
+        if "ISSUED_DATE IS NULL" in where:
+            selected = [
+                row for row in selected if row["attributes"]["ISSUED_DATE"] is None
+            ]
+        for op, day in re.findall(
+            r"ISSUED_DATE (>=|<) TIMESTAMP '([\d-]+) 00:00:00'", where
+        ):
+            bound = (
                 datetime.combine(
-                    date.fromisoformat(value), datetime.min.time(), UTC
+                    date.fromisoformat(day), datetime.min.time(), UTC
                 ).timestamp()
                 * 1000
-                for value in dates
-            ]
-            first, last = bounds if len(bounds) == 2 else (float("-inf"), bounds[0])
+            )
             selected = [
                 row
                 for row in selected
-                if first <= row["attributes"]["ISSUED_DATE"] < last
+                if (stamp := row["attributes"]["ISSUED_DATE"]) is not None
+                and (stamp >= bound if op == ">=" else stamp < bound)
             ]
         if params.get("returnCountOnly") == "true":
             return httpx.Response(200, json={"count": len(selected)})
@@ -381,9 +385,11 @@ def test_snapshot_plan_and_cutoff_windows(task, monkeypatch):
         task.source, config={**task.source.config, "date_field": "ISSUED_DATE"}
     )
     assert arcgis.plan(source)[0].params["to"] == "2020-01-03"
-    assert arcgis.plan(replace(source, date_from=date(2020, 2, 1))) == []
+    assert (
+        arcgis.plan(replace(source, date_from=date(2020, 2, 1)))[0].kind == "snapshot"
+    )
     upper = arcgis.plan(replace(source, date_from=None))[0]
-    assert upper.kind == "snapshot" and upper.params["to"] == "2020-01-03"
+    assert upper.kind == "snapshot" and upper.params == {"as_of": "2020-01-03"}
 
 
 def test_date_window_filters_before_count_and_download(task, open_portal):
@@ -405,6 +411,79 @@ def test_date_window_filters_before_count_and_download(task, open_portal):
     assert result.month_counts == {"2020-01": 2}
 
 
+@pytest.mark.parametrize("pagination", [True, False])
+def test_window_plan_collects_every_eligible_feature(task, open_portal, pagination):
+    source = replace(
+        task.source, config={**task.source.config, "date_field": "ISSUED_DATE"}
+    )
+    # One record on each side of January, one issued in January, and three pending.
+    stamps = [1577750400000, 1577836800000, None, None, None, 1580515200000]
+    records = [
+        {"attributes": {"FID": fid, "ISSUED_DATE": stamp}}
+        for fid, stamp in enumerate(stamps, 1)
+    ]
+    handler = portal(records=records, pagination=pagination)
+    pending = list(arcgis.plan(source))
+    downloaded = []
+    undated_splits = []
+    counts = {}
+    while pending:
+        spec = pending.pop()
+        work = replace(
+            task, source=source, kind=spec.kind, scope=spec.scope, params=spec.params
+        )
+        with open_portal(work, handler) as (fetch, _, _, calls):
+            result = arcgis.run(work, fetch)
+        if result.outcome is Outcome.SPLIT:
+            if spec.kind == "undated":
+                undated_splits.append(result)
+            pending.extend(result.next_tasks)
+            continue
+        assert result.outcome is Outcome.DONE
+        for call in calls:
+            if (
+                spec.kind == "reconcile"
+                and "returnCountOnly" in call.request.url.params
+            ):
+                counts[call.request.url.params["where"]] = call.response.json()["count"]
+            if "outFields" in call.request.url.params:
+                downloaded.extend(
+                    row["attributes"]["FID"] for row in call.response.json()["features"]
+                )
+    assert sorted(downloaded) == [2, 3, 4, 5]
+    assert counts == {
+        "1=1": 6,
+        "ISSUED_DATE < TIMESTAMP '2020-01-01 00:00:00'": 1,
+        "ISSUED_DATE >= TIMESTAMP '2020-02-01 00:00:00'": 1,
+    }
+    assert undated_splits[0].expected_count == 3
+    left, right = undated_splits[0].next_tasks
+    assert left.params["oid_min"] == 3
+    assert left.params["oid_max"] + 1 == right.params["oid_min"]
+    assert right.params["oid_max"] == 5
+
+
+@pytest.mark.parametrize(
+    "attributes", [{"FID": 5}, {"FID": 5, "ISSUED_DATE": 1577836800000}]
+)
+def test_undated_query_requires_explicit_null_attribute(task, open_portal, attributes):
+    source = replace(
+        task.source, config={**task.source.config, "date_field": "ISSUED_DATE"}
+    )
+    spec = next(spec for spec in arcgis.plan(source) if spec.kind == "undated")
+    work = replace(task, source=source, kind=spec.kind, params=spec.params)
+    handler = portal(
+        records=[{"attributes": {"FID": 5, "ISSUED_DATE": None}}],
+        malformed={"features": [{"attributes": attributes}]},
+    )
+    with (
+        open_portal(work, handler) as (fetch, _, staging, _),
+        pytest.raises(ShapeError, match="null"),
+    ):
+        arcgis.run(work, fetch)
+    assert staging.insert.call_count == 2
+
+
 def test_legacy_effective_transfer_cap_splits(task, open_portal):
     rows = WIRE["records"][:2]
     with open_portal(
@@ -419,7 +498,7 @@ def test_legacy_effective_transfer_cap_splits(task, open_portal):
     )
 
 
-def test_probe_plans_upper_bound_when_earliest_date_unknown(
+def test_probe_plans_whole_snapshot_when_earliest_date_unknown(
     task, open_portal, monkeypatch
 ):
     monkeypatch.setenv("BACKFILL_AS_OF", "2020-01-03")
@@ -427,18 +506,51 @@ def test_probe_plans_upper_bound_when_earliest_date_unknown(
         discovered = arcgis.probe(URL, fetch)
     source = replace(task.source, config=discovered.config, date_from=None)
     spec = arcgis.plan(source)[0]
-    assert spec.params == {"as_of": "2020-01-03", "to": "2020-01-03"}
+    assert spec.params == {"as_of": "2020-01-03"}
     upper = replace(task, source=source, kind=spec.kind, params=spec.params)
-    with open_portal(upper, portal(cap=3)) as (fetch, *_):
+    records = copy.deepcopy(WIRE["records"])
+    records[0]["attributes"]["ISSUED_DATE"] = None
+    with open_portal(upper, portal(cap=5, records=records)) as (fetch, *_):
         result = arcgis.run(upper, fetch)
     assert (
         result.outcome is Outcome.DONE
-        and result.saved_count == result.expected_count == 3
+        and result.saved_count == result.expected_count == 5
     )
 
 
-def test_future_source_is_not_planned_even_without_date_field(task):
-    assert arcgis.plan(replace(task.source, date_from=date(2020, 2, 1))) == []
+def test_unfiltered_snapshot_preserves_future_source_without_date_field(task):
+    [spec] = arcgis.plan(replace(task.source, date_from=date(2020, 2, 1)))
+    assert spec.kind == "snapshot" and spec.params == {"as_of": "2020-01-31"}
+
+
+def test_queued_upper_bound_snapshot_and_children_keep_original_filter(
+    task, open_portal
+):
+    source = replace(
+        task.source,
+        config={**task.source.config, "date_field": "ISSUED_DATE"},
+        date_from=None,
+        date_to=date(2020, 1, 3),
+    )
+    records = copy.deepcopy(WIRE["records"])
+    records[0]["attributes"]["ISSUED_DATE"] = None
+    handler = portal(cap=1, records=records)
+    work = replace(task, source=source, params={**task.params, "to": "2020-01-03"})
+    with open_portal(work, handler) as (fetch, *_):
+        result = arcgis.run(work, fetch)
+    assert result.outcome is Outcome.SPLIT and result.expected_count == 2
+    ids = []
+    for child in result.next_tasks:
+        queued = replace(work, scope=child.scope, params=child.params)
+        with open_portal(queued, handler) as (fetch, _, _, calls):
+            part = arcgis.run(queued, fetch)
+        assert part.outcome is Outcome.DONE
+        for call in calls:
+            if "outFields" in call.request.url.params:
+                ids.extend(
+                    row["attributes"]["FID"] for row in call.response.json()["features"]
+                )
+    assert ids == [100, 1000]
 
 
 def test_changed_cutoff_rejects_stale_snapshot(task, open_portal, monkeypatch):

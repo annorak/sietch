@@ -8,7 +8,13 @@ from permits.checks.signoff_evidence import SourceChecks
 
 pytest_plugins = ("test_migrations",)
 AS_OF = date(2020, 12, 31)
-CHECKS = ["slice_counts", "window_coverage", "empty_months", "task_states"]
+CHECKS = [
+    "slice_counts",
+    "window_coverage",
+    "empty_months",
+    "task_states",
+    "total_reconciles",
+]
 
 
 def review_data():
@@ -60,8 +66,8 @@ def coverage_db(db):
     for name in CHECKS:
         db.execute(
             "INSERT INTO completeness_checks(source_id,check_name,passed,details) "
-            "VALUES ('portal',%s,true,'{}')",
-            (name,),
+            "VALUES ('portal',%s,true,jsonb_build_object('as_of', %s::text))",
+            (name, AS_OF.isoformat()),
         )
     return db
 
@@ -244,6 +250,16 @@ def test_new_task_invalidates_previous_passes_in_coverage_target(coverage_db):
     assert "portal/slice_counts" in rows[5][2]
 
 
+def test_previous_cutoff_does_not_certify_current_total(coverage_db):
+    coverage_db.execute(
+        """UPDATE completeness_checks SET details='{"as_of":"2019-12-31"}'
+        WHERE check_name='total_reconciles'"""
+    )
+    passed, rows = result(coverage_db)
+    assert not passed
+    assert "portal/total_reconciles" in rows[5][2]
+
+
 def add_hundred_sources(db):
     db.execute(
         "INSERT INTO sources(source_id,issuer_id,platform,config,status) "
@@ -254,9 +270,9 @@ def add_hundred_sources(db):
     )
     db.execute(
         "INSERT INTO completeness_checks(source_id,check_name,passed,details) "
-        "SELECT s.source_id,c,true,'{}' FROM sources s CROSS JOIN unnest(%s::text[]) c "
+        "SELECT s.source_id,c,true,jsonb_build_object('as_of', %s::text) FROM sources s CROSS JOIN unnest(%s::text[]) c "
         "WHERE s.source_id<>'portal'",
-        (CHECKS,),
+        (AS_OF.isoformat(), CHECKS),
     )
 
 
