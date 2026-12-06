@@ -8,6 +8,14 @@ from psycopg import errors, sql
 
 COMPOSE_URL = "postgresql://permits:permits@127.0.0.1:5432"
 TABLES = {
+    "discovery_episode_cells",
+    "discovery_claims",
+    "discovery_work",
+    "discovery_observations",
+    "recall_audits",
+    "recall_samples",
+    "review_decisions",
+    "finder_daily_spend",
     "finder_budgets",
     "finder_response_cache",
     "finder_cache_uses",

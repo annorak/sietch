@@ -47,7 +47,7 @@ def is_planning_hold(db: Connection, source_id: str) -> bool:
 
 def set_event_reason(db: Connection, source_id: str, reason: str) -> None:
     db.execute(
-        "UPDATE ops_source_events SET reason=%s WHERE event_id=("
+        "UPDATE ops_source_events SET reason=%s, review_accepted=false WHERE event_id=("
         "SELECT max(event_id) FROM ops_source_events WHERE source_id=%s)",
         (reason, source_id),
     )

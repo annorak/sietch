@@ -10,40 +10,9 @@ import typer
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from permits.db.discovery import PLAN_FAILURE_PREFIX
-
 type Report = dict[str, Any]
 type ReportConnection = psycopg.Connection[Report]
 _SOURCE_BACKLOG_LIMIT = 20
-
-
-def list_reviews(ctx: typer.Context) -> None:
-    """List candidates and source plans waiting for operator review."""
-    with psycopg.connect(
-        ctx.obj.database_url.get_secret_value(),
-        connect_timeout=10,
-        row_factory=dict_row,
-    ) as db:
-        items = db.execute(
-            """
-            WITH pauses AS (
-                SELECT DISTINCT ON (s.source_id)
-                       s.source_id, s.issuer_id, s.platform, e.reason
-                FROM sources s JOIN ops_source_events e USING (source_id)
-                WHERE s.status='paused' AND e.status='paused'
-                ORDER BY s.source_id, e.event_id DESC
-            )
-            SELECT 'planning' AS kind, source_id, issuer_id, platform, reason
-            FROM pauses WHERE starts_with(reason, %s)
-            UNION ALL
-            SELECT 'candidate', 'discovery-' || candidate_id, issuer_id,
-                   platform_guess, reject_reason
-            FROM candidates WHERE status='needs_review'
-            ORDER BY kind, source_id
-            """,
-            (PLAN_FAILURE_PREFIX,),
-        ).fetchall()
-    typer.echo(json.dumps(items))
 
 
 def report_sources(ctx: typer.Context) -> None:

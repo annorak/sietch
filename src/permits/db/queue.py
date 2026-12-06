@@ -3,7 +3,7 @@
 import json
 import random
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from hashlib import sha256
 from math import inf
@@ -26,11 +26,13 @@ from permits.core.models import (
     TaskSpec,
     Verification,
 )
+from permits.db import ladder
 from permits.db.discovery import (
     BUILTIN_FINDER_PLATFORMS,
     ISSUER_ROUTE_SQL,
     apply_verification,
     insert_candidates,
+    settle_observations,
     verification_task,
     verifier_source,
 )
@@ -161,19 +163,57 @@ class Queue:
                 finder_run_id=finder_run_id,
             )
 
+    def _enqueue_stage(
+        self, source: Source, specs: list[TaskSpec], parent_id: int | None, run_id: UUID
+    ) -> int:
+        return self._insert_tasks(source, specs, parent_id, finder_run_id=run_id)
+
+    def admit_discovery(
+        self, issuer_id: str, episode: UUID, trigger: int | None = None
+    ) -> int:
+        if self._backfill_as_of is None:
+            raise ValueError("Discovery admission requires BACKFILL_AS_OF")
+        with self._connection.transaction():
+            return ladder.admit(
+                self._connection,
+                self._enqueue_stage,
+                episode,
+                issuer_id,
+                self._backfill_as_of,
+                trigger,
+            )
+
+    def advance_discovery(self) -> int:
+        with self._connection.transaction():
+            return ladder.advance(self._connection, self._enqueue_stage)
+
     def reconcile_candidates(self, *, deferred_only: bool = False) -> int:
         """Dispatch saved verifier jobs and recover candidates that predate task tracking."""
         with self._connection.transaction():
             if (
                 deferred_only
                 and not self._connection.execute(
-                    "SELECT 1 FROM candidates WHERE pending_verification IS NOT NULL LIMIT 1"
+                    "SELECT 1 FROM candidates WHERE pending_verification IS NOT NULL UNION ALL "
+                    "SELECT 1 FROM discovery_observations WHERE pending_verification IS NOT NULL LIMIT 1"
                 ).fetchone()
             ):
                 return 0
             source = verifier_source(self._connection, lock=True)
             if source.status != "active":
                 return 0
+            recovered = 0
+            saved = self._connection.execute(
+                "SELECT DISTINCT task_id,candidate_id,pending_verification FROM discovery_observations "
+                "WHERE pending_verification IS NOT NULL ORDER BY task_id,candidate_id"
+            ).fetchall()
+            for task_id, candidate_id, payload in saved:
+                spec = _VERIFY_SPEC.validate_python(payload)
+                recovered += self._insert_tasks(source, [spec], task_id)
+                self._connection.execute(
+                    "UPDATE discovery_observations SET pending_verification=NULL WHERE task_id=%s "
+                    "AND candidate_id=%s",
+                    (task_id, candidate_id),
+                )
             pending = "c.pending_verification IS NOT NULL"
             if not deferred_only:
                 pending += (
@@ -205,7 +245,7 @@ class Queue:
                     "WHERE candidate_id=ANY(%s)",
                     (dispatched,),
                 )
-            return inserted
+            return inserted + recovered
 
     def _insert_tasks(
         self,
@@ -283,6 +323,15 @@ class Queue:
                 rows,
             )
             inserted = cur.rowcount
+            if any("ladder" in spec.params for spec in specs):
+                cur.execute(
+                    """INSERT INTO discovery_work(episode_id,issuer_id,permit_type,stage,finder,task_id)
+                    SELECT (t.params#>>'{ladder,episode}')::uuid,t.params#>>'{ladder,issuer}',p,
+                           (t.params#>>'{ladder,stage}')::int,t.source_id,t.task_id
+                    FROM tasks t CROSS JOIN LATERAL jsonb_array_elements_text(t.params#>'{ladder,types}') p
+                    WHERE t.source_id=%s AND t.params_hash=ANY(%s) ON CONFLICT DO NOTHING""",
+                    (source.source_id, [r[3] for r in rows]),
+                )
             if inserted and finder_run_id is not None and not owned_children:
                 self._snapshot_finder_budget(finder_run_id, source.platform)
             if inserted and status == "done":
@@ -300,6 +349,7 @@ class Queue:
                 run_id, platform, limits.request_limit, limits.dollar_limit
             ),
             dollars_per_request=limits.dollars_per_request,
+            daily_dollar_limit=limits.daily_dollar_limit,
         )
 
     def _legacy_finder_run(self, task_id: int) -> UUID:
@@ -384,6 +434,11 @@ class Queue:
                     (run_id, row["task_id"]),
                 )
                 row["finder_run_id"] = run_id
+            if row and "ladder" in row["params"]:
+                cur.execute(
+                    "INSERT INTO discovery_claims(task_id,claim_deadline) VALUES (%s,%s)",
+                    (row["task_id"], row["claim_deadline"]),
+                )
             return _TASK.validate_python(row) if row is not None else None
 
     def heartbeat(self, task: Task) -> bool:
@@ -422,6 +477,8 @@ class Queue:
                     until,
                 ),
             )
+            if updated.rowcount and "ladder" in task.params:
+                self._end_discovery_claim(task, "postponed", "host unavailable")
             return updated.rowcount == 1
 
     def move_to_browser(self, task: Task) -> bool:
@@ -528,6 +585,8 @@ class Queue:
                 },
             )
             self._apply_policy(task, policy, result.note)
+            if "ladder" in task.params:
+                self._end_discovery_claim(task, verdict, result.note)
             verifier = None
             if result.candidates and policy.keep_candidates:
                 verifier = verifier_source(self._connection, lock=True)
@@ -571,10 +630,45 @@ class Queue:
                     )
             else:
                 if verifier is not None:
-                    specs = insert_candidates(self._connection, result.candidates)
+                    candidates = result.candidates
+                    if "ladder" in task.params:
+                        candidates = [
+                            replace(
+                                c,
+                                status="needs_review",
+                                reject_reason="Uncertain issuer, permit type or confidence",
+                            )
+                            if c.status == "new"
+                            and (
+                                not c.cells
+                                or c.issuer_id is None
+                                or c.confidence is None
+                                or c.confidence < 0.8
+                            )
+                            else c
+                            for c in candidates
+                        ]
+                    specs = insert_candidates(self._connection, candidates, task=task)
                     if verifier.status == "active":
                         self._insert_tasks(verifier, specs, parent_id=task.task_id)
                     elif specs:
+                        for spec in specs:
+                            if spec.params.get("observation_task_id") is not None:
+                                self._connection.execute(
+                                    "UPDATE discovery_observations SET pending_verification=%s WHERE task_id=%s AND candidate_id=%s "
+                                    "AND %s::jsonb @> jsonb_build_array(jsonb_build_array(issuer_id,permit_type))",
+                                    (
+                                        Jsonb(
+                                            _VERIFY_SPEC.dump_python(spec, mode="json")
+                                        ),
+                                        task.task_id,
+                                        spec.params["candidate_id"],
+                                        Jsonb(spec.params["cells"]),
+                                    ),
+                                )
+                        specs = [
+                            s for s in specs if "observation_task_id" not in s.params
+                        ]
                         self._connection.execute(
                             "UPDATE candidates c SET pending_verification=v.spec, pending_parent_task_id=%s "
                             "FROM jsonb_array_elements(%s) AS v(spec) "
@@ -590,9 +684,18 @@ class Queue:
                             ),
                         )
                 if outcome in (Outcome.DONE, Outcome.SPLIT):
+                    children = result.next_tasks
+                    if "ladder" in task.params:
+                        children = [
+                            replace(
+                                spec,
+                                params={**spec.params, "ladder": task.params["ladder"]},
+                            )
+                            for spec in children
+                        ]
                     self._insert_tasks(
                         task.source,
-                        result.next_tasks,
+                        children,
                         parent_id=task.task_id,
                         owned_children=True,
                         finder_run_id=task.finder_run_id,
@@ -601,6 +704,13 @@ class Queue:
                 self._check_finished(task.source_id)
         result.outcome = outcome
         return True
+
+    def _end_discovery_claim(self, task: Task, outcome: str, reason: str) -> None:
+        self._connection.execute(
+            "UPDATE discovery_claims SET outcome=%s,reason=%s "
+            "WHERE task_id=%s AND claim_deadline=%s",
+            (outcome, reason, task.task_id, task.claim_deadline),
+        )
 
     def _plan_verified_source(self, source_id: str) -> None:
         if self._on_source_verified is None or self._backfill_as_of is None:
@@ -613,7 +723,10 @@ class Queue:
 
     def _apply_policy(self, task: Task, policy: _Policy, reason: str) -> None:
         """Under the source lock, count only terminal item transitions in commit order."""
-        if task.scope == "item" and task.source.platform == BuiltinFinder.WEBSITE:
+        if task.scope == "item" and task.source.platform in (
+            BuiltinFinder.WEBSITE,
+            BuiltinFinder.SEARCH,
+        ):
             # Each F4 item belongs to an independent issuer website. Its terminal
             # task and report record the failure; other websites remain runnable.
             return
@@ -678,6 +791,24 @@ class Queue:
                 "AND c.candidate_id=(t.params->>'candidate_id')::bigint AND c.status='new'",
                 (source.source_id, task.task_id),
             )
+            for stopped_id, params in self._connection.execute(
+                "SELECT task_id,params FROM tasks WHERE stopped_by_task_id=%s "
+                "AND params ? 'cells' AND (params ? 'observation_task_id' OR params ? 'review_revision')",
+                (task.task_id,),
+            ).fetchall():
+                settle_observations(
+                    self._connection,
+                    stopped_id,
+                    params,
+                    "needs_review",
+                    "source_stopped",
+                )
+        elif source.platform in BUILTIN_FINDER_PLATFORMS:
+            self._connection.execute(
+                "UPDATE discovery_claims a SET outcome='stopped',reason='source_stopped' FROM tasks t "
+                "WHERE a.task_id=t.task_id AND t.stopped_by_task_id=%s AND a.outcome='running'",
+                (task.task_id,),
+            )
         if outcome is Outcome.BROKEN:
             self._connection.execute(
                 "SELECT pg_notify('permits_source_broken', %s)", (str(task.task_id),)
@@ -722,13 +853,29 @@ class Queue:
 
     def _rediscover_issuer(self, issuer_id: str, parent_id: int) -> None:
         episode = uuid4()
-        if not self._dispatch_rediscovery([(episode, issuer_id, parent_id)]):
+        if not self._dispatch_rediscovery(episode, issuer_id, parent_id):
             self._connection.execute(
                 "INSERT INTO pending_rediscovery(episode_id, issuer_id, trigger_task_id) VALUES (%s,%s,%s)",
                 (episode, issuer_id, parent_id),
             )
 
-    def _dispatch_rediscovery(self, episodes: list[tuple[UUID, str, int]]) -> bool:
+    def _dispatch_rediscovery(
+        self, episode: UUID, issuer_id: str, parent_id: int
+    ) -> bool:
+        if self._backfill_as_of is not None:
+            if not self._connection.execute(
+                "SELECT 1 FROM sources WHERE source_id=%s AND status='active'",
+                (BuiltinFinder.REGISTRY,),
+            ).fetchone():
+                return False
+            self.admit_discovery(issuer_id, episode, parent_id)
+            return (
+                self._connection.execute(
+                    "SELECT FROM discovery_work WHERE episode_id=%s AND stage=1 LIMIT 1",
+                    (episode,),
+                ).fetchone()
+                is not None
+            )
         with self._connection.cursor(row_factory=class_row(Source)) as cur:
             finders = cur.execute(
                 "SELECT * FROM sources WHERE issuer_id IS NULL AND status='active' "
@@ -741,22 +888,21 @@ class Queue:
             assert isinstance(route, dict)
             kind, host = route["kind"], route["host"]
             assert isinstance(kind, str) and isinstance(host, str)
-            for episode, issuer_id, parent_id in episodes:
-                spec = TaskSpec(
-                    kind=kind,
-                    params={"issuer_id": issuer_id, "rediscovery_id": str(episode)},
-                    lane="discovery",
-                    host=host,
-                    scope="item",
-                )
-                self._insert_tasks(
-                    finder,
-                    [spec],
-                    parent_id=parent_id,
-                    finder_run_id=episode
-                    if finder.platform in BUILTIN_FINDER_PLATFORMS
-                    else None,
-                )
+            spec = TaskSpec(
+                kind=kind,
+                params={"issuer_id": issuer_id, "rediscovery_id": str(episode)},
+                lane="discovery",
+                host=host,
+                scope="item",
+            )
+            self._insert_tasks(
+                finder,
+                [spec],
+                parent_id=parent_id,
+                finder_run_id=episode
+                if finder.platform in BUILTIN_FINDER_PLATFORMS
+                else None,
+            )
         return bool(finders)
 
     def reconcile_rediscovery(self) -> int:
@@ -766,13 +912,18 @@ class Queue:
                 "SELECT episode_id, issuer_id, trigger_task_id FROM pending_rediscovery "
                 "ORDER BY episode_id FOR UPDATE SKIP LOCKED"
             ).fetchall()
-            if not episodes or not self._dispatch_rediscovery(episodes):
+            admitted = [
+                episode
+                for episode, issuer, trigger in episodes
+                if self._dispatch_rediscovery(episode, issuer, trigger)
+            ]
+            if not admitted:
                 return 0
             self._connection.execute(
                 "DELETE FROM pending_rediscovery WHERE episode_id=ANY(%s)",
-                ([episode for episode, _, _ in episodes],),
+                (admitted,),
             )
-            return len(episodes)
+            return len(admitted)
 
     def reap(self) -> int:
         """Release expired claims in source order and account for each exhausted item."""
@@ -810,6 +961,8 @@ class Queue:
                     if not updated.rowcount:
                         continue
                     count += 1
+                    if "ladder" in task.params:
+                        self._end_discovery_claim(task, "expired", "lease expired")
                     if not is_final:
                         continue
                     exhausted = True
@@ -820,6 +973,14 @@ class Queue:
                             "WHERE candidate_id=%s AND status='new'",
                             (task.params["candidate_id"],),
                         )
+                        if "cells" in task.params:
+                            settle_observations(
+                                self._connection,
+                                task.task_id,
+                                task.params,
+                                "needs_review",
+                                "Verification lease expired after maximum attempts",
+                            )
                     self._apply_policy(
                         task, _POLICY[task.scope, "exhausted"], "lease expired"
                     )

@@ -12,7 +12,13 @@ from permits.storage.raw import raw_key
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
 
-from permits.core.models import Fetched, FetchRecord, Params
+from permits.core.models import (
+    EphemeralResponse,
+    Fetched,
+    FetchRecord,
+    Params,
+    ProviderRequest,
+)
 from permits.fetch.errors import ShapeError
 from permits.fetch.fetcher import (
     BROWSER_INTERNAL_GET_NOTE,
@@ -137,6 +143,23 @@ class ReplayFetcher:
 
     def with_policy(self, policy: FetchPolicy) -> nullcontext[None]:
         return nullcontext()
+
+    def provider_scope(self, request: ProviderRequest) -> nullcontext[None]:
+        if not request.storage_rights:
+            raise ShapeError(
+                "Provider response was ephemeral; offline replay requires storage rights and a retained response"
+            )
+        return nullcontext()
+
+    def get_ephemeral(
+        self,
+        url: str,
+        *,
+        params: Params,
+        validate: ContentValidator,
+        expected_content_type: str,
+    ) -> EphemeralResponse:
+        raise ShapeError("Ephemeral provider responses cannot be replayed")
 
     def post_json(
         self,

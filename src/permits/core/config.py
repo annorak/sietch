@@ -20,13 +20,27 @@ class FinderLimits(BaseModel):
     request_limit: int = Field(default=1_000, ge=0, le=2**63 - 1)
     dollar_limit: Decimal = Field(default=Decimal(0), ge=0)
     dollars_per_request: Decimal = Field(default=Decimal(0), ge=0)
+    daily_dollar_limit: Decimal | None = Field(default=None, ge=0)
+
+
+class SearchSettings(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    storage_rights: bool = False
+    brave_api_key: SecretStr | None = None
+    anthropic_api_key: SecretStr | None = None
+    account_scope: str = Field(default="default", min_length=1)
+    cache_days: int = Field(default=7, ge=0, le=2**31 - 1)
+    search_max_dollars: Decimal = Field(default=Decimal("0.005"), ge=Decimal("0.005"))
 
 
 class Settings(BaseSettings):
     """Validate environment variables and optional local .env values at startup."""
 
     model_config = SettingsConfigDict(
-        env_file=".env", extra="ignore", hide_input_in_errors=True
+        env_file=".env",
+        extra="ignore",
+        hide_input_in_errors=True,
+        env_nested_delimiter="__",
     )
 
     environment: Literal["local", "staging", "prod"] = Field(
@@ -36,6 +50,7 @@ class Settings(BaseSettings):
         "postgresql://permits:permits@127.0.0.1:5432/permits"
     )
     data_gov_api_key: SecretStr | None = None
+    search: SearchSettings = Field(default_factory=SearchSettings)
     finder_budgets: dict[BuiltinFinder, FinderLimits] = Field(default_factory=dict)
     common_crawl_cache_days: int = Field(default=7, ge=0, le=2**31 - 1)
     muckrock_enabled: bool = False

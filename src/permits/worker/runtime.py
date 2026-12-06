@@ -144,6 +144,7 @@ def run_worker(
                     next_rediscovery_poll = monotonic() + _REDISCOVERY_POLL_SECONDS
                     queue.reconcile_rediscovery()
                     queue.reconcile_candidates(deferred_only=True)
+                    queue.advance_discovery()
                 if stopping.is_set():
                     break
                 task = queue.claim(lane=lane, worker_id=worker_id)

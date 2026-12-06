@@ -16,6 +16,7 @@ from contextlib import (
     contextmanager,
 )
 from datetime import UTC, datetime
+from decimal import Decimal
 from email.utils import parsedate_to_datetime
 from hashlib import sha256
 from io import BytesIO
@@ -31,7 +32,15 @@ from prometheus_client import Counter, Histogram
 
 from permits.core.config import load_settings
 from permits.core.discovery import is_public_discovery_host
-from permits.core.models import BuiltinFinder, Fetched, FetchRecord, Params, Task
+from permits.core.models import (
+    BuiltinFinder,
+    EphemeralResponse,
+    Fetched,
+    FetchRecord,
+    Params,
+    ProviderRequest,
+    Task,
+)
 from permits.db.hosts import Hosts
 from permits.fetch._body import ACCEPT_ENCODING, decoded_chunks, read_prefix
 from permits.fetch.errors import (
@@ -91,6 +100,21 @@ class Fetcher(Protocol):
 
     def with_policy(self, policy: FetchPolicy) -> AbstractContextManager[None]:
         """Apply the identified platform's policy for the duration of a probe."""
+        ...
+
+    def provider_scope(self, request: ProviderRequest) -> AbstractContextManager[None]:
+        """Cache exact provider requests and reserve the maximum price per send."""
+        ...
+
+    def get_ephemeral(
+        self,
+        url: str,
+        *,
+        params: Params,
+        validate: ContentValidator,
+        expected_content_type: str,
+    ) -> EphemeralResponse:
+        """Validate a provider response without retaining its bytes or raw identity."""
         ...
 
     def download_file(self, url: str, *, file_format: str) -> None:
@@ -319,6 +343,7 @@ class _HttpFetcher(Fetcher):
         scope: ExitStack,
         lease_lost: Event | None,
         reserve_send: Callable[[], None] | None,
+        reserve_priced_send: Callable[[Decimal], None] | None = None,
     ) -> None:
         self._form_session = False
         self._form_page: httpx.URL | None = None
@@ -331,6 +356,8 @@ class _HttpFetcher(Fetcher):
         self._scope = scope
         self._lease_lost = lease_lost
         self._reserve_send = reserve_send
+        self._reserve_priced_send = reserve_priced_send
+        self._provider_request: ProviderRequest | None = None
         self._claim_deadline: float | None = None
         self._download_deadline: float | None = None
         if task.claim_deadline is not None:
@@ -356,6 +383,19 @@ class _HttpFetcher(Fetcher):
             timeout=httpx.Timeout(60, connect=10),
         )
         scope.callback(lambda: self._runner.run(self._client.aclose()))
+
+    @contextmanager
+    def provider_scope(self, request: ProviderRequest) -> Iterator[None]:
+        if not request.max_dollars.is_finite() or request.max_dollars < 0:
+            raise ValueError("Provider price bound must be finite and nonnegative")
+        if request.cache_days < 0:
+            raise ValueError("Provider cache freshness must be nonnegative")
+        previous = self._provider_request
+        self._provider_request = request
+        try:
+            yield
+        finally:
+            self._provider_request = previous
 
     @contextmanager
     def with_policy(self, policy: FetchPolicy) -> Iterator[None]:
@@ -396,8 +436,16 @@ class _HttpFetcher(Fetcher):
         public = public_search_headers(headers)
         request = self._client.build_request("GET", target, headers=public)
         cache_key = None
+        if self._provider_request is not None:
+            cache_key = self._provider_cache_key(request, validate)
+            if cache_key is not None:
+                assert validate is not None
+                cached = self._cached_get(cache_key, validate, expected_content_type)
+                if cached is not None:
+                    return cached
         if (
-            self._archive_cache_days
+            self._provider_request is None
+            and self._archive_cache_days
             and validate is not None
             and self._policy == "published_data"
             and target.host == "index.commoncrawl.org"
@@ -420,8 +468,49 @@ class _HttpFetcher(Fetcher):
             expected_content_type,
             cache_key=cache_key,
         )
-        assert result is not None
+        assert isinstance(result, Fetched)
         return result
+
+    def get_ephemeral(
+        self,
+        url: str,
+        *,
+        params: Params,
+        validate: ContentValidator,
+        expected_content_type: str,
+    ) -> EphemeralResponse:
+        if self._provider_request is None or self._provider_request.storage_rights:
+            raise ValueError("Ephemeral GET requires a provider without storage rights")
+        target = httpx.URL(url).copy_merge_params(_form_params(params))
+        request = self._client.build_request("GET", target)
+        result = self._fetch(request, url, params, validate, expected_content_type)
+        assert isinstance(result, EphemeralResponse)
+        return result
+
+    def _provider_cache_key(
+        self, request: httpx.Request, validate: ContentValidator | None
+    ) -> str | None:
+        scope = self._provider_request
+        if (
+            scope is None
+            or not scope.storage_rights
+            or not scope.cache_days
+            or validate is None
+        ):
+            return None
+        identity = (
+            scope.provider,
+            scope.account_scope,
+            scope.policy_version,
+            scope.classifier_version,
+            self._policy,
+            self._version,
+            request.method,
+            str(request.url),
+            sorted(request.headers.multi_items()),
+            sha256(request.content).hexdigest(),
+        )
+        return sha256(json.dumps(identity).encode()).hexdigest()
 
     def _cached_get(
         self,
@@ -430,7 +519,12 @@ class _HttpFetcher(Fetcher):
         expected_content_type: str | tuple[str, ...] | None,
     ) -> Fetched | None:
         self._check_active()
-        row = self._staging.cached_get(key, self._archive_cache_days)
+        days = (
+            self._provider_request.cache_days
+            if self._provider_request
+            else self._archive_cache_days
+        )
+        row = self._staging.cached_get(key, days)
         if row is None or not 200 <= row.status_code < 300:
             return None
         try:
@@ -495,7 +589,7 @@ class _HttpFetcher(Fetcher):
                 }
             )
         result = self._fetch(request, url, data, validate, expected_content_type)
-        assert result is not None
+        assert isinstance(result, Fetched)
         return result
 
     @contextmanager
@@ -519,10 +613,21 @@ class _HttpFetcher(Fetcher):
     ) -> Fetched:
         public = public_search_headers(headers)
         request = self._client.build_request("POST", url, json=data, headers=public)
+        cache_key = self._provider_cache_key(request, validate)
+        if cache_key is not None:
+            assert validate is not None
+            cached = self._cached_get(cache_key, validate, expected_content_type)
+            if cached is not None:
+                return cached
         result = self._fetch(
-            request, url, json_params(data, public), validate, expected_content_type
+            request,
+            url,
+            json_params(data, public),
+            validate,
+            expected_content_type,
+            cache_key=cache_key,
         )
-        assert result is not None
+        assert isinstance(result, Fetched)
         return result
 
     def browser(
@@ -546,7 +651,7 @@ class _HttpFetcher(Fetcher):
             "text/html",
             browser_resource=True,
         )
-        assert document is not None
+        assert isinstance(document, Fetched)
 
         async def get_resource(resource_url: str, resource_type: str) -> Fetched:
             request = self._client.build_request("GET", resource_url)
@@ -558,7 +663,7 @@ class _HttpFetcher(Fetcher):
             resource = await self._async_fetch(
                 request, resource_url, None, validator, None, browser_resource=True
             )
-            assert resource is not None
+            assert isinstance(resource, Fetched)
             return resource
 
         try:
@@ -576,7 +681,7 @@ class _HttpFetcher(Fetcher):
         _validate_body(response, body, validate, "text/html")
         self._check_active()
         saved = self._store_response(body, request.method, url, None, response, None)
-        assert saved is not None
+        assert isinstance(saved, Fetched)
         return saved
 
     def _fetch(
@@ -591,7 +696,7 @@ class _HttpFetcher(Fetcher):
         previous: FileValidators | None = None,
         browser_resource: bool = False,
         cache_key: str | None = None,
-    ) -> Fetched | None:
+    ) -> Fetched | EphemeralResponse | None:
         return self._runner.run(
             self._async_fetch(
                 request,
@@ -618,7 +723,7 @@ class _HttpFetcher(Fetcher):
         previous: FileValidators | None = None,
         browser_resource: bool = False,
         cache_key: str | None = None,
-    ) -> Fetched | None:
+    ) -> Fetched | EphemeralResponse | None:
         with ExitStack() as pending:
             spool = pending.enter_context(
                 SpooledTemporaryFile(max_size=_SPOOL_BYTES, mode="w+b")
@@ -668,8 +773,14 @@ class _HttpFetcher(Fetcher):
         *,
         browser_resource: bool = False,
         cache_key: str | None = None,
-    ) -> Fetched | None:
+    ) -> Fetched | EphemeralResponse | None:
         content_type = response.headers.get("Content-Type")
+        if (
+            self._provider_request is not None
+            and not self._provider_request.storage_rights
+        ):
+            body.seek(0)
+            return EphemeralResponse(body=body)
         fetched_at = datetime.now(UTC)
         stored = self._raw.put(
             body, content_type=content_type, check_active=self._check_active
@@ -868,6 +979,12 @@ class _HttpFetcher(Fetcher):
                         self._data_gov_api_key.get_secret_value()
                     )
             try:
+                if self._provider_request is not None:
+                    scope = self._provider_request
+                    target = request.url.copy_with(query=None, fragment=None)
+                    if str(target) != scope.endpoint:
+                        raise BlockedError("Provider API changed its approved endpoint")
+                    request.headers.update(scope.secret_headers)
                 response = await self._receive(
                     request,
                     body,
@@ -984,7 +1101,10 @@ class _HttpFetcher(Fetcher):
     async def _exchange(
         self, client: httpx.AsyncClient, request: httpx.Request, deadline: float
     ) -> AsyncIterator[httpx.Response]:
-        website = self._task.source.platform == "finder-website-crawl"
+        website = self._task.source.platform in {
+            "finder-website-crawl",
+            "finder-search-llm",
+        }
         if website and not is_public_discovery_host(request.url.host):
             raise BlockedError(
                 f"Website discovery refuses nonpublic destination host {request.url.host}",
@@ -1014,12 +1134,21 @@ class _HttpFetcher(Fetcher):
                         else:
                             await asyncio.to_thread(self._lease_lost.wait, wait)
                     _check_deadline(deadline, self._lease_lost)
-                    if self._reserve_send is not None:
+                    if self._provider_request is not None:
+                        if self._reserve_priced_send is None:
+                            raise BlockedError(
+                                "Provider sends require a priced budget reservation"
+                            )
+                        self._reserve_priced_send(self._provider_request.max_dollars)
+                        _check_deadline(deadline, self._lease_lost)
+                    elif self._reserve_send is not None:
                         self._reserve_send()
                         _check_deadline(deadline, self._lease_lost)
                     receiving.enter_context(
                         _REQUEST_SECONDS.labels(request.method).time()
                     )
+                    if self._provider_request is not None:
+                        self._archive_provider_request(request)
                     sent = True
                     response = await client.send(request, stream=True)
                     await receiving.enter_async_context(aclosing(response))
@@ -1033,6 +1162,65 @@ class _HttpFetcher(Fetcher):
         finally:
             if sent:
                 _HTTP_REQUESTS.labels(request.url.host, result).inc()
+
+    def _archive_provider_request(self, request: httpx.Request) -> None:
+        """Retain our own request bytes, excluding credentials and response data."""
+        scope = self._provider_request
+        assert scope is not None
+        document = {
+            "provider": scope.provider,
+            "method": request.method,
+            "url": str(request.url),
+            "policy_version": scope.policy_version,
+            "classifier_version": scope.classifier_version,
+            "headers": {
+                key: value
+                for key, value in request.headers.items()
+                if key
+                in {
+                    "accept",
+                    "accept-encoding",
+                    "user-agent",
+                    "content-type",
+                    "anthropic-version",
+                }
+            },
+            "body": request.content.decode("utf-8"),
+        }
+        contents = json.dumps(document, ensure_ascii=False, sort_keys=True).encode()
+        with BytesIO(contents) as body:
+            stored = self._raw.put(
+                body, content_type="application/json", check_active=self._check_active
+            )
+        record = FetchRecord(
+            fetch_id=uuid4(),
+            origin="crawler",
+            task_id=self._task.task_id,
+            task_kind=self._task.kind,
+            task_params=self._task.params,
+            source_id=self._task.source_id,
+            issuer_id=self._task.source.issuer_id,
+            request_id=None,
+            url=str(request.url.copy_with(query=None)),
+            final_url=None,
+            method="REQUEST",
+            request_params=None,
+            status_code=None,
+            response_headers=None,
+            content_type="application/json",
+            bytes=stored.size,
+            sha256=stored.sha256,
+            s3_key=stored.s3_key,
+            fetched_at=datetime.now(UTC),
+            connector=self._task.source.platform,
+            connector_version=self._version,
+            operator=None,
+            note="Sanitized provider API request",
+            batch_id=None,
+        )
+        self._check_active()
+        self._staging.insert(record)
+        _STAGED_BYTES.inc(stored.size)
 
     def _check_active(self) -> None:
         if self._claim_deadline is None:
@@ -1051,6 +1239,7 @@ def open_fetcher(
     *,
     lease_lost: Event | None = None,
     reserve_send: Callable[[], None] | None = None,
+    reserve_priced_send: Callable[[Decimal], None] | None = None,
 ) -> Iterator[Fetcher]:
     """Bind task provenance and close response streams when the task scope exits."""
     with ExitStack() as scope:
@@ -1063,4 +1252,5 @@ def open_fetcher(
             scope,
             lease_lost,
             reserve_send,
+            reserve_priced_send,
         )

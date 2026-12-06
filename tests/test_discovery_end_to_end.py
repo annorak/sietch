@@ -88,7 +88,7 @@ def test_finders_and_verifier_through_cli(db, database_url, monkeypatch, tmp_pat
     sources = db.execute(
         "SELECT count(*) FROM sources WHERE issuer_id IS NULL AND host IS NULL"
     ).fetchone()
-    assert sources == (9,)
+    assert sources == (10,)
     assert db.execute("SELECT count(*) FROM tasks").fetchone() == (5,)
     db.commit()
 
@@ -207,11 +207,4 @@ def test_finders_and_verifier_through_cli(db, database_url, monkeypatch, tmp_pat
         )
     ) == {
         ("finder-registry", "localhost"),
-        ("finder-data-gov", "api.gsa.gov"),
-        ("finder-socrata-catalog", "api.us.socrata.com"),
-        ("finder-arcgis-online", "www.arcgis.com"),
-        ("finder-arcgis-hub", "hub.arcgis.com"),
-        ("finder-certificate-transparency", "crt.sh"),
-        ("finder-common-crawl", "index.commoncrawl.org"),
-        ("finder-website-crawl", "example.gov"),
     }

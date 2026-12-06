@@ -2,7 +2,34 @@
 
 The unit of discovery is a **cell**, identified by `(issuer_id, permit_type)`. Tulsa's building permits and Tulsa County's building permits have separate histories. One registry entry, catalog page or verified source can serve several cells. Each cell advances on its own evidence.
 
-F1, four F2 catalogs, two F3 index adapters and the F4 website crawler run through the discovery worker. Each finder run has a shared request and dollar allowance. Production dispatch still fans out by issuer. The ordered F1–F4 run is an offline acceptance fixture. The durable stage coordinator, F5, F6 and audit draws remain design contracts.
+`permits discover issuer ISSUER_ID` starts the issuer's unresolved cells at F1. The discovery worker advances them through the four catalogs, two indexes, issuer website, paid search and human review. Each cell keeps its own observations, claims and final decision. Use `permits discover run --finder NAME` to run a single finder independently.
+
+## Run F5
+
+Supply `SEARCH__BRAVE_API_KEY` and `SEARCH__ANTHROPIC_API_KEY` to the discovery worker. F5 queries Brave for the issuer name, state and permit type. It visits the public result URLs under the crawl policy. Anthropic Claude Haiku 4.5 classifies independently fetched page text. Each result records the URL, model, prompt version and classification. A model score below 0.8 or uncertain attribution goes to review. Verification still checks the publisher and permit type.
+
+`SEARCH__STORAGE_RIGHTS=false` is the default. Brave responses are transient and every search goes to Brave. Enable this setting only after obtaining storage rights. When enabled, the Fetcher archives Brave responses and can reuse them within `SEARCH__CACHE_DAYS`, which defaults to seven. Independently fetched pages and classifier evidence retain their own provenance. Set a distinct `SEARCH__ACCOUNT_SCOPE` for each provider account pair.
+
+Set decimal USD limits on the scheduler and workers. For example, this configuration permits up to 100 physical requests and USD 0.50 per run, with USD 2 across runs per UTC day.
+
+```sh
+export FINDER_BUDGETS='{"finder-search-llm":{"request_limit":100,"dollar_limit":"0.50","daily_dollar_limit":"2.00"}}'
+```
+
+Run `uv run --offline --no-sync python tests/verify_finder.py F5` for the offline gate.
+
+## Review pending work
+
+1. Run `permits review export reviews.csv`. The file includes pending candidates, sources on planning hold, failed item tasks and cells awaiting F6.
+2. Read the evidence and select an allowed action. Enter your name, rationale and a JSON array of evidence URLs. When submitting a lead, put the publisher, public URL and supported cells in the correction. Leave an untouched row blank to keep it pending.
+3. For an absence decision, independently search for 15 minutes and record the time in seconds. A deferral keeps the cell open. Submit a lead to run the ordinary verifier.
+4. Run `permits review import reviews.csv`. A stale revision or invalid decision identifies the CSV line and rolls back the import. Replaying a successful import returns the original receipts. A confirmed absence writes `no_online_source` and a linked draft through the episode's cutoff. Filing is a separate records-request operation.
+
+## Check recall for signoff
+
+Run `permits recall draw AUDIT_UUID --seed SEED > recall.csv` with a new UUID. The CSV contains up to 50 distinct active `no_online_source` cells and their evidence at draw time. Check each independently for 15 minutes. Record the searches, evidence URLs, duration and finding. Use `found_source` and a public URL for a missed lead.
+
+Run `permits recall import recall.csv` to record findings. Use `permits recall export AUDIT_UUID` to read the frozen sample again. The coverage section of `permits report signoff` uses the latest draw for the configured cutoff. The target is at least 45 confirmed absences in a draw of 50. It reports unfinished cases and any sample shortfall.
 
 ### Running F3 and F4
 
@@ -18,7 +45,7 @@ Use `permits discover run --finder finder-website-crawl` for a national website 
 
 F3a and F4 use the crawl policy, including robots checks on redirects. crt.sh has a five-second minimum send interval shared by workers, and the Fetcher and queue supply bounded retries. F3b uses Common Crawl's published index API. `COMMON_CRAWL_CACHE_DAYS` defaults to 7. Set it to 0 to disable reuse. Hits revalidate immutable bytes and record their original fetch ID and timestamp in `finder_cache_uses`. [Common Crawl index](https://index.commoncrawl.org/)
 
-Apply migration `0017_finder_evidence` before deploying any worker from this revision. The shared queue writes `tasks.finder_report` when a task finishes. On rollback, restore the earlier workers before downgrading the schema. Downgrading removes the finder reports and cache references.
+Apply migrations through `0021_recall_audits` before deploying the CLI or workers. Drain older workers before admitting cells to the ladder. Existing finder jobs can finish under their original payloads. On rollback, stop new admissions and retain the episode, review, budget and audit tables for compatible workers to resume. A schema downgrade removes this evidence.
 
 A missing cache object triggers a fresh request. If an existing object fails its SHA-256 check, the task records a failure with the immutable key. Inspect that object and its original manifest row before retrying.
 
@@ -77,7 +104,7 @@ The ladder checks confidence before scheduling verification. The verifier owns t
 
 The Chain of Responsibility lives in the coordinator. Finders never call the next finder. The database records which cell a task serves, including issuer-wide searches shared across permit types. Register all expected providers and initial work for a stage in one transaction. Share expensive catalog pages and index results across eligible cells and charge a shared request once.
 
-| Durable record to add | Identity and contents |
+| Durable record | Identity and contents |
 | --- | --- |
 | Discovery episode and cell membership | Run ID, episode ID, cutoff from `BACKFILL_AS_OF`, triggering task when present, target cell, current stage and disposition. Allow one current episode per cell. Keep earlier episodes and their evidence. |
 | Per-cell attempt | Episode, cell, unique execution ID, stage, concrete finder, UTC `ran_at`, task or human decision, outcome, reason, candidate count and evidence references. Log zero-result, skipped, retry, lost-lease and human attempts as well as successful ones. Count distinct candidates observed for this cell in this attempt, including existing candidate IDs. |
@@ -86,11 +113,11 @@ The Chain of Responsibility lives in the coordinator. Finders never call the nex
 1. Admit an expected cell at F1 and set it to `searching`. Allocate an execution ID at claim time and write its start. Complete that attempt under the task's lease. A reaper records an abandoned claim as incomplete. A retry gets a fresh execution ID. Redelivering a completion for the same execution has no second effect.
 2. Extend the queue's owned-finish transaction to commit the result, next pages, candidate associations, attempt outcome and decision about advancement together. Preserve candidates even when the last page hits a cap. The current candidate key is `(issuer_id, url)`. On conflict, attach the existing ID to the new observation. New proposed cells require corroboration before they can join an existing source. Keep the evidence for both observations.
 3. Check the stage after a task finishes, a lease expires, a verifier settles or a reviewer acts. Hold it open for outstanding pages, retryable work, pending verifier tasks, saved `pending_verification` payloads or undecided reviews. Carry terminal search limitations forward for F6. Once the work settles, lock affected cell rows in key order, re-read their current episode and source links, and either hand verified cells to collection or schedule the next stage once per episode and cell. A stale episode can retain its history but cannot advance its successor.
-4. When F6 confirms absence, lock the cell and recheck its evidence. A verified public alternative, including a source paused for a planning failure, prevents exhaustion. For an eligible cell, commit the F6 decision, `no_online_source`, the reason, and a linked `records_requests` draft through the configured cutoff in one transaction. Key the draft link by episode and cell so a replay returns the existing draft. Filing belongs to the records-request workflow. Preserve retired cells, prior collected ranges and stronger final dispositions.
+4. When F6 confirms absence, lock the cell and recheck its evidence. A verified public alternative, including a source paused for a planning failure, prevents exhaustion. A pending lead for the same cell also holds the decision open, including leads from another discovery run, a reviewer or a recall audit. For an eligible cell, commit the F6 decision, `no_online_source`, the reason, and a linked `records_requests` draft through the configured cutoff in one transaction. Key the draft link by episode and cell so a replay returns the existing draft. Filing belongs to the records-request workflow. Preserve retired cells, prior collected ranges and stronger final dispositions.
 
 **Rediscovery.** Prompt 2 already stores `pending_rediscovery(episode_id, issuer_id, trigger_task_id)` after a source loss when no route is available. Both immediate loss and pending recovery enter **F1** through the same admission operation. Reuse the original episode ID. Resolve affected active cells from the triggering source's service-area links, including other issuers, or use eligible issuer cells when no links exist. Preserve historical coverage while looking for a replacement. A former source or a candidate verified against that lost source is not a live alternative. Reverify new evidence for a recovered URL. Acknowledge the pending row only in the transaction that durably admits its target cells and F1 work. If admission cannot proceed, keep the row. A later duplicate trigger for the same episode reuses that work.
 
-**Deployment.** The CLI queues individual finder sweeps and fans issuer searches out to registered routes. Before enabling ladder dispatch, add the ledger and its uniqueness constraints, deploy consumers, then switch initial and loss dispatch to the coordinator. Let legacy jobs finish under their original payloads. Their evidence can seed a new episode. On rollback, stop new admission and retain open episodes, reviews and reservations for compatible workers to resume.
+The queue admits source-loss episodes through the same F1 entry point. The discovery worker periodically reconciles pending rediscovery, verifier dispatch and stage advancement. A worker restart resumes from PostgreSQL.
 
 ## Request limits, spend and raw response reuse
 
@@ -102,7 +129,7 @@ Reopening a capped task keeps its original allowance. To continue discovery for 
 
 Apply migration `0016_finder_budgets` before deploying the scheduler and workers. Drain old workers before relying on send limits. On their first claim by an upgraded worker, legacy tasks recover a shared run ID from their same-source ancestry. Accounting starts with sends made by upgraded workers. For rollback, drain upgraded processes and keep the budget tables and run IDs for resume.
 
-The planned ladder also needs a freshness window per finder, a per-issuer page cap for F4, and a shared F5 budget across search and model calls with provider-specific price bounds.
+F5 shares a budget across search, page checks and model calls. The paid adapters reserve their maximum charge before each send. Inspect `finder_daily_spend` for daily totals.
 
 The Fetcher first looks for an identical successful request. Include the provider, effective HTTP method, normalized public URL and parameters, response-varying public headers and body digest in the key. Keep distinct tenant contexts and account scopes separate without storing secrets. For classifications include the model, prompt/schema version and input evidence digest. The cache stores a reference to the original committed raw bytes and fetch metadata. An entry is fresh when its age is nonnegative and strictly less than N days. N = 0 disables reuse.
 

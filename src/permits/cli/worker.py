@@ -2,6 +2,7 @@
 
 import signal
 from contextlib import AbstractContextManager, ExitStack
+from decimal import Decimal
 from functools import partial
 from threading import Event
 from types import FrameType
@@ -85,7 +86,7 @@ def serve(settings: Settings, lane: Lane) -> None:
             verifier = VerifyConnector()
             connectors[verifier.platform] = verifier
         if lane == "discovery":
-            connectors.update(build_registry(discovery_finders(fetch_db)))
+            connectors.update(build_registry(discovery_finders(fetch_db, settings)))
         queue = make_queue(queue_db)
 
         def refresh_connections() -> Queue:
@@ -112,6 +113,7 @@ def serve(settings: Settings, lane: Lane) -> None:
             task: Task, version: str, lease_lost: Event
         ) -> AbstractContextManager[Fetcher]:
             reserve = None
+            reserve_priced = None
             if task.source.platform in BUILTIN_FINDER_PLATFORMS:
                 if task.finder_run_id is None:
                     raise ValueError(f"Finder task {task.task_id} has no budget run")
@@ -121,6 +123,10 @@ def serve(settings: Settings, lane: Lane) -> None:
                     task.finder_run_id,
                     task.source.platform,
                 )
+
+                def reserve_priced(maximum: Decimal) -> None:
+                    reserve(max_dollars=maximum)
+
             return open_fetcher(
                 task,
                 version,
@@ -129,6 +135,7 @@ def serve(settings: Settings, lane: Lane) -> None:
                 staging,
                 lease_lost=lease_lost,
                 reserve_send=reserve,
+                reserve_priced_send=reserve_priced,
             )
 
         log.info(

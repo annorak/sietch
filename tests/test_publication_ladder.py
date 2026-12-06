@@ -104,7 +104,8 @@ def test_searching_cells_reach_persisted_candidates_in_fixture_ladder_order(
         "finder-common-crawl",
         "finder-website-crawl",
     ]
-    assert [finder.platform for finder in finders] == ordered
+    assert [finder.platform for finder in finders] == [*ordered, "finder-search-llm"]
+    finders = finders[:-1]  # This fixture drives the publication and website rungs.
     queue = Queue(db, max_claim_seconds=600)
     staging = Staging(db)
     hosts = mock_robots_hosts()

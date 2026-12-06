@@ -14,10 +14,16 @@ from permits.checks.signoff_evidence import (
     is_waived,
 )
 from permits.checks.tier1 import required_tier1_checks
+from permits.db.recall import recall_evidence
 
 type Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 type Metric = Literal[
-    "building_population", "federal_online", "federal_state", "tier1", "precision"
+    "building_population",
+    "federal_online",
+    "federal_state",
+    "tier1",
+    "precision",
+    "recall",
 ]
 FINAL_CELL_STATUSES = frozenset(
     {
@@ -305,4 +311,22 @@ def evaluate_coverage(
         sample_count == 100 and correct >= 98,
         precision_text,
     )
+    recall = recall_evidence(db, as_of)
+    if recall is None:
+        rows.append(
+            (
+                "90% recall over 50 independently searched absent-source cells",
+                "not applicable (zero eligible cells)",
+                "No active no_online_source cells and no saved recall audit for this cutoff.",
+            )
+        )
+    else:
+        confirmed, sampled, explanation = recall
+        add(
+            "recall",
+            "90% recall over 50 independently searched absent-source cells",
+            _percent(confirmed, sampled),
+            sampled == 50 and confirmed >= 45,
+            explanation,
+        )
     return passed, rows

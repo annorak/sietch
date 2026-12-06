@@ -48,10 +48,12 @@ Package initializers mark namespaces. The three exceptions, `cli`, `discovery.fi
 | `discovery.finders.matching` | Resolves publisher identity and permit-type evidence for inferred records. Reviewed F1 declarations supply explicit service-area cells. |
 | `discovery.finders.publications` | Plans reviewed publication queries for the certificate and Common Crawl adapters. Each lookup retains the publisher declaration and index evidence. |
 | `discovery.finders.website` | Follows links on official issuer sites and saves page outcomes and the frontier with queue completion. |
-| `discovery.finders.planned` | Declares the future F5 search and classification hook. |
+| `discovery.finders.planned` | Runs F5 with a search provider and a classifier. The Brave Search and Anthropic Messages Adapters live in `discovery.search_providers`. |
 | `core.discovery` | Defines the values shared by the planned ladder, including episodes, per-cell attempts, request and budget identities, review subjects and audit findings. |
 | `db.discovery` | Persists candidates, snapshots evidence for verification and applies probe results in the owned-finish transaction. |
-| `db.discovery_ladder` | Specifies the future Postgres operations for admission at F1, per-cell advancement, budgets, cache references, decisions and audit samples. |
+| `db.ladder` | Admits cells, associates tasks and observations with their episode, advances stages, and rechecks eligibility before the records-request workflow creates a draft. |
+| `db.reviews`, `cli.review_decisions` | Project pending human work and apply revision-checked decisions in one transaction. |
+| `db.recall` | Freezes the recall sample and its evidence, imports findings, and supplies the signoff measurement. |
 | `discovery.verify` | Calls a matched connector's probe and checks the issuer and access evidence before a candidate can become a source. Ambiguous identity goes to review. |
 | `discovery.fingerprints` | Matches reviewed URL and page markers to a possible platform for verification. |
 | `discovery.rules` | Applies reviewed state rules and issuer attributes to determine expected permit types. |
@@ -80,7 +82,7 @@ Each row supplies the same connector interface. A new source on a known platform
 
 ## Ownership and recovery
 
-**Discovery.** The planned Chain of Responsibility runs F1 through F6 for each cell. The coordinator admits new cells and pending rediscovery at F1. Stages share search tasks where possible. The queue records each cell's attempts and waits for all the stage's work, including deferred verifications, before advancing it. This keeps provider pagination and host routing inside the finder and leaves durable progress with Postgres. A chain of finders calling one another from inside `run` would lose its place across worker restarts and asynchronous probes.
+**Discovery.** The Chain of Responsibility runs F1 through F6 for each cell. The coordinator admits new cells and pending rediscovery at F1. Stages share issuer searches across eligible permit types. The queue records each cell's attempts and waits for pending pages, verifications and human decisions before advancing unresolved cells. PostgreSQL retains progress across worker restarts.
 
 The Fetcher owns response reuse and spending checks at the send boundary. A cache hit attaches the original fetch to this search. A miss consumes the finder's request and dollar allowances as well as the destination host's existing budget. F6 uses the unified review queue. Recording a confirmed absence and its request draft is one database transaction. Verification and Tier 1 retain their respective authority over source identity and downloaded coverage. [Discovery ladder and recovery](DISCOVERY.md)
 

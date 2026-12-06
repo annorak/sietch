@@ -82,12 +82,10 @@ def test_discover_run_registers_routes_and_picks_up_original_loss_once(
             "SELECT source_id FROM sources WHERE config ? 'issuer_task' ORDER BY source_id"
         ).fetchall()
         assert finder in [source for (source,) in routes]
-        assert jobs == [
-            (source, lost.task_id, "city", episode, "item") for (source,) in routes
-        ]
+        assert jobs == [("finder-registry", lost.task_id, "city", episode, "item")]
         assert db.execute("SELECT count(*) FROM pending_rediscovery").fetchone() == (0,)
         assert db.execute(
-            "SELECT host FROM tasks WHERE source_id='finder-arcgis-hub' AND kind='issuer_search'"
+            "SELECT config#>>'{issuer_task,host}' FROM sources WHERE source_id='finder-arcgis-hub'"
         ).fetchone() == ("configured.test",)
 
 

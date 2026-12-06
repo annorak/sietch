@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
+from decimal import Decimal
 from enum import Enum, StrEnum
 from typing import BinaryIO, Literal
 from uuid import UUID
@@ -26,6 +27,21 @@ type RequestStatus = Literal[
 ]
 
 
+@dataclass(frozen=True)
+class ProviderRequest:
+    provider: str
+    account_scope: str
+    policy_version: str
+    classifier_version: str | None
+    max_dollars: Decimal
+    cache_days: int
+    endpoint: str = ""
+    storage_rights: bool = True
+    secret_headers: dict[str, str] = field(
+        default_factory=dict, repr=False, compare=False
+    )
+
+
 class BuiltinFinder(StrEnum):
     """Finder platforms whose issuer route is implemented by issuer_search."""
 
@@ -37,6 +53,7 @@ class BuiltinFinder(StrEnum):
     CERTIFICATES = "finder-certificate-transparency"
     COMMON_CRAWL = "finder-common-crawl"
     WEBSITE = "finder-website-crawl"
+    SEARCH = "finder-search-llm"
 
 
 class Outcome(str, Enum):
@@ -234,6 +251,13 @@ class Task:
     def source_id(self) -> str:
         """Expose the queue foreign key from the joined source."""
         return self.source.source_id
+
+
+@dataclass(frozen=True, kw_only=True)
+class EphemeralResponse:
+    """Validated bytes borrowed for this scope, without persisted raw provenance."""
+
+    body: BinaryIO
 
 
 @dataclass(frozen=True, kw_only=True)

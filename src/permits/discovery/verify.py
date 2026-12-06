@@ -97,8 +97,20 @@ def issuer_matches(name: str, kind: str, observed: str | None) -> bool:
     )
 
 
-def _cells_have_evidence(params: Params, config: Params) -> bool:
+def _has_reviewed_declaration(params: Params) -> bool:
     if params.get("finder") in {"finder-registry", "operator-declaration"}:
+        return True
+    platform = params.get("platform_guess")
+    return (
+        isinstance(platform, str)
+        and (platform in LISTING_CONFIGS or platform == "bulk_file")
+        and bool(params.get("config"))
+        and bool(params.get("review_revision") or params.get("human_review"))
+    )
+
+
+def _cells_have_evidence(params: Params, config: Params) -> bool:
+    if _has_reviewed_declaration(params):
         return True
     cells = params.get("cells")
     text = config.get("permit_type_evidence")
@@ -204,7 +216,7 @@ class VerifyConnector:
         scope = review.get("scope") if isinstance(review, dict) else None
         evidence_url = review.get("evidence_url") if isinstance(review, dict) else None
         if (
-            task.params.get("finder") not in {"finder-registry", "operator-declaration"}
+            not _has_reviewed_declaration(task.params)
             or not isinstance(config, dict)
             or not isinstance(review, dict)
             or not isinstance(publisher, str)
@@ -342,8 +354,7 @@ class VerifyConnector:
             declared_listing = (
                 isinstance(guess, str)
                 and guess in LISTING_CONFIGS
-                and task.params.get("finder")
-                in {"operator-declaration", "finder-registry"}
+                and _has_reviewed_declaration(task.params)
             )
             platform = (
                 "mock" if declared_mock else match_platform(url, None, self._rules)
@@ -499,10 +510,7 @@ class VerifyConnector:
                 "issuer_match_score": score,
                 "observed_issuer": probe.issuer_hint,
             }
-            if task.params.get("finder") in {
-                "finder-registry",
-                "operator-declaration",
-            } and isinstance(reviewed, dict):
+            if _has_reviewed_declaration(task.params) and isinstance(reviewed, dict):
                 config = {**reviewed, **config}
             return Result(
                 Outcome.DONE,

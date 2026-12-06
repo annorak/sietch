@@ -10,8 +10,8 @@ import yaml
 from psycopg.rows import class_row
 from psycopg.types.json import Jsonb
 
-from permits.core.config import Settings
-from permits.core.models import BuiltinFinder, Source, TaskSpec
+from permits.core.config import Settings, load_settings
+from permits.core.models import BuiltinFinder, Source
 from permits.core.source_registry import RegistryEntry, load_registry_entries
 from permits.db.discovery import (
     BUILTIN_FINDER_PLATFORMS,
@@ -28,15 +28,19 @@ from permits.discovery.finders.registry import RegistryFinder
 from permits.discovery.finders.website import WebsiteCrawlFinder
 from permits.discovery.fingerprints import load_fingerprints
 from permits.discovery.issuers_registry import load_registry
+from permits.discovery.search_factory import build_search_finder
 
 discover_app = typer.Typer(no_args_is_help=True)
 
 
 def _finders(
-    db: psycopg.Connection, registry: RegistryFinder, selected: str | None = None
+    db: psycopg.Connection,
+    registry: RegistryFinder,
+    selected: str | None = None,
+    settings: Settings | None = None,
 ) -> list[Finder]:
     # Global catalog plans do not need local taxonomy, fingerprints, or publisher data.
-    needs_issuers = selected in {None, BuiltinFinder.WEBSITE}
+    needs_issuers = selected in {None, BuiltinFinder.WEBSITE, BuiltinFinder.SEARCH}
     issuers = load_registry(db) if needs_issuers else []
     codes = (
         [code for (code,) in db.execute("SELECT code FROM permit_types")]
@@ -54,17 +58,32 @@ def _finders(
         }
         else {}
     )
+    active_cells: dict[str, list[str]] = (
+        dict(
+            db.execute(
+                "SELECT issuer_id,array_agg(permit_type ORDER BY permit_type) FROM cells "
+                "WHERE retired_at IS NULL GROUP BY issuer_id"
+            ).fetchall()
+        )
+        if selected == BuiltinFinder.SEARCH
+        else {}
+    )
     return [
         registry,
         *catalog_finders(issuers, codes),
         CertificateFinder(registry.entries, rules),
         ArchiveFinder(registry.entries, rules),
         WebsiteCrawlFinder(issuers, codes, rules),
+        build_search_finder(
+            settings or load_settings(), issuers, codes, active_cells=active_cells
+        ),
     ]
 
 
-def discovery_finders(db: psycopg.Connection) -> list[Finder]:
-    finders = _finders(db, RegistryFinder(load_registry_entries()))
+def discovery_finders(
+    db: psycopg.Connection, settings: Settings | None = None
+) -> list[Finder]:
+    finders = _finders(db, RegistryFinder(load_registry_entries()), settings=settings)
     _register_sources(db, finders)
     return finders
 
@@ -123,7 +142,7 @@ def _schedule(
         registry = RegistryFinder(load_registry_entries() if uses_registry else [])
         if finder_name in {None, RegistryFinder.platform}:
             _validate_registry(db, registry.entries)
-        finders = _finders(db, registry, finder_name)
+        finders = _finders(db, registry, finder_name, settings)
         if finder_name is not None:
             names = [finder.platform for finder in finders]
             if finder_name not in names:
@@ -151,36 +170,17 @@ def _schedule(
         rediscovered = queue.reconcile_rediscovery()
         count = 0
         run_id = uuid4()
-        for finder in finders:
-            if finder_name and finder_name != finder.platform:
-                continue
-            if finder_name is not None and isinstance(finder, PublicPermitIndex):
+        if issuer_id is not None:
+            count = queue.admit_discovery(issuer_id, run_id)
+            queue.advance_discovery()
+        else:
+            finder = next(f for f in finders if f.platform == finder_name)
+            if isinstance(finder, PublicPermitIndex):
                 _validate_registry(db, finder.entries)
             source = sources[finder.platform]
-            specs = (
-                finder.plan(source)
-                if issuer_id is None
-                else [
-                    TaskSpec(
-                        "issuer_search",
-                        {"issuer_id": issuer_id, "rediscovery_id": str(run_id)},
-                        lane="discovery",
-                        host=finder.issuer_host(issuer_id),
-                        scope="item",
-                        priority=50
-                        if finder.platform == RegistryFinder.platform
-                        else 100,
-                    )
-                ]
-            )
+            specs = finder.plan(source)
             queue.enqueue(source, specs, finder_run_id=run_id)
             count += len(specs)
-        if issuer_id:
-            db.execute(
-                "UPDATE cells SET status='searching', updated_at=now() "
-                "WHERE issuer_id=%s AND retired_at IS NULL AND status='expected'",
-                (issuer_id,),
-            )
     typer.echo(
         f"Planned {count} finder tasks. Recovered {recovered} pending verifications "
         f"and {rediscovered} pending rediscovery episodes."
@@ -228,7 +228,7 @@ def run(
 
 @discover_app.command("issuer")
 def issuer(ctx: typer.Context, issuer_id: str) -> None:
-    """Plan every configured discovery finder for one issuer."""
+    """Admit an issuer's unresolved cells to the ordered discovery ladder."""
     try:
         _schedule(ctx.obj, finder_name=None, issuer_id=issuer_id)
     except (ValueError, OSError, yaml.YAMLError) as error:

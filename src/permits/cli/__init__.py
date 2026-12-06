@@ -14,19 +14,21 @@ from permits.cli.fetches import fetches
 from permits.cli.hosts import hosts_app
 from permits.cli.issuers import issuers_app
 from permits.cli.manual import manual_app
+from permits.cli.recall import recall_app
 from permits.cli.reports import (
-    list_reviews,
     report_coverage,
     report_progress,
     report_sources,
 )
 from permits.cli.requests import requests_app
+from permits.cli.review import review_app
 from permits.cli.signoff import report_signoff
 from permits.cli.sources import sources_app
 from permits.cli.tasks import tasks_app
 
 app = typer.Typer(no_args_is_help=True)
 app.add_typer(manual_app, name="manual")
+app.add_typer(recall_app, name="recall")
 app.add_typer(requests_app, name="requests")
 app.add_typer(issuers_app, name="issuers")
 app.add_typer(cells_app, name="cells")
@@ -36,9 +38,7 @@ app.add_typer(sources_app, name="sources")
 app.add_typer(tasks_app, name="tasks")
 app.add_typer(hosts_app, name="hosts")
 app.command("fetches")(fetches)
-review_app = typer.Typer(no_args_is_help=True)
 app.add_typer(review_app, name="review")
-review_app.command("list")(list_reviews)
 
 
 @app.callback()

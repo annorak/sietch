@@ -35,11 +35,11 @@ def test_review_list_shows_current_plan_and_candidate_errors(
     assert listed.exit_code == 0, listed.output
     assert planned.exit_code == 0, planned.output
     queue = json.loads(listed.output)
-    assert {(row["source_id"], row["kind"], row["reason"]) for row in queue} == {
-        (f"discovery-{candidate_id}", "candidate", "Ambiguous publisher"),
+    assert {(row["subject_id"], row["kind"], row["reason"]) for row in queue} == {
+        (str(candidate_id), "candidate", "Ambiguous publisher"),
         (
             "portal",
-            "planning",
+            "source",
             "Planning failed: Accela requires an evidenced earliest date for Building",
         ),
     }
@@ -53,8 +53,8 @@ def test_review_list_shows_current_plan_and_candidate_errors(
     assert db.execute("SELECT status FROM sources").fetchone() == ("paused",)
     listed = runner.invoke(app, ["review", "list"])
     assert listed.exit_code == 0, listed.output
-    assert {row["source_id"]: row["reason"] for row in json.loads(listed.output)} == {
-        f"discovery-{candidate_id}": "Ambiguous publisher",
+    assert {row["subject_id"]: row["reason"] for row in json.loads(listed.output)} == {
+        str(candidate_id): "Ambiguous publisher",
         "portal": "Planning failed: Accela requires an evidenced earliest date for Electrical",
     }
 

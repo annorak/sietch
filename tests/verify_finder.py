@@ -25,6 +25,7 @@ PROVIDERS = {
     BuiltinFinder.CERTIFICATES.value: "test_certificate_finder.py",
     BuiltinFinder.COMMON_CRAWL.value: "test_archive_finder.py",
     BuiltinFinder.WEBSITE.value: "test_website_finder.py",
+    BuiltinFinder.SEARCH.value: "test_search_finder.py",
 }
 GROUPS = {
     "F1": (REGISTRY,),
@@ -32,6 +33,7 @@ GROUPS = {
     "F3a": (BuiltinFinder.CERTIFICATES.value,),
     "F3b": (BuiltinFinder.COMMON_CRAWL.value,),
     "F4": (BuiltinFinder.WEBSITE.value,),
+    "F5": (BuiltinFinder.SEARCH.value,),
 }
 CHECKS = {
     "fixtures": "Offline fixtures",
@@ -92,7 +94,15 @@ class FinderReport:
             key = "fixtures"
             if check:
                 (key,) = check.args
-                names = (params["name"] if key == "worker" else params["finder_name"],)
+                names = (
+                    (params["name"],)
+                    if key == "worker"
+                    else (
+                        (params["finder_name"],)
+                        if "finder_name" in params
+                        else fixture.args
+                    )
+                )
             elif item.path.name == "test_registry_finder.py":
                 names = (REGISTRY,)
             elif fixture:
@@ -187,6 +197,11 @@ def main():
         "finder_checks.py",
         "test_finder_run.py::test_worker_applies_configured_cap",
     ]
+    if names == (BuiltinFinder.SEARCH.value,):
+        files = [
+            "test_search_finder.py",
+            "test_finder_run.py::test_worker_applies_configured_cap",
+        ]
     if names == (REGISTRY,):
         files.append("test_registry_finder.py")
     elif names[0] in PROVIDERS:

@@ -75,7 +75,8 @@ def coverage_db(db):
 def test_small_covered_inventory_can_explain_precision_target(coverage_db):
     passed, rows = result(coverage_db)
     assert passed
-    assert len(rows) == 7
+    assert len(rows) == 8
+    assert "zero eligible cells" in rows[7][1]
     assert rows[1][1] == "100.00% (1/1)"
     assert rows[2][1] == "100.00% (100/100)"
     assert rows[3][1] == rows[4][1] == rows[5][1] == "100.00% (1/1)"
@@ -140,12 +141,16 @@ def test_population_target_uses_weight_and_online_sources(coverage_db):
         "INSERT INTO cells(issuer_id,permit_type,status,reason) "
         "VALUES ('small','building','no_online_source','Paper archive')"
     )
-    assert result(coverage_db)[0]
+    assert not result(coverage_db)[
+        0
+    ]  # The new absence requires a recall audit or a documented miss.
+    data = review_data()
+    data["target_misses"].append(miss("recall"))
+    assert result(coverage_db, data)[0]
     coverage_db.execute("UPDATE issuers SET population=20 WHERE issuer_id='small'")
-    passed, rows = result(coverage_db)
+    passed, rows = result(coverage_db, data)
     assert not passed
     assert rows[2][1] == "83.33% (100/120)"
-    data = review_data()
     data["target_misses"].append(miss("building_population"))
     assert result(coverage_db, data)[0]
     coverage_db.execute("UPDATE issuers SET population=10 WHERE issuer_id='small'")

@@ -1,11 +1,13 @@
 """Discovery effects committed inside the queue's owned-finish transaction."""
 
+import json
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import date
 from urllib.parse import urlsplit
 
 from psycopg import Connection
-from psycopg.rows import class_row
+from psycopg.rows import class_row, dict_row
 from psycopg.types.json import Jsonb
 from pydantic import TypeAdapter
 
@@ -112,7 +114,7 @@ def _verification_spec(
 
 
 def insert_candidates(
-    connection: Connection, candidates: list[Candidate]
+    connection: Connection, candidates: list[Candidate], *, task: Task | None = None
 ) -> list[TaskSpec]:
     """Schedule probes for new observations and mark their pending cells as searching."""
     observations: dict[tuple[str | None, str], Candidate] = {}
@@ -121,10 +123,10 @@ def insert_candidates(
     rows = connection.execute(
         "WITH inserted AS ("
         "INSERT INTO candidates (issuer_id, url, finder, platform_guess, confidence, "
-        "status, reject_reason) SELECT issuer_id, url, finder, platform_guess, confidence, "
-        "status, reject_reason FROM jsonb_to_recordset(%s) AS observation(issuer_id text, "
+        "status, reject_reason,review_evidence) SELECT issuer_id, url, finder, platform_guess, confidence, "
+        "status, reject_reason,review_evidence FROM jsonb_to_recordset(%s) AS observation(issuer_id text, "
         "url text, finder text, platform_guess text, confidence real, status text, "
-        "reject_reason text) ON CONFLICT (issuer_id, url) DO NOTHING RETURNING *"
+        "reject_reason text,review_evidence jsonb) ON CONFLICT (issuer_id, url) DO NOTHING RETURNING *"
         ") SELECT c.candidate_id, c.url, c.issuer_id, i.name, i.kind, "
         "c.platform_guess, c.finder FROM inserted c LEFT JOIN issuers i USING (issuer_id) "
         "WHERE c.status = 'new'",
@@ -139,12 +141,19 @@ def insert_candidates(
                         "confidence": candidate.confidence,
                         "status": candidate.status,
                         "reject_reason": candidate.reject_reason,
+                        "review_evidence": {
+                            "cells": candidate.cells,
+                            "evidence_urls": candidate.evidence_urls,
+                            "config": candidate.config,
+                        },
                     }
                     for candidate in observations.values()
                 ]
             ),
         ),
     ).fetchall()
+    if task is not None and "ladder" in task.params:
+        return _observation_specs(connection, candidates, task)
     specs = []
     searched_cells = set()
     for candidate_id, url, issuer_id, name, kind, platform, finder in rows:
@@ -184,6 +193,162 @@ def insert_candidates(
     return specs
 
 
+def _observation_specs(
+    connection: Connection, candidates: list[Candidate], task: Task
+) -> list[TaskSpec]:
+    """Keep each cell's observation independent of the shared candidate's status."""
+    payload = [
+        {
+            "issuer_id": c.issuer_id,
+            "url": c.url,
+            "cells": c.cells,
+            "evidence_urls": c.evidence_urls,
+            "config": c.config,
+            "confidence": c.confidence,
+            "finder": c.finder,
+            "platform_guess": c.platform_guess,
+            "status": c.status,
+            "reason": c.reject_reason,
+        }
+        for c in candidates
+    ]
+    with connection.cursor(row_factory=dict_row) as cursor:
+        rows = cursor.execute(
+            """SELECT w.episode_id,w.issuer_id,w.permit_type,c.candidate_id,c.url,
+                c.issuer_id AS publisher,i.name,i.kind,jsonb_agg(obs ORDER BY obs_order) AS observations
+            FROM discovery_work w CROSS JOIN jsonb_array_elements(%s)
+                WITH ORDINALITY AS input(obs,obs_order)
+            JOIN candidates c ON c.url=obs->>'url'
+                AND c.issuer_id IS NOT DISTINCT FROM (obs->>'issuer_id')
+            LEFT JOIN issuers i ON i.issuer_id=c.issuer_id
+            WHERE w.task_id=%s AND (obs->'cells'='[]'::jsonb OR
+                obs->'cells' @> jsonb_build_array(jsonb_build_array(w.issuer_id,w.permit_type)))
+            GROUP BY w.episode_id,w.issuer_id,w.permit_type,c.candidate_id,i.name,i.kind
+            ORDER BY c.candidate_id,w.issuer_id,w.permit_type""",
+            (Jsonb(payload), task.task_id),
+        ).fetchall()
+    specs: dict[str, TaskSpec] = {}
+    for row in rows:
+        observations = row["observations"]
+        observation = next(
+            (o for o in observations if o["status"] == "needs_review"), observations[0]
+        )
+        cells = [(row["issuer_id"], row["permit_type"])]
+        evidence = observation | {"observations": observations, "cells": cells}
+        status = observation["status"]
+        if (
+            status == "new"
+            and connection.execute(
+                "SELECT 1 FROM source_cells sc JOIN sources s USING(source_id) "
+                "WHERE sc.issuer_id=%s AND sc.permit_type=%s "
+                "AND (s.source_id=%s OR starts_with(s.source_id,%s)) "
+                f"AND (s.status IN ('active','done') OR {PLANNING_HOLD_SQL})",
+                (
+                    *cells[0],
+                    f"discovery-{row['candidate_id']}",
+                    f"discovery-{row['candidate_id']}-verification-",
+                    PLAN_FAILURE_PREFIX,
+                ),
+            ).fetchone()
+        ):
+            status = "verified"
+        evidence["status"] = status
+        spec = None
+        if status == "new":
+            spec = _verification_spec(
+                {
+                    "candidate_id": row["candidate_id"],
+                    "url": row["url"],
+                    "issuer_id": row["publisher"],
+                    "issuer_name": row["name"],
+                    "issuer_kind": row["kind"],
+                    "finder": observation["finder"],
+                    "platform_guess": observation["platform_guess"],
+                    "observation_task_id": task.task_id,
+                    "observation_episode_id": str(row["episode_id"]),
+                },
+                observation["config"],
+                cells,
+                observation["evidence_urls"],
+            )
+        inserted = connection.execute(
+            "INSERT INTO discovery_observations(episode_id,issuer_id,permit_type,candidate_id,task_id,evidence) "
+            "VALUES (%s,%s,%s,%s,%s,%s) ON CONFLICT DO NOTHING RETURNING candidate_id",
+            (
+                row["episode_id"],
+                *cells[0],
+                row["candidate_id"],
+                task.task_id,
+                Jsonb(evidence),
+            ),
+        ).fetchone()
+        if inserted is None:
+            continue
+        if status == "needs_review":
+            connection.execute(
+                "UPDATE candidates SET status='needs_review',reject_reason=%s,review_evidence=%s "
+                "WHERE candidate_id=%s",
+                (observation["reason"], Jsonb(evidence), row["candidate_id"]),
+            )
+        if spec is not None:
+            identity = json.dumps(
+                {key: value for key, value in spec.params.items() if key != "cells"},
+                sort_keys=True,
+            )
+            previous = specs.get(identity)
+            if previous is not None:
+                previous_cells = _CELLS.validate_python(previous.params["cells"])
+                spec = replace(
+                    spec,
+                    params=spec.params
+                    | {
+                        "cells": [
+                            [issuer, permit]
+                            for issuer, permit in previous_cells + cells
+                        ]
+                    },
+                )
+            specs[identity] = spec
+            connection.execute(
+                "UPDATE cells SET status='searching',updated_at=now() "
+                "WHERE issuer_id=%s AND permit_type=%s AND status='expected' AND retired_at IS NULL",
+                cells[0],
+            )
+    return list(specs.values())
+
+
+def settle_observations(
+    connection: Connection, task_id: int, params: Params, status: str, reason: str
+) -> None:
+    """Settle only this probe's scope, retaining other observations' reviews."""
+    candidate_id = params["candidate_id"]
+    cells = _CELLS.validate_python(params["cells"])
+    connection.execute(
+        "UPDATE discovery_observations SET evidence=evidence || %s "
+        "WHERE candidate_id=%s AND ("
+        "evidence->>'verification_task_id'=%s OR (task_id=%s AND episode_id::text=%s "
+        "AND EXISTS (SELECT 1 FROM jsonb_array_elements(%s) cell "
+        "WHERE cell=jsonb_build_array(issuer_id,permit_type))))",
+        (
+            Jsonb(
+                {"status": status, "reason": reason, "verification_task_id": task_id}
+            ),
+            candidate_id,
+            str(task_id),
+            params.get("observation_task_id"),
+            params.get("observation_episode_id"),
+            Jsonb(cells),
+        ),
+    )
+    connection.execute(
+        "UPDATE candidates c SET status='needs_review',reject_reason=o.evidence->>'reason', "
+        "review_evidence=o.evidence FROM discovery_observations o "
+        "WHERE c.candidate_id=%s AND o.candidate_id=c.candidate_id "
+        "AND o.evidence->>'status'='needs_review'",
+        (candidate_id,),
+    )
+
+
 def apply_verification(
     connection: Connection,
     task: Task,
@@ -206,6 +371,9 @@ def apply_verification(
         raise ValueError(f"Missing candidate {candidate_id}")
     issuer_id, candidate_url = row
     cells = _CELLS.validate_python(task.params["cells"])
+    settle_observations(
+        connection, task.task_id, task.params, verification.status, verification.reason
+    )
     # Serialize overlapping probes before deciding whether a public alternative exists.
     connection.execute(
         "SELECT c.issuer_id FROM cells c JOIN jsonb_to_recordset(%s) "
@@ -235,6 +403,11 @@ def apply_verification(
     if not host or urlsplit(final_url).scheme not in ("http", "https"):
         raise ValueError("A verified source requires an HTTP final URL")
     source_id = f"discovery-{candidate_id}"
+    prior = connection.execute(
+        "SELECT status FROM sources WHERE source_id=%s", (source_id,)
+    ).fetchone()
+    if prior is not None and prior[0] == "gone":
+        source_id = f"{source_id}-verification-{task.task_id}"
     config = dict(verification.config)
     config["final_url"] = final_url
     # Lock the shared budget row while registering and counting publishers.

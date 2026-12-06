@@ -363,6 +363,33 @@ def test_summary_pdf_page_is_identified_but_never_promoted_as_records():
     assert not pdf_listing.probe(url, fetch).ok
 
 
+def test_reviewed_f5_listing_probes_the_selected_report():
+    url = "https://example.gov/reports"
+    report = "https://example.gov/issued.pdf"
+    fetch = FixtureFetcher(
+        {
+            url: fetched(
+                url,
+                b'<html><title>City of Example</title><a class="issued" href="issued.pdf">Issued permits</a></html>',
+                "text/html",
+            ),
+            report: fetched(report, b"%PDF-1.7\nfixture\n%%EOF", "application/pdf"),
+        }
+    )
+    result = VerifyConnector().run(
+        task(
+            url=url,
+            platform_guess="pdf_listing",
+            finder="finder-search-llm",
+            review_revision="signed-revision",
+            config={"url": url, "link_selector": "a.issued"},
+        ),
+        fetch,
+    )
+    assert result.verification.status == "verified", result.verification.reason
+    assert report in fetch.saved
+
+
 def test_malformed_fingerprint_config_fails_startup(tmp_path: Path):
     path = tmp_path / "fingerprints.yaml"
     path.write_text("socrata: invalid")

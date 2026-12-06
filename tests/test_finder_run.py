@@ -120,6 +120,13 @@ def test_worker_applies_configured_cap(name, db, invoke, monkeypatch):
             "UPDATE issuers SET website='https://city.example/' WHERE issuer_id='city'"
         )
         db.commit()
+    if name == BuiltinFinder.SEARCH:
+        monkeypatch.setenv("SEARCH__BRAVE_API_KEY", "fixture-brave")
+        monkeypatch.setenv("SEARCH__ANTHROPIC_API_KEY", "fixture-anthropic")
+        db.execute(
+            "INSERT INTO cells (issuer_id,permit_type) VALUES ('city','test_type')"
+        )
+        db.commit()
     if name == BuiltinFinder.REGISTRY:
         entry = {
             "issuer_id": "city",
@@ -157,7 +164,7 @@ def test_worker_applies_configured_cap(name, db, invoke, monkeypatch):
             "SELECT url FROM candidates WHERE finder=%s", (name,)
         ).fetchall() == [(entry["url"],)]
     else:
-        assert (status, outcome) == ("blocked", "capped")
+        assert (status, outcome) == ("blocked", "capped"), error
         assert "request cap" in error
 
 
@@ -218,10 +225,13 @@ def test_discovery_run_shares_cap_across_tasks(
         ).fetchall() == [(root,)]
         db.commit()
 
+        db.execute(
+            "INSERT INTO cells(issuer_id,permit_type) VALUES ('city','test_type')"
+        )
+        db.commit()
         invoke("discover", "issuer", "city")
-        [(fresh_task, fresh_run)] = db.execute(
-            "SELECT task_id, finder_run_id FROM tasks WHERE source_id=%s AND params ? 'rediscovery_id'",
-            (FINDER,),
+        [(fresh_run,)] = db.execute(
+            "SELECT finder_run_id FROM tasks WHERE source_id='finder-registry' AND params ? 'ladder'",
         ).fetchall()
         assert fresh_run is not None and fresh_run != run_id
         db.commit()
@@ -234,10 +244,12 @@ def test_discovery_run_shares_cap_across_tasks(
             headers={"content-type": "application/geo+json"},
         )
         http.get(DataGov.endpoint).respond(json={"results": []})
+        monkeypatch.setattr("permits.worker.runtime._REDISCOVERY_POLL_SECONDS", 0)
         invoke("worker", "--lane", "discovery")
         assert catalog.call_count == 2
         assert db.execute(
-            "SELECT status, outcome FROM tasks WHERE task_id=%s", (fresh_task,)
+            "SELECT status, outcome FROM tasks WHERE finder_run_id=%s AND source_id=%s",
+            (fresh_run, FINDER),
         ).fetchone() == ("done", "done")
         assert db.execute(
             "SELECT requests_used FROM finder_budgets WHERE run_id=%s AND finder=%s",
