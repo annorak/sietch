@@ -95,6 +95,8 @@ Inspect the stored comparison and permit sample with `permits sources show "$SOU
 
 Use the failure event ID shown in the report when accepting a dead task. A failure that predates event tracking has `failure_event_id: null`. A later failure gets a new event ID and needs its own decision.
 
+After a source drains, open the `task_states` check to see its unresolved task IDs and exclusion counts. A cell's `evidence.tier1.missing_items` lists each missing item's parameters and failure reason by source. Accepting the dead task at signoff retains the partial cell and its evidence.
+
 Run `permits report signoff --review review.yaml --output signoff.md` to include human evidence. The review's `backfill_as_of` must match the configured cutoff. Supply only decisions someone has made. The report accepts a filed request or a written decision for each blocked, partial, or no-online-source cell. A draft alone leaves the cell red.
 
 For a bulk source with a known limitation, record the missing history or omitted records in `bulk_review.history_gap`. Supply `date_from` and `date_to` only for a documented interval. Tier 1 checks that a successful file task exists for each declared URL and format. The source can finish while the linked cell remains `partial`. The cell retains the limitation when checks rerun. Review the combined sources and resolve each recorded gap when additional records establish full coverage.
@@ -197,6 +199,8 @@ permits discover issuer "$ISSUER"
 ```
 
 Check the final URLs and issuer homepage. Use P10 for a verified replacement and retain the old source as gone. If the online history is missing, document the gap and draft a request using P4.
+
+If public access to the original gone or blocked source returns, use `permits sources resume "$SOURCE" --reason "$VERIFIED_CHANGE"`. The reason is stored in `ops_source_events`. Inspect the dead tasks, including siblings marked `source_stopped`, and reopen the work that is eligible again.
 
 ### P4. Handle a login or CAPTCHA
 

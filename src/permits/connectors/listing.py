@@ -164,6 +164,7 @@ class PaginatedListingConfig(ListingConfig):
             TaskSpec(
                 kind="page",
                 params=params,
+                scope="item",
                 lane=task.lane,
                 host=urlsplit(following).hostname,
                 priority=task.priority,

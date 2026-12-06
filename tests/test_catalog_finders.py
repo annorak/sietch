@@ -19,7 +19,12 @@ from permits.discovery.finders.catalogs import (
 )
 from permits.discovery.finders.matching import IssuerIndex, evidenced_types, public_url
 from permits.discovery.issuers import Issuer
-from permits.fetch.errors import BlockedError, GoneError, RateLimitedError
+from permits.fetch.errors import (
+    BlockedError,
+    GoneError,
+    PlainForbiddenError,
+    RateLimitedError,
+)
 from permits.fetch.validators import check_content_type
 
 FIXTURES = json.loads(
@@ -98,6 +103,7 @@ def test_catalog_pages_match_each_result_and_paginate(
     assert all(c.status == "new" for c in result.candidates)
     (next_task,) = result.next_tasks
     assert next_task.params["cursor"] == cursor
+    assert next_task.scope == "item"
     assert next_task.host == finder.host
     assert next_task.lane == "discovery"
     final = finder.run(task(params=next_task.params), fetcher(FIXTURES[key]["last"]))
@@ -238,6 +244,7 @@ def test_invalid_envelope_is_broken_never_done(issuers, key):
     [
         (BlockedError("API key required"), Outcome.BLOCKED),
         (RateLimitedError("rate limited", 15), Outcome.RETRY),
+        (PlainForbiddenError("HTTP 403"), Outcome.RETRY),
         (GoneError("catalog moved"), Outcome.GONE),
     ],
 )
@@ -246,8 +253,9 @@ def test_fetch_failures_keep_worker_classification(issuers, error, outcome):
     fetch.get.side_effect = error
     result = DataGov(issuers, ["building"]).run(task(), fetch)
     assert result.outcome == outcome
+    assert result.plain_403 == isinstance(error, PlainForbiddenError)
     if outcome == Outcome.RETRY:
-        assert result.retry_after_s == 15
+        assert result.retry_after_s == error.retry_after_s
 
 
 def test_nonadvancing_cursor_and_search_cap_are_broken(issuers):
@@ -309,14 +317,13 @@ def test_capped_global_search_preserves_candidates_and_falls_back_by_issuer(
     )
     no_issuers = finder_type([], ["building"]).run(task(), fetcher(document))
     assert no_issuers.outcome == Outcome.BROKEN
-    assert no_issuers.failure_scope == "task"
+    assert all(spec.scope == "item" for spec in result.next_tasks)
     assert no_issuers.candidates
     assert not no_issuers.next_tasks
     scoped = finder.run(
         task("issuer_search", {"issuer_id": "springfield-il"}), fetcher(document)
     )
     assert scoped.outcome == Outcome.BROKEN
-    assert scoped.failure_scope == "task"
     assert not scoped.next_tasks
 
 
@@ -352,6 +359,7 @@ def test_factory_shares_index_and_plans_explicit_hosts(issuers):
         (planned,) = finder.plan(Mock(spec=Source))
         assert planned.host == finder.host
         assert planned.kind == "catalog_search"
+        assert planned.scope == "item"
         assert planned.lane == "discovery"
 
 

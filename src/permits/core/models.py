@@ -2,13 +2,15 @@
 
 from dataclasses import dataclass, field
 from datetime import date, datetime
-from enum import Enum
+from enum import Enum, StrEnum
 from typing import BinaryIO, Literal
 from uuid import UUID
 
 type Json = None | bool | int | float | str | list[Json] | dict[str, Json]
 type Params = dict[str, Json]
 type Lane = Literal["http", "browser", "discovery"]
+type TaskScope = Literal["source", "item"]
+type ItemFailure = Literal["gone", "broken", "blocked", "exhausted"]
 type Origin = Literal["crawler", "manual", "records_request"]
 type RequestStatus = Literal[
     "draft",
@@ -22,6 +24,16 @@ type RequestStatus = Literal[
     "appealed",
     "closed",
 ]
+
+
+class BuiltinFinder(StrEnum):
+    """Finder platforms whose issuer route is implemented by issuer_search."""
+
+    REGISTRY = "finder-registry"
+    SOCRATA = "finder-socrata-catalog"
+    ARCGIS_ONLINE = "finder-arcgis-online"
+    ARCGIS_HUB = "finder-arcgis-hub"
+    DATA_GOV = "finder-data-gov"
 
 
 class Outcome(str, Enum):
@@ -45,6 +57,7 @@ class TaskSpec:
     host: str | None = None
     priority: int = 100
     expected_count: int | None = None
+    scope: TaskScope = "source"
 
 
 @dataclass
@@ -105,8 +118,8 @@ class Result:
     retry_after_s: int | None = None
     candidates: list[Candidate] = field(default_factory=list)
     verification: Verification | None = None
-    failure_scope: Literal["source", "task"] = "source"
     month_counts: dict[str, int] | None = None
+    plain_403: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -170,6 +183,8 @@ class Source:
     last_success_at: datetime | None
     notes: str | None
     created_at: datetime
+    item_failure_kind: ItemFailure | None = None
+    item_failure_count: int = 0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -200,6 +215,9 @@ class Task:
     finished_at: datetime | None
 
     month_counts: dict[str, int] | None = None
+    scope: TaskScope = "source"
+    plain_403_count: int = 0
+    stopped_by_task_id: int | None = None
 
     @property
     def source_id(self) -> str:

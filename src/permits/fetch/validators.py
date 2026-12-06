@@ -25,7 +25,11 @@ _SOFT_ERROR = re.compile(
 )
 
 
-def _check_error_text(text: str) -> None:
+def _check_error_text(text: str, *, forbidden: bool) -> None:
+    if forbidden:
+        if text.strip().casefold() == "just a moment...":
+            raise BlockedError("HTTP 403 challenge page", "captcha")
+        return
     if _SOFT_ERROR.fullmatch(" ".join(text.split())):
         raise TemporaryError(
             "Server returned an error message with a successful HTTP status"
@@ -54,8 +58,9 @@ def _is_captcha_script(src: str) -> bool:
 
 
 class _AccessPage(HTMLParser):
-    def __init__(self) -> None:
+    def __init__(self, *, forbidden: bool) -> None:
         super().__init__()
+        self.forbidden = forbidden
         self.heading: str | None = None
         self.page_text = ""
         self.hidden = False
@@ -88,7 +93,7 @@ class _AccessPage(HTMLParser):
         if tag in {"script", "style"}:
             self.hidden = False
         if tag in {"title", "h1"} and self.heading is not None:
-            _check_error_text(self.heading)
+            _check_error_text(self.heading, forbidden=self.forbidden)
             self.heading = None
 
 
@@ -172,7 +177,9 @@ def require_json_keys(*keys: str) -> Validator:
     return validate
 
 
-def validate_access(body: BinaryIO, *, content_type: str | None = None) -> None:
+def validate_access(
+    body: BinaryIO, *, content_type: str | None = None, forbidden: bool = False
+) -> None:
     """Recognize login, CAPTCHA and soft error pages even when HTTP reports success."""
     prefix = body.read(_CHUNK_SIZE)
     encoding = "utf-8-sig"
@@ -186,16 +193,16 @@ def validate_access(body: BinaryIO, *, content_type: str | None = None) -> None:
     is_html = media_type in {"text/html", "application/xhtml+xml"}
     if not is_html and not text.lstrip().startswith("<"):
         if len(prefix) < _CHUNK_SIZE:
-            _check_error_text(text)
+            _check_error_text(text, forbidden=forbidden)
         return
 
-    page = _AccessPage()
+    page = _AccessPage(forbidden=forbidden)
     page.feed(text)
     while chunk := body.read(_CHUNK_SIZE):
         page.feed(decoder.decode(chunk))
     page.feed(decoder.decode(b"", final=True))
     page.close()
-    _check_error_text(page.page_text)
+    _check_error_text(page.page_text, forbidden=forbidden)
 
 
 def check_content_type(actual: str | None, expected: str | tuple[str, ...]) -> None:

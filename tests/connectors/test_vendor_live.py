@@ -203,7 +203,7 @@ def _run_claimed(queue, task, connector, fetcher_for):
         assert _wait_for_task(queue, task, work, lease_lost), (
             "Smoke task lost its lease; no completion was recorded"
         )
-        _finish_task(queue, task, work)
+        _finish_task(queue, task, work, Event())
 
 
 def _verify_archived_window(task, connector, records, read_body):

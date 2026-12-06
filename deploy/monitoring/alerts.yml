@@ -24,6 +24,14 @@ groups:
           summary: Manifest references missing raw objects
           description: Severity 1. Inspect reconciliation evidence and the selected inventory cutoff. Preserve raw objects.
           runbook: PROJECT.md sections 9.10 and 12.3.
+      - alert: PermitsWorkerErrors
+        expr: increase(permits_worker_errors_total[5m]) > 0
+        labels:
+          severity: ticket
+          owner: on-call
+        annotations:
+          summary: A permit worker encountered an unexpected error
+          description: Inspect the worker logs for the failed operation and task ID.
       - alert: PermitsWorkerCrashLoop
         expr: >-
           sum by (namespace, pod, container) (

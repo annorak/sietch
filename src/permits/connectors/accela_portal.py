@@ -125,6 +125,7 @@ class Portal:
                         },
                         lane=task.lane,
                         host=task.host,
+                        scope="item",
                         priority=task.priority,
                     )
                     for number, fields in sorted(self.missing.items())

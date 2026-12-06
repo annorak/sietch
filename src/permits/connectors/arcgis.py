@@ -23,7 +23,7 @@ from permits.fetch.errors import BlockedError, ShapeError
 from permits.fetch.fetcher import Fetcher
 
 platform = "arcgis"
-version = "1"
+version = "2"
 
 
 def _request[T](
@@ -225,6 +225,7 @@ def _split(task: Task, lower: int, upper: int, total: int) -> Result:
         next_tasks=[
             TaskSpec(
                 kind=task.kind,
+                scope="item",
                 params={**task.params, "oid_min": first, "oid_max": last},
                 lane=task.lane,
                 host=task.host,
@@ -273,7 +274,8 @@ def run(task: Task, fetch: Fetcher) -> Result:
         raise ShapeError(f"Invalid ArcGIS window: {error}") from error
     query = endpoint + "/query"
     total = _request(fetch, query, {"where": where, "returnCountOnly": True}, _count)
-    if not pagination and total > cap:
+    partition = not pagination or task.scope == "source"
+    if partition and total > cap:
         return _range_split(task, fetch, query, where, total)
 
     start_ms, end_ms = float("-inf"), float("inf")
@@ -365,6 +367,8 @@ def run(task: Task, fetch: Fetcher) -> Result:
                 expected_count=total,
                 note="ArcGIS transfer limit exceeds reported count",
             )
+        if partition:
+            return _range_split(task, fetch, query, where, total)
         previous = page_ids[-1]
     if saved_count != total:
         return Result(

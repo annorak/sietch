@@ -61,14 +61,56 @@ class WindowPortal(Protocol):
         raise NotImplementedError
 
 
-def run_window(task: Task, fetch: Fetcher, connector: WindowPortal) -> Result:
+def split_window(
+    task: Task, window: Window, expected: int | None, reason: str
+) -> Result:
+    if window.start == window.end:
+        return Result(
+            Outcome.BROKEN,
+            expected_count=expected,
+            note=f"Single day {window.start}: {reason}",
+        )
+    midpoint = window.start + timedelta(days=(window.end - window.start).days // 2)
+    return Result(
+        Outcome.SPLIT,
+        next_tasks=[
+            TaskSpec(
+                kind=task.kind,
+                params={
+                    **task.params,
+                    "from": start.isoformat(),
+                    "to": end.isoformat(),
+                },
+                lane=task.lane,
+                scope="item",
+                host=task.host,
+                priority=task.priority,
+            )
+            for start, end in (
+                (window.start, midpoint),
+                (midpoint + timedelta(days=1), window.end),
+            )
+        ],
+        expected_count=expected,
+        note=reason,
+    )
+
+
+def run_window(
+    task: Task,
+    fetch: Fetcher,
+    connector: WindowPortal,
+    *,
+    count: int | TruncatedCount | None = None,
+) -> Result:
     """Split exactly, flag an unsplittable day, or compare exported and counted rows."""
     try:
         window = Window.from_params(task.params)
     except (TypeError, ValueError) as error:
         return Result(Outcome.BROKEN, note=f"Invalid date window: {error}")
 
-    count = connector.count(fetch, window)
+    if count is None:
+        count = connector.count(fetch, window)
     if isinstance(count, TruncatedCount):
         total = count.lower_bound
         expected: int | None = None
@@ -82,36 +124,7 @@ def run_window(task: Task, fetch: Fetcher, connector: WindowPortal) -> Result:
             if expected is None
             else f"{total} results exceed the cap of {connector.max_results}"
         )
-        if window.start == window.end:
-            return Result(
-                Outcome.BROKEN,
-                expected_count=expected,
-                note=f"Single day {window.start}: {reason}",
-            )
-        midpoint = window.start + timedelta(days=(window.end - window.start).days // 2)
-        children = [
-            TaskSpec(
-                kind=task.kind,
-                params={
-                    **task.params,
-                    "from": start.isoformat(),
-                    "to": end.isoformat(),
-                },
-                lane=task.lane,
-                host=task.host,
-                priority=task.priority,
-            )
-            for start, end in (
-                (window.start, midpoint),
-                (midpoint + timedelta(days=1), window.end),
-            )
-        ]
-        return Result(
-            Outcome.SPLIT,
-            next_tasks=children,
-            expected_count=expected,
-            note=reason,
-        )
+        return split_window(task, window, expected, reason)
 
     months = connector.export(fetch, window)
     rows = sum(months.values())

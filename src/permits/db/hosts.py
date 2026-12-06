@@ -59,6 +59,10 @@ class Hosts:
         self._connection = connection
         self._gates = gates
 
+    def with_connection(self, connection: Connection) -> "Hosts":
+        """Replace the host-budget session while retaining active send locks and cooldowns."""
+        return Hosts(connection, self._gates)
+
     def _new_gates(self, on_failure: Callable[[], None] | None = None) -> SendGates:
         info = self._connection.info
         return SendGates(

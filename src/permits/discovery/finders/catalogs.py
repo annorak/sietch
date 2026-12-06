@@ -8,6 +8,7 @@ from typing import BinaryIO, cast
 from urllib.parse import urlsplit
 
 from permits.core.models import (
+    BuiltinFinder,
     Candidate,
     Json,
     Outcome,
@@ -24,7 +25,13 @@ from permits.discovery.finders.matching import (
     evidenced_types,
     public_url,
 )
-from permits.fetch.errors import BlockedError, GoneError, ShapeError, TemporaryError
+from permits.fetch.errors import (
+    BlockedError,
+    GoneError,
+    PlainForbiddenError,
+    ShapeError,
+    TemporaryError,
+)
 from permits.fetch.fetcher import Fetcher
 
 PAGE_SIZE = 100
@@ -86,7 +93,7 @@ class CatalogFinder:
     platform: str
     host: str
     endpoint: str
-    version = "1"
+    version = "2"
     content_type = "application/json"
 
     def __init__(
@@ -101,7 +108,9 @@ class CatalogFinder:
 
     def plan(self, source: Source) -> list[TaskSpec]:
         return [
-            TaskSpec(kind="catalog_search", params={}, lane="discovery", host=self.host)
+            TaskSpec(
+                "catalog_search", {}, lane="discovery", host=self.host, scope="item"
+            )
         ]
 
     def request_params(self, params: Params) -> Params:
@@ -174,6 +183,7 @@ class CatalogFinder:
                                 "issuer_search",
                                 {"issuer_id": issuer_id},
                                 lane="discovery",
+                                scope="item",
                                 host=self.host,
                             )
                             for issuer_id in self.index.issuers
@@ -183,7 +193,6 @@ class CatalogFinder:
                     Outcome.BROKEN,
                     candidates=candidates,
                     note="Catalog search reached its result cap; narrow this issuer query or review manually",
-                    failure_scope="task",
                 )
             if page.cursor is None:
                 return Result(Outcome.DONE, candidates=candidates)
@@ -193,21 +202,29 @@ class CatalogFinder:
                     Outcome.BROKEN,
                     candidates=candidates,
                     note="Catalog pagination safety limit reached; narrow the query",
-                    failure_scope="task",
                 )
             params = {**task.params, "cursor": page.cursor, "page": count}
             return Result(
                 Outcome.DONE,
                 candidates=candidates,
                 next_tasks=[
-                    TaskSpec(task.kind, params, lane="discovery", host=self.host)
+                    TaskSpec(
+                        task.kind,
+                        params,
+                        lane="discovery",
+                        host=self.host,
+                        scope="item",
+                    )
                 ],
             )
         except BlockedError as error:
             return Result(Outcome.BLOCKED, note=str(error))
         except TemporaryError as error:
             return Result(
-                Outcome.RETRY, note=str(error), retry_after_s=error.retry_after_s
+                Outcome.RETRY,
+                note=str(error),
+                retry_after_s=error.retry_after_s,
+                plain_403=isinstance(error, PlainForbiddenError),
             )
         except GoneError as error:
             return Result(Outcome.GONE, note=str(error))
@@ -251,7 +268,7 @@ class CatalogFinder:
 
 
 class SocrataCatalog(CatalogFinder):
-    platform = "finder-socrata-catalog"
+    platform = BuiltinFinder.SOCRATA.value
     host = "api.us.socrata.com"
     endpoint = "https://api.us.socrata.com/api/catalog/v1"
 
@@ -301,7 +318,7 @@ class SocrataCatalog(CatalogFinder):
 
 
 class ArcGISOnline(CatalogFinder):
-    platform = "finder-arcgis-online"
+    platform = BuiltinFinder.ARCGIS_ONLINE.value
     host = "www.arcgis.com"
     endpoint = "https://www.arcgis.com/sharing/rest/search"
 
@@ -350,7 +367,7 @@ class ArcGISOnline(CatalogFinder):
 
 
 class ArcGISHub(CatalogFinder):
-    platform = "finder-arcgis-hub"
+    platform = BuiltinFinder.ARCGIS_HUB.value
     host = "hub.arcgis.com"
     endpoint = "https://hub.arcgis.com/api/search/v1/collections/dataset/items"
     content_type = "application/geo+json"
@@ -402,7 +419,7 @@ class ArcGISHub(CatalogFinder):
 
 
 class DataGov(CatalogFinder):
-    platform = "finder-data-gov"
+    platform = BuiltinFinder.DATA_GOV.value
     host = "api.gsa.gov"
     endpoint = "https://api.gsa.gov/technology/datagov/v4/search"
 

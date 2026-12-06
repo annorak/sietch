@@ -8,12 +8,28 @@ from psycopg.rows import class_row
 from psycopg.types.json import Jsonb
 from pydantic import TypeAdapter
 
-from permits.core.models import Candidate, Params, Source, Task, TaskSpec, Verification
+from permits.core.models import (
+    BuiltinFinder,
+    Candidate,
+    Params,
+    Source,
+    Task,
+    TaskSpec,
+    Verification,
+)
 
 _CELLS = TypeAdapter(list[tuple[str, str]])
+BUILTIN_FINDER_PLATFORMS = [finder.value for finder in BuiltinFinder]
+ISSUER_ROUTE_SQL = """(
+    jsonb_typeof(sources.config #> '{issuer_task,kind}') = 'string'
+    AND sources.config #>> '{issuer_task,kind}' ~ '[^[:space:]]'
+    AND jsonb_typeof(sources.config #> '{issuer_task,host}') = 'string'
+    AND sources.config #>> '{issuer_task,host}' ~ '^[^[:space:]/?#@]+$'
+    AND (sources.platform <> ALL(%s::text[]) OR sources.config #>> '{issuer_task,kind}' = 'issuer_search')
+)"""
 
 
-def verifier_source(connection: Connection) -> Source:
+def verifier_source(connection: Connection, *, lock: bool = False) -> Source:
     """Ensure the single shared verifier exists without resetting operator state."""
     connection.execute(
         "INSERT INTO sources (source_id, platform, config) "
@@ -23,6 +39,7 @@ def verifier_source(connection: Connection) -> Source:
     with connection.cursor(row_factory=class_row(Source)) as cursor:
         source = cursor.execute(
             "SELECT * FROM sources WHERE source_id = 'discovery-verify'"
+            + (" FOR NO KEY UPDATE" if lock else "")
         ).fetchone()
         assert source is not None
         return source
@@ -72,6 +89,7 @@ def _verification_spec(
         | {"config": config, "cells": [[issuer, permit] for issuer, permit in cells]},
         lane="discovery",
         host=host,
+        scope="item",
     )
 
 

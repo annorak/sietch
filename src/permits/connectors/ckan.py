@@ -22,7 +22,7 @@ from permits.fetch.fetcher import Fetcher
 from permits.fetch.validators import validate_bulk_file, validate_pdf
 
 platform = "ckan"
-version = "2026.12.2"
+version = "2026.12.5"
 _FORMATS = {"csv", "zip", "xls", "xlsx", "pdf", "json"}
 
 
@@ -144,6 +144,7 @@ def _package(task: Task, fetch: Fetcher) -> Result:
         next_tasks=[
             TaskSpec(
                 kind="resource",
+                scope="item",
                 params=resource,
                 host=urlsplit(cast(str, resource["url"])).hostname,
                 lane=task.lane,

@@ -147,7 +147,9 @@ def test_finders_and_verifier_through_cli(db, database_url, monkeypatch, tmp_pat
                 f"{PORTAL}/resource/{identifier}.json",
                 params={"$select": "count(*) AS total"},
             ).respond(200, json=[{"total": "37"}])
-        http.get(f"{PORTAL}/api/views/lock-0001.json").respond(403)
+        http.get(f"{PORTAL}/api/views/lock-0001.json").respond(
+            403, html='<html><form><input type="password"></form></html>'
+        )
         http.get(f"{PORTAL}/api/views/gone-0001.json").respond(404)
         invoke("worker", "--lane", "discovery")
 

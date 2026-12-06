@@ -199,3 +199,26 @@ def test_recovery_cannot_release_access_or_gone_sources(db, operations, status):
     with pytest.raises(ValueError, match="access review or rediscovery"):
         recover_tasks(db, task_id=operations)
     assert db.execute("SELECT status FROM tasks").fetchone() == ("dead",)
+
+
+@pytest.mark.parametrize("status", ["blocked", "gone"])
+def test_resume_requires_and_records_reason(
+    db, operations, database_url, monkeypatch, status
+):
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    db.execute("UPDATE sources SET status=%s", (status,))
+    db.execute("UPDATE tasks SET status='dead',outcome=%s", (status,))
+    runner = CliRunner()
+    command = ["sources", "resume", "portal"]
+    for args in (command, [*command, "--reason", "   "]):
+        denied = runner.invoke(app, args)
+        assert denied.exit_code != 0 and "--reason" in denied.output
+        assert db.execute("SELECT status FROM sources").fetchone() == (status,)
+    reason = "Issuer restored public access"
+    resumed = runner.invoke(app, [*command, "--reason", reason])
+    assert resumed.exit_code == 0, resumed.output
+    assert db.execute(
+        "SELECT status,reason FROM ops_source_events WHERE source_id='portal' "
+        "ORDER BY event_id DESC LIMIT 1"
+    ).fetchone() == ("active", reason)
+    assert db.execute("SELECT status FROM tasks").fetchone() == ("dead",)

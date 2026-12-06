@@ -8,6 +8,7 @@ from psycopg import errors, sql
 
 COMPOSE_URL = "postgresql://permits:permits@127.0.0.1:5432"
 TABLES = {
+    "pending_rediscovery",
     "ops_history",
     "ops_task_events",
     "ops_source_events",
@@ -104,6 +105,43 @@ def test_upgrade_preserves_running_lease(database_url):
             "SELECT status, worker_id, attempts, lease_until, claim_deadline FROM tasks"
         ).fetchone()
     assert row == ("running", "worker-a", 1, deadline, deadline)
+
+
+def test_scope_upgrade_preserves_terminal_history_and_closes_stopped_work(database_url):
+    migrate(database_url, "upgrade", "0011_manifest_change")
+    with psycopg.connect(database_url) as connection:
+        connection.execute(
+            "INSERT INTO sources(source_id,platform,config,status) "
+            "VALUES ('pdf','pdf_listing','{}','broken'),('api','socrata','{}','active'),"
+            "('ambiguous','pdf_listing','{}','gone')"
+        )
+        (root,) = connection.execute(
+            "INSERT INTO tasks(source_id,kind,params,params_hash,host,status,outcome,last_error) "
+            "VALUES ('pdf','page','{\"visited\":[]}','p','pdf.test','dead','broken','lost listing') RETURNING task_id"
+        ).fetchone()
+        connection.execute(
+            "INSERT INTO tasks(source_id,kind,params,params_hash,host,parent_task_id) "
+            "VALUES ('pdf','file','{}','f','pdf.test',%s),('api','window','{}','w','api.test',NULL)",
+            (root,),
+        )
+        connection.execute(
+            "INSERT INTO tasks(source_id,kind,params,params_hash,host,status,outcome) VALUES "
+            "('ambiguous','file','{}','a','pdf.test','dead','gone'),"
+            "('ambiguous','file','{}','b','pdf.test','dead','gone'),"
+            "('ambiguous','file','{}','c','pdf.test','ready',NULL)"
+        )
+    migrate(database_url, "upgrade", "head")
+    with psycopg.connect(database_url) as connection:
+        assert connection.execute(
+            "SELECT scope,status,last_error,stopped_by_task_id FROM tasks ORDER BY task_id"
+        ).fetchall() == [
+            ("source", "dead", "lost listing", None),
+            ("item", "dead", "source_stopped", root),
+            ("source", "ready", None, None),
+            ("item", "dead", None, None),
+            ("item", "dead", None, None),
+            ("item", "dead", "source_stopped", None),
+        ]
 
 
 def test_blocked_cell_requires_reason(db):

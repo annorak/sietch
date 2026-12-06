@@ -1,6 +1,6 @@
 # Bulk files
 
-Version 1 of `bulk_file` archives a fixed CSV, ZIP, XLS or XLSX download as published. Configure
+Version 2 of `bulk_file` archives a fixed CSV, ZIP, XLS or XLSX download as published. Configure
 `{"url": "https://files.example.gov/permits.zip"}`. Set `format` for an
 extensionless URL. A source with several files can supply `urls` in place of
 `url`. The planner freezes this list and the worker creates one task per URL.

@@ -129,6 +129,7 @@ def portal(
 
 @pytest.mark.connector_check("done")
 def test_ordered_pages_save_all_geometry_and_provenance(task, open_portal):
+    task = replace(task, scope="item")
     with open_portal(task, portal()) as (fetch, raw, staging, calls):
         result = build_registry()["arcgis"].run(task, fetch)
     assert result.outcome is Outcome.DONE
@@ -146,8 +147,34 @@ def test_ordered_pages_save_all_geometry_and_provenance(task, open_portal):
         assert record.task_id == task.task_id and record.origin == "crawler"
 
 
+@pytest.mark.parametrize("cap,effective_cap", [(2, 2), (10, 2)])
+def test_whole_layer_partitions_multi_page_results_into_items(
+    task, open_portal, cap, effective_cap
+):
+    handler = portal(cap=cap, effective_cap=effective_cap)
+    with open_portal(task, handler) as (fetch, *_):
+        root = arcgis.run(task, fetch)
+    assert root.outcome is Outcome.SPLIT
+    assert root.expected_count == 5
+    assert all(child.scope == "item" for child in root.next_tasks)
+    left, right = root.next_tasks
+    assert left.params["oid_min"] == 3
+    assert left.params["oid_max"] + 1 == right.params["oid_min"]
+    assert right.params["oid_max"] == 9000
+    saved = []
+    for child in root.next_tasks:
+        branch = replace(task, params=child.params, scope=child.scope)
+        with open_portal(branch, handler) as (fetch, *_):
+            result = arcgis.run(branch, fetch)
+        assert result.outcome is Outcome.DONE
+        assert result.saved_count == result.expected_count
+        saved.append(result.saved_count)
+    assert sum(saved) == root.expected_count
+
+
 @pytest.mark.connector_check("counts")
 def test_count_mismatch_is_retry(task, open_portal):
+    task = replace(task, scope="item")
     with open_portal(task, portal(truncated=True)) as (fetch, *_):
         result = arcgis.run(task, fetch)
     assert result.outcome is Outcome.RETRY and result.note
@@ -315,6 +342,7 @@ def test_faults_reject_invalid_bytes_before_storage(
     ],
 )
 def test_invalid_pages_fail_before_storage(task, open_portal, bad):
+    task = replace(task, scope="item")
     with (
         open_portal(task, portal(malformed=bad)) as (fetch, raw, staging, _),
         pytest.raises(ShapeError),
@@ -334,13 +362,15 @@ def test_probe_to_plan_and_run(task, open_portal, pagination):
     )
     source = replace(task.source, config=result.config)
     specs = arcgis.plan(source)
+    assert specs[0].scope == "source"
     assert specs[0].params == {"from": "2020-01-01", "to": "2020-01-31"}
     if pagination:
         window_task = replace(
             task, source=source, kind=specs[0].kind, params=specs[0].params
         )
         with open_portal(window_task, portal()) as (fetch, *_):
-            assert arcgis.run(window_task, fetch).outcome is Outcome.DONE
+            split = arcgis.run(window_task, fetch)
+        assert split.outcome is Outcome.SPLIT and split.expected_count == 5
 
 
 def test_snapshot_plan_and_cutoff_windows(task, monkeypatch):
@@ -399,7 +429,7 @@ def test_probe_plans_upper_bound_when_earliest_date_unknown(
     spec = arcgis.plan(source)[0]
     assert spec.params == {"as_of": "2020-01-03", "to": "2020-01-03"}
     upper = replace(task, source=source, kind=spec.kind, params=spec.params)
-    with open_portal(upper, portal()) as (fetch, *_):
+    with open_portal(upper, portal(cap=3)) as (fetch, *_):
         result = arcgis.run(upper, fetch)
     assert (
         result.outcome is Outcome.DONE
@@ -421,6 +451,7 @@ def test_changed_cutoff_rejects_stale_snapshot(task, open_portal, monkeypatch):
 
 
 def test_transfer_flag_continues_short_pages(task, open_portal):
+    task = replace(task, scope="item")
     with open_portal(task, portal(effective_cap=1)) as (fetch, _, _, calls):
         result = arcgis.run(task, fetch)
     assert result.outcome is Outcome.DONE and result.saved_count == 5
@@ -432,6 +463,7 @@ def test_transfer_flag_continues_short_pages(task, open_portal):
 
 
 def test_repeated_page_rejected_before_storage(task, open_portal):
+    task = replace(task, scope="item")
     handler = portal()
 
     def repeated(request):
@@ -458,12 +490,14 @@ def test_repeated_page_rejected_before_storage(task, open_portal):
     ],
 )
 def test_incomplete_pages_retry(task, open_portal, body):
+    task = replace(task, scope="item")
     with open_portal(task, portal(malformed=body)) as (fetch, *_):
         result = arcgis.run(task, fetch)
     assert result.outcome is Outcome.RETRY and result.expected_count == 5
 
 
 def test_transfer_flag_beyond_count_retries(task, open_portal):
+    task = replace(task, scope="item")
     with open_portal(task, portal(forced_more=True)) as (fetch, *_):
         result = arcgis.run(task, fetch)
     assert result.outcome is Outcome.RETRY

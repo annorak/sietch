@@ -29,7 +29,7 @@ from permits.fetch.fetcher import Fetcher
 from permits.fetch.validators import validate_pdf
 
 platform = "pdf_listing"
-version = "1"
+version = "2"
 
 
 class PdfListingConfig(PaginatedListingConfig):
@@ -156,6 +156,7 @@ def run(task: Task, fetch: Fetcher) -> Result:
     children = [
         TaskSpec(
             kind="file",
+            scope="item",
             params={"url": item},
             host=urlsplit(item).hostname,
             priority=task.priority,

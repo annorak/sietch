@@ -252,6 +252,7 @@ def test_monthly_plan_clamps_cutoff_and_keeps_shared_host(source, monkeypatch):
         },
     )
     tasks = accela.plan(source)
+    assert all(spec.scope == "item" for spec in tasks)
     assert len(tasks) == 6
     assert [(t.params["from"], t.params["to"]) for t in tasks[:3]] == [
         ("2020-01-15", "2020-01-31"),
@@ -463,6 +464,7 @@ def test_csv_missing_fields_queue_durable_details_from_later_grid_page(task):
     assert result.outcome == Outcome.DONE and result.saved_count == 2
     assert len(result.next_tasks) == 1
     detail = result.next_tasks[0]
+    assert detail.scope == "item"
     assert detail.kind == "detail" and detail.params["record_number"] == "FAKE-2"
     assert detail.params["required_fields"] == ["Status"]
     assert detail.host == task.host

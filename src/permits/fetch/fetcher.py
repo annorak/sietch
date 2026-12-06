@@ -35,6 +35,7 @@ from permits.fetch.errors import (
     BlockedError,
     BrowserRequired,
     GoneError,
+    PlainForbiddenError,
     RateLimitedError,
     ShapeError,
     TemporaryError,
@@ -174,7 +175,7 @@ def _retry_after(header: str | None) -> int | None:
         return None
 
 
-def _classify(response: httpx.Response) -> None:
+def _classify(response: httpx.Response, body: BinaryIO) -> None:
     status = response.status_code
     if response.is_success:
         return
@@ -182,7 +183,11 @@ def _classify(response: httpx.Response) -> None:
     if status == 401:
         raise BlockedError(message)
     if status == 403:
-        raise BlockedError(message, "blocked")
+        body.seek(0)
+        validate_access(
+            body, content_type=response.headers.get("Content-Type"), forbidden=True
+        )
+        raise PlainForbiddenError(message)
     if status in (404, 410):
         raise GoneError(message, status)
     if status in (429, 503):
@@ -757,11 +762,13 @@ class _HttpFetcher(Fetcher):
                     ):
                         result = "success"
                         return response
-                    _classify(response)
-                    async for chunk in decoded_chunks(
-                        response, lambda: _check_deadline(deadline, self._lease_lost)
-                    ):
-                        body.write(chunk)
+                    if response.is_success or response.status_code == 403:
+                        async for chunk in decoded_chunks(
+                            response,
+                            lambda: _check_deadline(deadline, self._lease_lost),
+                        ):
+                            body.write(chunk)
+                    _classify(response, body)
                 _check_deadline(deadline, self._lease_lost)
                 result = "success"
                 return response

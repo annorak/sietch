@@ -52,6 +52,8 @@ def test_fayette_listing_and_reports_saved_unchanged(task, open_portal):
         assert result.outcome is Outcome.DONE
         assert result.saved_count is result.expected_count is None
         assert len(result.next_tasks) == 4
+        assert pdf_listing.plan(task.source)[0].scope == "source"
+        assert all(child.scope == "item" for child in result.next_tasks)
         listing = staging.insert.call_args.args[0]
         assert listing.sha256 == sha256(HTML).hexdigest()
         assert listing.bytes == len(HTML)

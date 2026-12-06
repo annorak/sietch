@@ -92,6 +92,7 @@ def test_csv_missing_configured_field_pages_lazily_and_queues_one_detail(
         ]
     assert len(result.next_tasks) == 1
     spec = result.next_tasks[0]
+    assert spec.scope == "item"
     assert spec.kind == "detail"
     assert spec.params["record_id"] == "SYNTHETIC-002"
     assert (

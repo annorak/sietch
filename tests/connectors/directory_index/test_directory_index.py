@@ -96,6 +96,7 @@ def test_recursive_index_partition_and_exact_file_bytes(task, open_portal, style
 
     pending = connector.plan(task.source)
     downloads = []
+    assert pending[0].scope == "source"
     while pending:
         spec = pending.pop(0)
         child = replace(task, kind=spec.kind, params=spec.params)
@@ -106,6 +107,7 @@ def test_recursive_index_partition_and_exact_file_bytes(task, open_portal, style
             if spec.kind == "directory":
                 assert result.outcome is Outcome.SPLIT and result.note
                 urls = [item.params["url"] for item in result.next_tasks]
+                assert all(item.scope == "item" for item in result.next_tasks)
                 assert len(urls) == len(set(urls))
                 pending.extend(result.next_tasks)
             else:

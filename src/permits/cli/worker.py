@@ -51,8 +51,8 @@ def serve(settings: Settings, lane: Lane) -> None:
         for sig in (signal.SIGTERM, signal.SIGINT):
             previous = signal.signal(sig, drain)
             resources.callback(signal.signal, sig, previous)
-        queue = Queue(
-            resources.enter_context(connect()),
+        make_queue = partial(
+            Queue,
             max_claim_seconds=settings.max_claim_seconds,
             backfill_as_of=settings.backfill_as_of,
             disabled_platforms=settings.disabled_platforms,
@@ -61,11 +61,28 @@ def serve(settings: Settings, lane: Lane) -> None:
                 empty_month_neighbor_threshold=settings.empty_month_neighbor_threshold,
             ),
         )
-        fetch_db = resources.enter_context(connect())
+        queue_db = connect()
+        resources.callback(lambda: queue_db.close())
+        queue = make_queue(queue_db)
+        fetch_session = resources.enter_context(ExitStack())
+        fetch_db = fetch_session.enter_context(connect())
         hosts = resources.enter_context(
             Hosts(fetch_db).sending(on_failure=stopping.set)
         )
         staging = Staging(fetch_db)
+
+        def refresh_connections() -> Queue:
+            nonlocal queue_db, queue, fetch_db, hosts, staging
+            if queue_db.closed:
+                queue_db = connect()
+                queue = make_queue(queue_db)
+            if fetch_db.closed:
+                fetch_session.close()
+                connection = fetch_session.enter_context(connect())
+                hosts, staging = hosts.with_connection(connection), Staging(connection)
+                fetch_db = connection
+            return queue
+
         client = create_s3_client(settings)
         resources.callback(client.close)
         raw = RawStore(client, settings.s3_bucket)
@@ -96,5 +113,13 @@ def serve(settings: Settings, lane: Lane) -> None:
             connectors[verifier.platform] = verifier
         if lane == "discovery":
             connectors.update(build_registry(discovery_finders(fetch_db)))
-        run_worker(lane, worker_id, queue, connectors, fetcher_for, stopping)
+        run_worker(
+            lane,
+            worker_id,
+            queue,
+            connectors,
+            fetcher_for,
+            stopping,
+            refresh_queue=refresh_connections,
+        )
         log.info("worker_drained", lane=lane, worker_id=worker_id)

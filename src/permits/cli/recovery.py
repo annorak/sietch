@@ -69,8 +69,10 @@ def recover_tasks(
         source_id = source["source_id"]
         if source["status"] in {"blocked", "gone"}:
             raise ValueError(
-                "Blocked or gone sources require access review or rediscovery"
+                "Blocked or gone sources require access review or rediscovery; use sources resume --reason"
             )
+        if source["status"] == "broken":
+            raise ValueError("Resume the repaired source before retrying its tasks")
         if source["platform"] == "discovery-verify":
             raise ValueError("Use sources verify to retry a verification task")
         predicate = "source_id=%s AND status='dead'"
@@ -103,7 +105,8 @@ def recover_tasks(
         changed = cursor.execute(
             "UPDATE tasks SET status='ready', attempts=0, next_attempt_at=now(), "
             "worker_id=NULL, lease_until=NULL, claim_deadline=NULL, finished_at=NULL, "
-            "outcome=NULL, last_error=NULL, saved_count=NULL, month_counts=NULL "
+            "outcome=NULL, last_error=NULL, saved_count=NULL, month_counts=NULL, "
+            "plain_403_count=0, stopped_by_task_id=NULL "
             f"WHERE {predicate} RETURNING task_id",
             params,
         ).fetchall()

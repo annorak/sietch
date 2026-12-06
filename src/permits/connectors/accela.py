@@ -32,7 +32,7 @@ from permits.fetch.errors import BlockedError, ShapeError
 from permits.fetch.fetcher import Fetcher
 
 platform = "accela"
-version = "2026.12.2.6"
+version = "2026.12.5"
 DEFAULT_MAX_RESULTS = 1000
 HISTORY_GRID_MAX_RECORDS = 100
 DETAIL_FIELDS = {"Record Type": "lblPermitType", "Status": "lblRecordStatus"}
@@ -175,6 +175,7 @@ def plan(source: Source) -> list[TaskSpec]:
                         "from": window.start.isoformat(),
                         "to": window.end.isoformat(),
                     },
+                    scope="item",
                     host=urlsplit(url).hostname,
                 )
             )

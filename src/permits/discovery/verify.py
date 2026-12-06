@@ -143,7 +143,7 @@ class VerifyConnector:
     """Complete candidate decisions as data; transient Fetcher errors remain retryable."""
 
     platform = "discovery-verify"
-    version = "2"
+    version = "3"
 
     def __init__(
         self,

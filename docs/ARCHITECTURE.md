@@ -27,7 +27,7 @@ Package initializers mark namespaces. The three exceptions, `cli`, `discovery.fi
 | --- | --- |
 | `core.models` | Defines `Outcome`, `TaskSpec`, `ProbeResult`, and `Result` for connectors. It also defines registry and queue snapshots (`Issuer`, `Cell`, `Candidate`, `Source`, `Task`), the readable `Fetched` response, and the durable `FetchRecord` staging row. |
 | `core.config` | Parses the deployment, database, object store, catalog, crawler identity, worker lane and backfill cutoff at startup. |
-| `db.queue` | Claims and reaps leased work, postpones busy hosts, and commits task results. The queue owns the transaction covering ownership checks, child insertion, candidates and outcome side effects. |
+| `db.queue` | Claims and reaps leased work, postpones busy hosts, and commits results. Its Strategy table maps task scope and resolved outcome to task state, item streak and source stop. Ownership checks, children, candidates and source effects share one transaction. |
 | `db.hosts` | Reserves send times in Postgres and records failures and pauses against the actual request host, including redirect targets. Every worker using a shared host consumes the same budget. |
 | `db.repositories` | Reads issuers, sources, cells and per-source task snapshots. It owns registry updates, verified source-to-cell links, and storage of completeness evidence. |
 | `storage.raw` | Hashes unchanged body bytes and conditionally creates the S3 object. Success returns its digest, key and size. |

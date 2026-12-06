@@ -15,7 +15,7 @@ from psycopg.types.json import Jsonb
 
 from permits.core.bulk_files import declared_file_tasks
 from permits.core.config import DEFAULT_EMPTY_MONTH_NEIGHBOR_THRESHOLD, load_settings
-from permits.core.models import Params
+from permits.core.models import Json, Params, TaskScope
 
 TIER1_CHECK_NAMES = ("slice_counts", "window_coverage", "empty_months", "task_states")
 
@@ -26,6 +26,10 @@ class TaskEvidence(TypedDict):
     task_id: int
     parent_task_id: int | None
     kind: NotRequired[str]
+    scope: NotRequired[TaskScope]
+    outcome: NotRequired[str | None]
+    last_error: NotRequired[str | None]
+    stopped_by_task_id: NotRequired[int | None]
     params: dict[str, Any]
     status: str
     saved_count: int | None
@@ -91,6 +95,28 @@ def evaluate_checks(
     if len(leaves) != len(tasks):
         coverage_tasks, invalid_partitions = _coverage_tasks(tasks, children, saved)
     mismatches.extend(invalid_partitions)
+    exclusions: Counter[str] = Counter()
+    missing_items: list[Json] = []
+    for task in tasks:
+        if task["status"] != "dead":
+            continue
+        if task.get("stopped_by_task_id") is not None or (
+            task.get("outcome") is None and task.get("last_error") == "source_stopped"
+        ):
+            exclusions["source_stopped"] += 1
+        elif task.get("scope") == "item":
+            outcome = task.get("outcome")
+            kind = "exhausted" if outcome == "retry" else outcome or "unknown"
+            exclusions[kind] += 1
+            missing_items.append(
+                {
+                    "task_id": task["task_id"],
+                    "kind": task.get("kind"),
+                    "params": task["params"],
+                    "outcome": kind,
+                    "reason": task.get("last_error"),
+                }
+            )
     return [
         CheckResult(
             "slice_counts",
@@ -114,6 +140,8 @@ def evaluate_checks(
             {
                 "unresolved_task_ids": [task_id for task_id in unresolved],
                 "task_count": len(tasks),
+                "excluded_by_reason": dict(exclusions),
+                "missing_items": missing_items,
             },
         ),
     ]
@@ -474,7 +502,8 @@ def run_tier1(
         if source is None:
             raise ValueError(f"Unknown source: {source_id}")
         tasks = cursor.execute(
-            "SELECT task_id, parent_task_id, kind, params, status, expected_count, saved_count, month_counts "
+            "SELECT task_id, parent_task_id, kind, params, status, expected_count, saved_count, month_counts, "
+            "scope, outcome, last_error, stopped_by_task_id "
             "FROM tasks WHERE source_id = %s ORDER BY task_id",
             (source_id,),
         ).fetchall()
@@ -524,19 +553,25 @@ def run_tier1(
                 (source_id, result.name, result.passed, Jsonb(result.details)),
             ).fetchone()
             assert row is not None
-        if source["issuer_id"] is None or source["status"] not in {"active", "done"}:
+        if source["issuer_id"] is None:
             return results
-        passed = all(result.passed for result in results)
-        cursor.execute(
-            "UPDATE sources SET status = %s::source_status WHERE source_id = %s",
-            ("done" if passed else "active", source_id),
-        )
+        if source["status"] in {"active", "done"}:
+            passed = all(result.passed for result in results)
+            cursor.execute(
+                "UPDATE sources SET status = %s::source_status WHERE source_id = %s",
+                ("done" if passed else "active", source_id),
+            )
+        elif source["status"] not in {"broken", "gone"} or not any(
+            result.name == "task_states" and result.details["missing_items"]
+            for result in results
+        ):
+            return results
         refresh_cells(connection, source_id)
         return results
 
 
 def refresh_cells(connection: Connection, source_id: str) -> None:
-    """Recompute linked coverage from all done sources under ordered cell locks."""
+    """Combine completed coverage and item gaps from drained sources under cell locks."""
     with connection.transaction(), connection.cursor(row_factory=dict_row) as cursor:
         cells = cursor.execute(
             "SELECT c.* FROM cells c JOIN source_cells sc USING (issuer_id, permit_type) "
@@ -559,17 +594,45 @@ def refresh_cells(connection: Connection, source_id: str) -> None:
         groups: dict[tuple[str, str], list[dict[str, Any]]] = {}
         for row in contributions:
             groups.setdefault((row["issuer_id"], row["permit_type"]), []).append(row)
+        gaps_by_cell: dict[tuple[str, str], dict[str, Any]] = {}
+        blocked_cells = set()
+        for row in cursor.execute(
+            "SELECT sc.issuer_id, sc.permit_type, s.source_id, s.status, latest.missing_items "
+            "FROM source_cells affected JOIN source_cells sc USING (issuer_id, permit_type) "
+            "JOIN sources s ON s.source_id=sc.source_id "
+            "LEFT JOIN LATERAL (SELECT details->'missing_items' AS missing_items FROM completeness_checks "
+            " WHERE source_id=s.source_id AND check_name='task_states' ORDER BY check_id DESC LIMIT 1) "
+            " latest ON true "
+            "WHERE affected.source_id=%s AND (s.status='blocked' OR (s.status IN ('active','done','broken','gone') "
+            "AND jsonb_array_length(latest.missing_items)>0 AND NOT EXISTS "
+            "(SELECT 1 FROM tasks WHERE source_id=s.source_id AND status IN ('ready','running')))) "
+            "ORDER BY s.source_id",
+            (source_id,),
+        ):
+            key = (row["issuer_id"], row["permit_type"])
+            if row["status"] == "blocked":
+                blocked_cells.add(key)
+            else:
+                gaps_by_cell.setdefault(key, {})[row["source_id"]] = row[
+                    "missing_items"
+                ]
         for cell in cells:
             evidence = cell["evidence"]
             owned = "tier1" in evidence
+            key = (cell["issuer_id"], cell["permit_type"])
+            missing = gaps_by_cell.get(key, {})
             if (
                 cell["status"] in {"received", "not_public", "not_applicable"}
+                or cell["status"] == "blocked"
+                and key in blocked_cells
+                and missing
                 or cell["status"] == "covered"
                 and not owned
+                and not missing
             ):
                 continue
-            rows = groups.get((cell["issuer_id"], cell["permit_type"]), [])
-            if not rows and not owned:
+            rows = groups.get(key, [])
+            if not rows and not owned and not missing:
                 continue
             ranges: list[tuple[date, date]] = []
             for row in rows:
@@ -591,6 +654,11 @@ def refresh_cells(connection: Connection, source_id: str) -> None:
             )
             if gaps:
                 evidence["tier1"]["history_gaps"] = gaps
+            if missing:
+                evidence["tier1"]["missing_items"] = missing
+                gaps.append(
+                    "Some items could not be collected. See tier1.missing_items."
+                )
             single_range = len(ranges) == 1
             is_covered = single_range and not gaps
             reason = None

@@ -1,13 +1,21 @@
 """F1 publishes the sources and service areas recorded in reviewed YAML."""
 
-from permits.core.models import Outcome, ProbeResult, Result, Source, Task, TaskSpec
+from permits.core.models import (
+    BuiltinFinder,
+    Outcome,
+    ProbeResult,
+    Result,
+    Source,
+    Task,
+    TaskSpec,
+)
 from permits.core.source_registry import RegistryEntry
 from permits.fetch.fetcher import Fetcher
 
 
 class RegistryFinder:
-    platform = "finder-registry"
-    version = "1"
+    platform = BuiltinFinder.REGISTRY.value
+    version = "2"
     host = "localhost"
 
     def __init__(self, entries: list[RegistryEntry]) -> None:
@@ -21,6 +29,7 @@ class RegistryFinder:
             TaskSpec(
                 "registry_entry",
                 entry.model_dump(mode="json"),
+                scope="item",
                 lane="discovery",
                 host=self.host,
                 priority=50,

@@ -261,6 +261,7 @@ def test_missing_issue_date_schedules_detail_without_inline_fetch(task):
     assert len(fetch.calls) == 2
     assert len(result.next_tasks) == 1
     child = result.next_tasks[0]
+    assert child.scope == "item"
     assert child.kind == "detail"
     detail = replace(task, kind="detail", params=child.params)
     detail_result = energov.run(
@@ -368,6 +369,7 @@ def test_probe_rejects_unconfigured_javascript_shell():
 def test_monthly_plan_clips_to_cutoff(source, monkeypatch):
     monkeypatch.setenv("BACKFILL_AS_OF", "2020-02-02")
     tasks = energov.plan(source)
+    assert all(spec.scope == "item" for spec in tasks)
     assert [task.params for task in tasks] == [
         {"from": "2020-01-01", "to": "2020-01-31", "module": "permit"},
         {"from": "2020-02-01", "to": "2020-02-02", "module": "permit"},

@@ -133,3 +133,111 @@ def test_reaped_claim_never_counts_as_completed(worker):
         dispatch(worker)
     assert REGISTRY.get_sample_value(metric, labels) == before
     assert [entry["event"] for entry in logs] == ["lease_lost"]
+
+
+@pytest.mark.parametrize("stage", ["claim", "dispatch", "finish"])
+def test_worker_serves_after_error(worker, stage):
+    first, queue, stopping, connector = worker
+    second = Mock(spec=Task, task_id=18, worker_id=first.worker_id, lane=first.lane)
+    second.source = first.source
+    error = RuntimeError(f"injected {stage} error")
+    claims = iter([error if stage == "claim" else first, second])
+    backoff = Mock(return_value=False)
+    stopping.wait = backoff
+    waits_before_next_claim = []
+
+    def claim(**kwargs):
+        entry = next(claims)
+        if entry is second:
+            waits_before_next_claim.append(backoff.call_count)
+            stopping.set()
+        if isinstance(entry, Exception):
+            raise entry
+        return entry
+
+    queue.claim.side_effect = claim
+    done = Result(Outcome.DONE)
+    connector.run.side_effect = [error, done] if stage == "dispatch" else [done, done]
+    queue.finish.side_effect = [error, True] if stage == "finish" else [True, True]
+    metric = "permits_worker_errors_total"
+    labels = {"lane": first.lane}
+    before = REGISTRY.get_sample_value(metric, labels) or 0
+    with capture_logs() as logs:
+        run_worker(
+            first.lane,
+            first.worker_id,
+            queue,
+            {"mock": connector},
+            lambda *_: nullcontext(None),
+            stopping,
+        )
+
+    assert queue.finish.call_args.args == (second, done)
+    if stage == "dispatch":
+        failed_task, retry = queue.finish.call_args_list[0].args
+        assert failed_task is first and retry.outcome is Outcome.RETRY
+    backoff.assert_called_once()
+    assert waits_before_next_claim == [1]
+    assert backoff.call_args.args[0] > 0
+    assert REGISTRY.get_sample_value(metric, labels) == before + 1
+    errors = [entry for entry in logs if entry["log_level"] in {"exception", "error"}]
+    assert [entry["task_id"] for entry in errors] == [
+        None if stage == "claim" else first.task_id
+    ]
+
+
+def test_running_discovery_worker_picks_up_new_route(worker, monkeypatch):
+    task, queue, stopping, connector = worker
+    time = 0
+    ready = []
+
+    def reconcile():
+        if time:
+            ready.append(task)
+        return len(ready)
+
+    def claim(**kwargs):
+        if ready:
+            stopping.set()
+            return ready.pop()
+        return None
+
+    def wait_for_route(seconds):
+        nonlocal time
+        assert time == 0, "worker did not pick up the pending route"
+        time = 3600
+
+    monkeypatch.setattr("permits.worker.runtime.monotonic", lambda: time)
+    stopping.wait = wait_for_route
+    queue.reconcile_rediscovery.side_effect = reconcile
+    queue.claim.side_effect = claim
+    connector.run.return_value = Result(Outcome.DONE)
+    run_worker(
+        task.lane,
+        task.worker_id,
+        queue,
+        {"mock": connector},
+        lambda *_: nullcontext(None),
+        stopping,
+    )
+    queue.finish.assert_called_once_with(task, Result(Outcome.DONE))
+    queue.reconcile_candidates.assert_called_with(deferred_only=True)
+
+
+def test_stop_during_queue_reconnect_exits_before_claim(worker):
+    task, queue, stopping, connector = worker
+
+    def reconnect():
+        stopping.set()
+        return queue
+
+    run_worker(
+        "http",
+        task.worker_id,
+        queue,
+        {"mock": connector},
+        lambda *_: nullcontext(None),
+        stopping,
+        refresh_queue=reconnect,
+    )
+    queue.claim.assert_not_called()

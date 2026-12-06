@@ -48,7 +48,7 @@ from permits.fetch.errors import BlockedError, ShapeError
 from permits.fetch.fetcher import Fetcher
 
 platform = "opengov"
-version = "2"
+version = "3"
 _MAX_RESULTS = 50_000
 _JS_REQUIRED = re.compile(
     r"(?:enable javascript|javascript (?:is )?required|requires javascript)",
@@ -375,6 +375,7 @@ def plan(source: Source) -> list[TaskSpec]:
                         "to": window.end.isoformat(),
                     },
                     host=source.host,
+                    scope="item",
                 )
             )
     return specs
@@ -626,6 +627,7 @@ def _observed_details(
                 "required_fields": list(need.fields),
             },
             host=urlsplit(links[need.record_id]).hostname,
+            scope="item",
             priority=task.priority,
         )
         for need in needs

@@ -86,6 +86,8 @@ def test_pagination_schedules_one_child_with_page_local_count(task, open_portal)
     assert result.outcome is Outcome.DONE and result.saved_count == 2
     assert result.expected_count is None
     (child,) = result.next_tasks
+    assert html_table.plan(task.source)[0].scope == "source"
+    assert child.scope == "item"
     assert (
         child.kind == "page"
         and child.host == "portal.test"

@@ -9,7 +9,7 @@ from typing import BinaryIO
 from urllib.parse import urlsplit
 
 from permits.connectors.probes import probe_socrata
-from permits.connectors.window import Window, run_window
+from permits.connectors.window import Window, run_window, split_window
 from permits.core.config import load_settings
 from permits.core.models import (
     Outcome,
@@ -24,7 +24,7 @@ from permits.fetch.errors import ShapeError
 from permits.fetch.fetcher import Fetcher
 
 platform = "socrata"
-version = "1"
+version = "2"
 
 
 def _rows(body: BinaryIO) -> list[Params]:
@@ -191,7 +191,7 @@ def plan(source: Source) -> list[TaskSpec]:
 
 def run(task: Task, fetch: Fetcher) -> Result:
     """Save and validate one slice for Socrata datasets."""
-    if task.kind != "window":
+    if task.kind not in {"window", "export"}:
         raise ShapeError(f"Unsupported Socrata task kind: {task.kind}")
     try:
         window = Window.from_params(task.params)
@@ -199,4 +199,31 @@ def run(task: Task, fetch: Fetcher) -> Result:
         return Result(Outcome.BROKEN, note=f"Invalid Socrata date window: {error}")
     if window.end > load_settings().backfill_as_of:
         return Result(Outcome.BROKEN, note="Socrata task window exceeds BACKFILL_AS_OF")
-    return run_window(task, fetch, _portal(task.source.config))
+    portal = _portal(task.source.config)
+    if task.kind == "export":
+        if task.expected_count is None:
+            raise ShapeError("Socrata export requires the parent count")
+        portal.total = count = task.expected_count
+    else:
+        count = portal.count(fetch, window)
+    if task.scope == "source" and portal.page_size <= count <= portal.max_results:
+        reason = f"{count} rows require a paginated export"
+        if count > portal.page_size and window.start != window.end:
+            return split_window(task, window, count, reason)
+        return Result(
+            Outcome.SPLIT,
+            next_tasks=[
+                TaskSpec(
+                    "export",
+                    task.params,
+                    scope="item",
+                    lane=task.lane,
+                    host=task.host,
+                    priority=task.priority,
+                    expected_count=count,
+                )
+            ],
+            expected_count=count,
+            note=reason,
+        )
+    return run_window(task, fetch, portal, count=count)

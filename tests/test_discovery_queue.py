@@ -1,9 +1,15 @@
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import date
+from time import monotonic
 
+import psycopg
 import pytest
 from psycopg.rows import class_row
+from typer.testing import CliRunner
 
+from permits.cli import app
+from permits.cli.source_operations import get_source
 from permits.core.models import (
     Candidate,
     Outcome,
@@ -12,6 +18,7 @@ from permits.core.models import (
     TaskSpec,
     Verification,
 )
+from permits.db.discovery import verifier_source
 from permits.db.queue import Queue
 
 pytest_plugins = ("test_migrations",)
@@ -27,6 +34,55 @@ def discovery_queue(db):
     db.commit()
     db.autocommit = True
     return Queue(db, max_claim_seconds=600, backfill_as_of=CUTOFF)
+
+
+@pytest.mark.parametrize("legacy_kind", [None, "obsolete_search"])
+def test_discover_run_registers_routes_and_picks_up_original_loss_once(
+    discovery_queue, db, database_url, monkeypatch, legacy_kind
+):
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    finder = "finder-socrata-catalog"
+    db.execute(
+        "INSERT INTO sources(source_id,platform,config) VALUES (%s,%s,"
+        "jsonb_build_object('issuer_task',jsonb_build_object('kind',%s::text,'host','catalog.test')))",
+        (finder, finder, legacy_kind),
+    )
+    discovery_queue.enqueue(get_source(db, "portal"), [TaskSpec("listing", {})])
+    lost = discovery_queue.claim("http", "collector")
+    assert discovery_queue.finish(lost, Result(Outcome.GONE, note="HTTP 404"))
+    assert (
+        db.execute(
+            "SELECT kind FROM tasks WHERE parent_task_id=%s", (lost.task_id,)
+        ).fetchall()
+        == []
+    )
+    (episode,) = db.execute(
+        "SELECT episode_id::text FROM pending_rediscovery"
+    ).fetchone()
+    db.execute(
+        """INSERT INTO sources(source_id,platform,config) VALUES
+        ('finder-arcgis-hub','finder-arcgis-hub',
+         '{"issuer_task":{"kind":"issuer_search","host":"configured.test"}}')"""
+    )
+
+    for _ in range(2):
+        result = CliRunner().invoke(app, ["discover", "run", "--finder", finder])
+        assert result.exit_code == 0, result.output or result.exception
+        jobs = db.execute(
+            "SELECT source_id,parent_task_id,params->>'issuer_id',params->>'rediscovery_id',scope "
+            "FROM tasks WHERE kind='issuer_search' ORDER BY source_id"
+        ).fetchall()
+        routes = db.execute(
+            "SELECT source_id FROM sources WHERE config ? 'issuer_task' ORDER BY source_id"
+        ).fetchall()
+        assert finder in [source for (source,) in routes]
+        assert jobs == [
+            (source, lost.task_id, "city", episode, "item") for (source,) in routes
+        ]
+        assert db.execute("SELECT count(*) FROM pending_rediscovery").fetchone() == (0,)
+        assert db.execute(
+            "SELECT host FROM tasks WHERE source_id='finder-arcgis-hub' AND kind='issuer_search'"
+        ).fetchone() == ("configured.test",)
 
 
 def find(queue, db, candidate, *, index=1):
@@ -62,6 +118,7 @@ def test_candidate_enqueues_one_verification_with_snapshot(discovery_queue, db):
     assert db.execute("SELECT status FROM cells").fetchone() == ("searching",)
     assert task.source_id == "discovery-verify"
     assert task.kind == "verify"
+    assert task.scope == "item"
     assert task.host == "data.test"
     assert task.params == {
         "candidate_id": 1,
@@ -160,6 +217,9 @@ def test_candidate_failures_keep_shared_verifier_active(discovery_queue, db, out
         task = replace(task, attempts=task.max_attempts)
     assert discovery_queue.finish(task, Result(outcome, note="Probe failed"))
     assert db.execute(
+        "SELECT status FROM tasks WHERE task_id=%s", (task.task_id,)
+    ).fetchone() == ("dead",)
+    assert db.execute(
         "SELECT status FROM sources WHERE source_id = 'discovery-verify'"
     ).fetchone() == ("active",)
     assert db.execute("SELECT status FROM candidates").fetchone() == (
@@ -220,6 +280,7 @@ def test_reconcile_pre_upgrade_candidates_is_idempotent(discovery_queue, db):
     db.execute(
         "INSERT INTO candidates (url, finder) VALUES ('https://legacy.test/permits', 'catalog')"
     )
+    assert discovery_queue.reconcile_candidates(deferred_only=True) == 0
     assert discovery_queue.reconcile_candidates() == 1
     assert discovery_queue.reconcile_candidates() == 0
     task = discovery_queue.claim("discovery", "verifier")
@@ -227,6 +288,87 @@ def test_reconcile_pre_upgrade_candidates_is_idempotent(discovery_queue, db):
     assert task.params["config"] == {}
     assert task.params["cells"] == []
     assert task.host == "legacy.test"
+
+
+@pytest.mark.parametrize("hold", ["paused", "broken"])
+def test_held_verifier_preserves_finder_evidence_and_parent(discovery_queue, db, hold):
+    verifier_source(db)
+    db.execute(
+        "UPDATE sources SET status=%s WHERE source_id='discovery-verify'", (hold,)
+    )
+    observed = candidate()
+    find(discovery_queue, db, observed)
+    parent, status = db.execute(
+        "SELECT task_id,status FROM tasks WHERE kind='find'"
+    ).fetchone()
+    assert status == "done"
+    assert db.execute("SELECT status FROM candidates").fetchone() == ("new",)
+    assert discovery_queue.reconcile_candidates() == 0
+    assert db.execute("SELECT count(*) FROM tasks WHERE kind='verify'").fetchone() == (
+        0,
+    )
+    db.execute(
+        "UPDATE issuers SET name='Changed publisher name' WHERE issuer_id='city'"
+    )
+    find(discovery_queue, db, candidate(config={"other": True}), index=2)
+    db.execute("UPDATE sources SET status='active' WHERE source_id='discovery-verify'")
+    restarted = Queue(db, max_claim_seconds=600, backfill_as_of=CUTOFF)
+    assert restarted.reconcile_candidates(deferred_only=hold == "paused") == 1
+    assert restarted.reconcile_candidates() == 0
+    assert db.execute(
+        "SELECT pending_verification,pending_parent_task_id FROM candidates"
+    ).fetchone() == (None, None)
+    job = restarted.claim("discovery", "verifier")
+    assert job.parent_task_id == parent
+    assert job.params == {
+        "candidate_id": 1,
+        "url": observed.url,
+        "finder": observed.finder,
+        "issuer_id": "city",
+        "issuer_name": "Test City",
+        "issuer_kind": "municipality",
+        "platform_guess": "socrata",
+        "config": observed.config,
+        "cells": [["city", "test_type"]],
+    }
+    assert job.host == "data.test"
+
+
+def test_finder_observes_concurrent_verifier_pause_after_lock(
+    discovery_queue, db, database_url
+):
+    verifier_source(db)
+    discovery_queue.enqueue(
+        get_source(db, "portal"), [TaskSpec("find", {}, lane="discovery")]
+    )
+    task = discovery_queue.claim("discovery", "finder")
+    with (
+        psycopg.connect(database_url, autocommit=True) as conn,
+        ThreadPoolExecutor(1) as pool,
+    ):
+        with db.transaction():
+            db.execute(
+                "UPDATE sources SET status='paused' WHERE source_id='discovery-verify'"
+            )
+            queue = Queue(conn, max_claim_seconds=600)
+            future = pool.submit(
+                queue.finish, task, Result(Outcome.DONE, candidates=[candidate()])
+            )
+            deadline = monotonic() + 10
+            while not db.execute(
+                "SELECT pg_backend_pid()=ANY(pg_blocking_pids(%s))",
+                (conn.info.backend_pid,),
+            ).fetchone()[0]:
+                assert monotonic() < deadline, (
+                    "Finder never waited for the verifier lock"
+                )
+        assert future.result(timeout=10)
+    assert db.execute("SELECT pending_parent_task_id FROM candidates").fetchone() == (
+        task.task_id,
+    )
+    assert db.execute("SELECT count(*) FROM tasks WHERE kind='verify'").fetchone() == (
+        0,
+    )
 
 
 def test_retired_cells_are_not_linked_or_updated(discovery_queue, db):
@@ -377,7 +519,11 @@ def test_capped_search_keeps_page_and_other_queries_runnable(discovery_queue, db
         source,
         [
             TaskSpec(
-                "issuer_search", {"query": query}, lane="discovery", priority=priority
+                "issuer_search",
+                {"query": query},
+                lane="discovery",
+                priority=priority,
+                scope="item",
             )
             for priority, query in enumerate(("capped", "other"))
         ],
@@ -389,7 +535,6 @@ def test_capped_search_keeps_page_and_other_queries_runnable(discovery_queue, db
             Outcome.BROKEN,
             note="Catalog limit reached",
             candidates=[candidate()],
-            failure_scope="task",
         ),
     )
     assert db.execute(

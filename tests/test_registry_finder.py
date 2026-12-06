@@ -1,4 +1,5 @@
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 import yaml
@@ -36,6 +37,10 @@ def test_registry_reads_only_reviewed_federal_and_state_yaml(tmp_path):
         (state["issuer_id"], "building"),
     ]
     assert entries[0].candidate().finder == RegistryFinder.platform
+    assert [spec.scope for spec in RegistryFinder(entries).plan(Mock())] == [
+        "item",
+        "item",
+    ]
 
 
 @pytest.mark.parametrize(

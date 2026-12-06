@@ -32,6 +32,8 @@ def add_source(db: Connection, entry: RegistryEntry, queue: Queue) -> str:
     if entry.platform not in build_registry():
         raise ValueError(f"Unsupported platform {entry.platform}")
     with db.transaction():
+        verifier = verifier_source(db)
+        get_source(db, verifier.source_id, lock=True)
         publisher = db.execute(
             "SELECT issuer_id FROM issuers WHERE issuer_id=%s FOR UPDATE",
             (entry.issuer_id,),
@@ -95,7 +97,7 @@ def add_source(db: Connection, entry: RegistryEntry, queue: Queue) -> str:
             spec = replace(
                 spec, params=spec.params | {"declaration_revision": previous_id}
             )
-            queue.enqueue(verifier_source(db), [spec])
+            queue.enqueue(verifier, [spec])
             db.execute(
                 "UPDATE candidates SET status='new', reject_reason=NULL WHERE candidate_id=%s",
                 (candidate_id,),
@@ -108,7 +110,7 @@ def add_source(db: Connection, entry: RegistryEntry, queue: Queue) -> str:
             raise ValueError(
                 "Candidate was concurrently created; inspect its declaration before retrying"
             )
-        queue.enqueue(verifier_source(db), specs)
+        queue.enqueue(verifier, specs)
         return f"discovery-{specs[0].params['candidate_id']}"
 
 
@@ -121,6 +123,7 @@ def verify_source(db: Connection, source_id: str) -> str:
         )
     candidate_id = int(match[1])
     with db.transaction():
+        verifier = get_source(db, "discovery-verify", lock=True)
         db.execute(
             "SELECT i.issuer_id FROM issuers i JOIN candidates c USING (issuer_id) "
             "WHERE c.candidate_id=%s FOR UPDATE OF i",
@@ -145,10 +148,12 @@ def verify_source(db: Connection, source_id: str) -> str:
             raise ValueError(f"Unknown candidate for {source_id}")
         if row[0] == "verified":
             return "verified"
+        if verifier.status != "active":
+            raise ValueError(f"Cannot retry verification on {verifier.status} source")
         db.execute(
             "UPDATE tasks SET status='ready', attempts=0, next_attempt_at=now(), "
             "worker_id=NULL, lease_until=NULL, claim_deadline=NULL, finished_at=NULL, "
-            "outcome=NULL, last_error=NULL WHERE task_id=%s",
+            "outcome=NULL, last_error=NULL, plain_403_count=0, stopped_by_task_id=NULL WHERE task_id=%s",
             (task_id,),
         )
         db.execute(
@@ -177,11 +182,8 @@ def plan_source(db: Connection, source_id: str, queue: Queue, cutoff: date) -> i
             "UPDATE sources SET date_to=%s WHERE source_id=%s",
             (source.date_to, source_id),
         )
-        inserted = queue.enqueue(source, specs)
+        inserted = queue.enqueue(source, specs, reopen_done=True)
         if inserted and source.status == "done":
-            db.execute(
-                "UPDATE sources SET status='active' WHERE source_id=%s", (source_id,)
-            )
             from permits.checks.tier1 import refresh_cells
 
             refresh_cells(db, source_id)
@@ -193,21 +195,30 @@ def set_source_paused(
     source_id: str,
     *,
     paused: bool,
+    reason: str | None = None,
     empty_month_neighbor_threshold: int = DEFAULT_EMPTY_MONTH_NEIGHBOR_THRESHOLD,
 ) -> str:
-    """Pause future claims; resume only a deliberately paused source."""
+    """Change claim eligibility and attach an operator reason to the status event."""
     with db.transaction():
         source = get_source(db, source_id, lock=True)
         if paused and source.status not in {"active", "paused"}:
             raise ValueError(f"Cannot pause {source.status} source")
-        if not paused and source.status not in {"active", "paused", "broken"}:
-            raise ValueError(
-                f"Cannot resume {source.status} source; repair and verify first"
-            )
+        if not paused and source.status == "done":
+            raise ValueError("Cannot resume done source; reopen the intended tasks")
+        reason = reason.strip() if reason else None
+        if not paused and source.status in {"gone", "blocked"} and not reason:
+            raise ValueError(f"Cannot resume {source.status} source without --reason")
+        status = "paused" if paused else "active"
         db.execute(
             "UPDATE sources SET status=%s WHERE source_id=%s",
-            ("paused" if paused else "active", source_id),
+            (status, source_id),
         )
+        if reason and source.status != status:
+            db.execute(
+                "UPDATE ops_source_events SET reason=%s WHERE event_id=("
+                "SELECT max(event_id) FROM ops_source_events WHERE source_id=%s)",
+                (reason, source_id),
+            )
         if not paused:
             terminal = db.execute(
                 "SELECT count(*), count(*) FILTER (WHERE status IN ('ready', 'running')) "

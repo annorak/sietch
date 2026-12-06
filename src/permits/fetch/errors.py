@@ -20,6 +20,10 @@ class RateLimitedError(TemporaryError):
     """A 429 or 503 response eligible for Retry-After handling."""
 
 
+class PlainForbiddenError(TemporaryError):
+    """A 403 response with no recognized login or challenge page."""
+
+
 class BlockedError(Exception):
     """Authentication, authorization or CAPTCHA prevents public access."""
 

@@ -70,6 +70,24 @@ def test_no_tasks_does_not_pass():
     assert not any(result.passed for result in checks([]).values())
 
 
+def test_task_states_distinguishes_missing_items_from_cancelled_siblings():
+    tasks = [
+        task(
+            1, status="dead", scope="item", outcome="retry", last_error="lease expired"
+        ),
+        task(2, status="dead", scope="item", outcome=None, stopped_by_task_id=1),
+        task(3, status="dead", scope="item", outcome=None, last_error="source_stopped"),
+    ]
+    verdict = checks(tasks)["task_states"]
+    assert not verdict.passed
+    assert verdict.details["unresolved_task_ids"] == [1, 2, 3]
+    assert verdict.details["excluded_by_reason"] == {
+        "exhausted": 1,
+        "source_stopped": 2,
+    }
+    assert [row["task_id"] for row in verdict.details["missing_items"]] == [1]
+
+
 def test_long_pagination_chain_completes_without_recursive_partition_checks():
     pages = [
         task(
@@ -187,6 +205,82 @@ def test_paused_source_is_not_completed(db):
     results = run_tier1(db, "portal")
     assert not all(result.passed for result in results)
     assert db.execute("SELECT status FROM sources").fetchone() == ("paused",)
+
+
+@pytest.mark.parametrize("outcome", [Outcome.BROKEN, Outcome.GONE, Outcome.BLOCKED])
+def test_item_escalation_preserves_cell_gaps_and_source_verdict(db, outcome):
+    from permits.checks.tier1 import refresh_cells
+    from permits.cli.recovery import recover_tasks
+    from permits.cli.source_operations import set_source_paused
+
+    db.execute(
+        "UPDATE sources SET host='example.test', date_from='2020-01-01', date_to='2020-01-12'"
+    )
+    db.execute(
+        "INSERT INTO cells(issuer_id,permit_type,status) VALUES ('city','test_type','searching')"
+    )
+    db.execute("INSERT INTO source_cells VALUES ('portal','city','test_type')")
+    queue = Queue(db, max_claim_seconds=3600, on_source_finished=run_tier1)
+    with db.cursor(row_factory=class_row(Source)) as cur:
+        source = cur.execute(
+            "SELECT * FROM sources WHERE source_id='portal'"
+        ).fetchone()
+    windows = [
+        TaskSpec(
+            "window",
+            {"from": f"2020-01-{day:02}", "to": f"2020-01-{day:02}"},
+            priority=day,
+            scope="item",
+        )
+        for day in range(1, 13)
+    ]
+    queue.enqueue(source, windows)
+    assert queue.finish(
+        queue.claim("http", "worker"),
+        Result(Outcome.DONE, saved_count=1, expected_count=1),
+    )
+    missing = []
+    for _ in range(10):
+        failed = queue.claim("http", "worker")
+        missing.append(failed.task_id)
+        assert queue.finish(failed, Result(outcome, note="item unavailable"))
+    assert db.execute(
+        "SELECT status FROM sources WHERE source_id='portal'"
+    ).fetchone() == (outcome.value,)
+
+    def check_cell():
+        return db.execute(
+            "SELECT status,covered_from,covered_to,evidence #> '{tier1,missing_items,portal}' FROM cells"
+        ).fetchone()
+
+    if outcome is Outcome.BLOCKED:
+        assert check_cell()[0] == "blocked"
+        assert db.execute("SELECT count(*) FROM records_requests").fetchone() == (1,)
+        set_source_paused(
+            db, "portal", paused=False, reason="Publisher restored access"
+        )
+        assert check_cell()[0] == "partial"
+        return
+    status, start, end, items = check_cell()
+    assert (status, start, end) == ("partial", None, None)
+    assert [item["task_id"] for item in items] == missing
+    # A later check of another source sharing this cell keeps both contributions.
+    db.execute(
+        "INSERT INTO sources(source_id,issuer_id,platform,config,status,date_from,date_to) "
+        "VALUES ('other','city','socrata','{}','done','2021-01-01','2021-01-31')"
+    )
+    db.execute("INSERT INTO source_cells VALUES ('other','city','test_type')")
+    refresh_cells(db, "other")
+    assert check_cell() == ("partial", date(2021, 1, 1), date(2021, 1, 31), items)
+    set_source_paused(
+        db, "portal", paused=False, reason="Publisher repaired the archive"
+    )
+    assert recover_tasks(db, task_id=missing[0]) == missing[:1]
+    assert queue.finish(
+        queue.claim("http", "worker"),
+        Result(Outcome.DONE, saved_count=1, expected_count=1),
+    )
+    assert [item["task_id"] for item in check_cell()[3]] == missing[1:]
 
 
 def test_shared_coverage_is_recomputed_after_contributor_fails(db):

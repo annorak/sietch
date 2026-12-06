@@ -12,7 +12,11 @@ from psycopg.types.json import Jsonb
 from permits.core.config import Settings
 from permits.core.models import Source, TaskSpec
 from permits.core.source_registry import load_registry_entries
-from permits.db.discovery import verifier_source
+from permits.db.discovery import (
+    BUILTIN_FINDER_PLATFORMS,
+    ISSUER_ROUTE_SQL,
+    verifier_source,
+)
 from permits.db.queue import Queue
 from permits.discovery.finders import Finder
 from permits.discovery.finders.catalogs import catalog_finders
@@ -38,20 +42,28 @@ def discovery_finders(db: psycopg.Connection) -> list[Finder]:
 def _register_sources(
     db: psycopg.Connection, finders: list[Finder]
 ) -> dict[str, Source]:
+    for finder in finders:
+        if not finder.host or any(c.isspace() or c in "/?#@" for c in finder.host):
+            raise ValueError(
+                f"{finder.platform} requires a bare host for issuer_search"
+            )
     with db.transaction(), db.cursor(row_factory=class_row(Source)) as cursor:
-        verifier_source(db)
         cursor.executemany(
             "INSERT INTO sources (source_id, platform, config) VALUES (%s,%s,%s) "
-            "ON CONFLICT (source_id) DO NOTHING",
+            "ON CONFLICT (source_id) DO UPDATE SET config=sources.config || EXCLUDED.config "
+            "WHERE sources.platform=EXCLUDED.platform AND sources.issuer_id IS NULL "
+            f"AND {ISSUER_ROUTE_SQL} IS NOT TRUE",
             [
                 (
                     f.platform,
                     f.platform,
                     Jsonb({"issuer_task": {"kind": "issuer_search", "host": f.host}}),
+                    BUILTIN_FINDER_PLATFORMS,
                 )
-                for f in finders
+                for f in sorted(finders, key=lambda finder: finder.platform)
             ],
         )
+        verifier_source(db)
         sources = cursor.execute(
             "SELECT * FROM sources WHERE source_id = ANY(%s)",
             ([f.platform for f in finders],),
@@ -94,6 +106,7 @@ def _schedule(
         )
         sources = _register_sources(db, finders)
         recovered = queue.reconcile_candidates()
+        rediscovered = queue.reconcile_rediscovery()
         count = 0
         episode = str(uuid4()) if issuer_id is not None else None
         for finder in finders:
@@ -109,6 +122,7 @@ def _schedule(
                         {"issuer_id": issuer_id, "rediscovery_id": episode},
                         lane="discovery",
                         host=finder.host,
+                        scope="item",
                         priority=50
                         if finder.platform == RegistryFinder.platform
                         else 100,
@@ -124,7 +138,8 @@ def _schedule(
                 (issuer_id,),
             )
     typer.echo(
-        f"Planned {count} finder tasks. Recovered {recovered} pending verifications."
+        f"Planned {count} finder tasks. Recovered {recovered} pending verifications "
+        f"and {rediscovered} pending rediscovery episodes."
     )
 
 

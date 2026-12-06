@@ -155,7 +155,7 @@ class MockConnector:
     """Use the normal Fetcher, queue and split contracts against a local portal."""
 
     platform = "mock"
-    version = "2"
+    version = "3"
 
     def probe(self, url: str, fetch: Fetcher) -> ProbeResult:
         try:

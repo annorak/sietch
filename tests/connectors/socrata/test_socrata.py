@@ -9,6 +9,7 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
+from permits.checks.tier1 import evaluate_checks
 from permits.connectors import socrata
 from permits.core.models import Outcome
 from permits.fetch.errors import (
@@ -92,12 +93,62 @@ def portal(*, records=None, total=None, fault=None, truncate=False):
 
 @pytest.fixture
 def task(make_task):
-    return make_task(
+    window = make_task(
         "socrata",
         CONFIG,
         kind="window",
         params={"from": "2020-01-01", "to": "2020-01-02"},
     )
+    return replace(window, scope="item")
+
+
+@pytest.mark.parametrize(
+    "end,total", [("2020-01-01", 3), ("2020-01-02", 3), ("2020-01-02", 2)]
+)
+def test_counted_source_window_schedules_paginated_work_as_items(
+    task, open_portal, end, total
+):
+    root = replace(task, scope="source", params={"from": "2020-01-01", "to": end})
+    with open_portal(root, portal(records=RECORDS[:total])) as (fetch, _, _, calls):
+        result = socrata.run(root, fetch)
+    assert len(calls) == 1
+    assert result.outcome is Outcome.SPLIT and result.expected_count == total
+    assert all(spec.scope == "item" for spec in result.next_tasks)
+
+    def evidence(work, outcome):
+        return {
+            "task_id": work.task_id,
+            "parent_task_id": work.parent_task_id,
+            "kind": work.kind,
+            "params": work.params,
+            "status": outcome.outcome.value,
+            "expected_count": outcome.expected_count,
+            "saved_count": outcome.saved_count,
+            "month_counts": outcome.month_counts,
+        }
+
+    tasks = [evidence(root, result)]
+    for task_id, spec in enumerate(result.next_tasks, 2):
+        child = replace(
+            root,
+            task_id=task_id,
+            parent_task_id=root.task_id,
+            kind=spec.kind,
+            params=spec.params,
+            scope=spec.scope,
+            expected_count=spec.expected_count,
+        )
+        records = RECORDS[:total] if spec.params["from"] == "2020-01-01" else []
+        with open_portal(child, portal(records=records)) as (fetch, _, _, calls):
+            item = socrata.run(child, fetch)
+        if spec.kind == "export":
+            assert all(
+                "count(" not in call.request.url.params["$select"] for call in calls
+            )
+        assert item.outcome is Outcome.DONE
+        tasks.append(evidence(child, item))
+    checks = evaluate_checks(tasks, date(2020, 1, 1), date.fromisoformat(end))
+    assert all(check.passed for check in checks), checks
 
 
 def test_probe_reuses_metadata_and_coverage(task, open_portal):
@@ -116,6 +167,7 @@ def test_plan_clamps_to_cutoff_and_requires_reviewed_start(task, monkeypatch):
     monkeypatch.setenv("BACKFILL_AS_OF", "2020-01-10")
     specs = socrata.plan(task.source)
     assert len(specs) == 1
+    assert specs[0].scope == "source"
     assert specs[0].params == {"from": "2020-01-01", "to": "2020-01-10"}
     assert specs[0].host == task.source.host
     assert socrata.plan(replace(task.source, date_from=date(2020, 1, 11))) == []

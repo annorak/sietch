@@ -19,7 +19,7 @@ from permits.fetch.fetcher import Fetcher
 from permits.fetch.validators import validate_bulk_file
 
 platform = "bulk_file"
-version = "1"
+version = "2"
 
 
 def probe(url: str, fetch: Fetcher) -> ProbeResult:
@@ -67,7 +67,7 @@ def run(task: Task, fetch: Fetcher) -> Result:
         raise ShapeError("Bulk source starts after BACKFILL_AS_OF")
     if task.kind == "files":
         children = [
-            replace(spec, lane=task.lane, priority=task.priority)
+            replace(spec, scope="item", lane=task.lane, priority=task.priority)
             for spec in file_tasks(task.params)
         ]
         return Result(

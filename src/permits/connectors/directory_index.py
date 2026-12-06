@@ -16,7 +16,7 @@ from permits.fetch.fetcher import Fetcher
 from permits.fetch.validators import Validator, validate_bulk_file, validate_pdf
 
 platform = "directory_index"
-version = "1"
+version = "2"
 _FORMATS = {"pdf", "csv", "xls", "xlsx", "zip"}
 
 
@@ -123,6 +123,7 @@ def _children(
             continue
         children[path] = TaskSpec(
             kind="directory" if is_directory else "file",
+            scope="item",
             params={"url": target},
             host=urlsplit(target).hostname,
         )

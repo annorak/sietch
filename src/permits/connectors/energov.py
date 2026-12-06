@@ -23,7 +23,7 @@ from permits.fetch.fetcher import Fetcher
 from permits.fetch.validators import validate_access
 
 platform = "energov"
-version = "2"
+version = "3"
 
 
 _MODULES = {
@@ -313,6 +313,7 @@ def plan(source: Source) -> list[TaskSpec]:
                         "to": window.end.isoformat(),
                         "module": module,
                     },
+                    scope="item",
                     host=source.host,
                 )
             )
@@ -469,6 +470,7 @@ class Portal:
                                 "from": window.start.isoformat(),
                                 "to": window.end.isoformat(),
                             },
+                            scope="item",
                         )
                     )
                 seen.add(identity)

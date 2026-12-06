@@ -91,6 +91,8 @@ def test_package_splits_frozen_resource_snapshot(task, open_portal):
         result = ckan.run(task, fetch)
     assert result.outcome is Outcome.SPLIT
     assert result.note and len(result.next_tasks) == 2
+    assert ckan.plan(task.source)[0].scope == "source"
+    assert all(spec.scope == "item" for spec in result.next_tasks)
     assert result.saved_count is result.expected_count is None
     assert calls[0].request.url.params["id"] == "building-permits"
     assert [child.params for child in result.next_tasks] == [

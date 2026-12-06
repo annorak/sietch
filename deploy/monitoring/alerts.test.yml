@@ -1,6 +1,25 @@
 rule_files: [alerts.yml]
 evaluation_interval: 30s
 tests:
+  - name: recovered-worker-errors-raise-a-ticket
+    interval: 1m
+    input_series:
+      - series: permits_worker_errors_total{lane="http"}
+        values: 0 0 1 1 1 1 1 1 1
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: PermitsWorkerErrors
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: PermitsWorkerErrors
+        exp_alerts:
+          - exp_labels: {severity: ticket, owner: on-call, lane: http}
+            exp_annotations:
+              summary: A permit worker encountered an unexpected error
+              description: Inspect the worker logs for the failed operation and task ID.
+      - eval_time: 8m
+        alertname: PermitsWorkerErrors
+        exp_alerts: []
   - name: three-worker-restarts-trigger-a-page
     interval: 1m
     input_series:

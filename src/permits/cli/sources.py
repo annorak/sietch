@@ -143,13 +143,16 @@ def replan(ctx: typer.Context, source_id: str) -> None:
     _plan(ctx, source_id)
 
 
-def _pause(ctx: typer.Context, source_id: str, paused: bool) -> None:
+def _pause(
+    ctx: typer.Context, source_id: str, paused: bool, reason: str | None = None
+) -> None:
     try:
         with _connect(ctx) as db:
             status = set_source_paused(
                 db,
                 source_id,
                 paused=paused,
+                reason=reason,
                 empty_month_neighbor_threshold=ctx.obj.empty_month_neighbor_threshold,
             )
     except ValueError as error:
@@ -164,9 +167,15 @@ def pause(ctx: typer.Context, source_id: str) -> None:
 
 
 @sources_app.command("resume")
-def resume(ctx: typer.Context, source_id: str) -> None:
-    """Resume a paused or repaired broken source without retrying its tasks."""
-    _pause(ctx, source_id, False)
+def resume(
+    ctx: typer.Context,
+    source_id: str,
+    reason: Annotated[
+        str | None, typer.Option(help="Required for gone or blocked sources.")
+    ] = None,
+) -> None:
+    """Allow claims after review. Existing terminal tasks require an explicit retry."""
+    _pause(ctx, source_id, False, reason)
 
 
 @sources_app.command("show")

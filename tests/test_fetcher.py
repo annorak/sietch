@@ -24,6 +24,7 @@ from permits.fetch.errors import (
     BlockedError,
     GoneError,
     HostBusyError,
+    PlainForbiddenError,
     RateLimitedError,
     ShapeError,
     TemporaryError,
@@ -110,7 +111,7 @@ def test_catalog_key_is_scoped_to_search_and_removed_on_redirect(
     ("status", "error"),
     [
         (401, BlockedError),
-        (403, BlockedError),
+        (403, PlainForbiddenError),
         (404, GoneError),
         (410, GoneError),
         (429, RateLimitedError),
@@ -130,6 +131,34 @@ def test_http_errors(fetch, hosts, raw, staging, status, error):
     assert route.call_count == 1
     hosts.send_slot.assert_called_once_with(HOST)
     hosts.record_response.assert_called_once_with(HOST, succeeded=False)
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("html", "error", "reason"),
+    [
+        ("<html>Forbidden</html>", PlainForbiddenError, "HTTP 403"),
+        (
+            "<html><title>Service unavailable</title></html>",
+            PlainForbiddenError,
+            "HTTP 403",
+        ),
+        ('<html><input type="password"></html>', BlockedError, "password"),
+        (
+            '<html><script src="https://www.google.com/recaptcha/api.js"></script></html>',
+            BlockedError,
+            "CAPTCHA",
+        ),
+    ],
+)
+def test_forbidden_response_checks_access_before_classification(
+    fetch, raw, staging, html, error, reason
+):
+    with respx.mock() as router:
+        router.get(URL).respond(403, html=html)
+        with pytest.raises(error, match=reason):
+            fetch.get(URL)
     raw.put.assert_not_called()
     staging.insert.assert_not_called()
 

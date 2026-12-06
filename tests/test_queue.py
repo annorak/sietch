@@ -1,5 +1,6 @@
 import random
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import timedelta
 from itertools import pairwise
 from math import ceil
@@ -10,6 +11,7 @@ import psycopg
 import pytest
 from psycopg.types.json import Jsonb
 
+from permits.connectors import bulk_file
 from permits.core.models import Candidate, Outcome, Result, TaskSpec
 from permits.db.hosts import Hosts
 from permits.db.queue import Queue
@@ -67,6 +69,69 @@ def test_stale_worker_cannot_finish_after_reclaim(queue, database_url):
         ).fetchall() == [(current.task_id, "running", 2, "worker-b", None)]
         assert peer.execute("SELECT last_success_at FROM sources").fetchone() == (None,)
         assert peer.execute("SELECT consecutive_failures FROM hosts").fetchone() == (3,)
+
+
+def test_finish_matches_claim_to_the_locked_source(queue, db):
+    db.execute(
+        "INSERT INTO sources(source_id,platform,config) VALUES ('other','pdf_listing','{}')"
+    )
+    task = queue.claim("http", "worker")
+    wrong_source = replace(task, source=replace(task.source, source_id="other"))
+    assert not queue.finish(
+        wrong_source, Result(Outcome.BROKEN, note="missing listing")
+    )
+    assert db.execute("SELECT status FROM sources ORDER BY source_id").fetchall() == [
+        ("active",),
+        ("active",),
+    ]
+    assert queue.finish(task, Result(Outcome.DONE))
+
+
+def test_claim_shares_ordinary_completion_lock_and_skips_uncommitted_stop(
+    queue, db, database_url
+):
+    root = queue.claim("http", "listing")
+    queue.enqueue(
+        root.source, [TaskSpec("file", {"n": i}, scope="item") for i in range(3)]
+    )
+    db.execute(
+        "INSERT INTO sources(source_id,platform,config) VALUES ('other','pdf_listing','{}')"
+    )
+    db.execute(
+        "INSERT INTO tasks(source_id,kind,params,params_hash,host,priority) "
+        "VALUES ('other','page','{}','root','example.test',200)"
+    )
+    with psycopg.connect(database_url, autocommit=True) as peer, peer.transaction():
+        peer.execute(
+            "SELECT source_id FROM sources WHERE source_id='portal' FOR NO KEY UPDATE"
+        )
+        sibling = queue.claim("http", "download")
+        assert sibling.source_id == "portal"
+        assert Queue(peer, max_claim_seconds=3600).finish(
+            root, Result(Outcome.BROKEN, note="lost listing")
+        )
+        # A concurrent observer sees the old source until the entire stop commits.
+        assert db.execute(
+            "SELECT status FROM sources WHERE source_id='portal'"
+        ).fetchone() == ("active",)
+        assert (
+            db.execute(
+                "SELECT source_id FROM sources WHERE source_id='portal' FOR KEY SHARE SKIP LOCKED"
+            ).fetchone()
+            is None
+        )
+        assert queue.claim("http", "another").source_id == "other"
+        assert queue.claim("http", "extra") is None
+    assert db.execute(
+        "SELECT status FROM sources WHERE source_id='portal'"
+    ).fetchone() == ("broken",)
+    assert (
+        db.execute(
+            "SELECT status,stopped_by_task_id FROM tasks WHERE kind='file'"
+        ).fetchall()
+        == [("dead", root.task_id)] * 3
+    )
+    assert not queue.finish(sibling, Result(Outcome.DONE))
 
 
 @pytest.mark.parametrize("outcome", [Outcome.DONE, Outcome.SPLIT])
@@ -494,7 +559,10 @@ def test_blocked_creates_one_draft_per_linked_issuer(queue, db):
         queue.finish(task, Result(Outcome.BLOCKED, note="login required"))
 
     assert db.execute("SELECT status FROM sources").fetchone() == ("blocked",)
-    assert db.execute("SELECT status FROM tasks").fetchall() == [("blocked",)] * 2
+    assert db.execute("SELECT status FROM tasks ORDER BY task_id").fetchall() == [
+        ("blocked",),
+        ("dead",),
+    ]
     assert db.execute(
         "SELECT issuer_id, permit_type, status, reason FROM cells ORDER BY issuer_id, permit_type"
     ).fetchall() == [
@@ -590,8 +658,217 @@ def test_broken_notifies_once_and_pauses_source(queue, db, database_url):
     assert db.execute("SELECT status FROM sources").fetchone() == ("broken",)
     assert db.execute(
         "SELECT count(*) FROM tasks WHERE status = 'dead' AND last_error = 'missing permit field'"
-    ).fetchone() == (2,)
+    ).fetchone() == (1,)
     assert queue.claim("http", "next-worker") is None
+
+
+def test_tenth_matching_item_failure_escalates_once_and_success_resets(queue, db):
+    urls = [f"https://example.test/{i}.csv" for i in range(20)]
+    db.execute(
+        "UPDATE sources SET platform='bulk_file', config=%s", (Jsonb({"urls": urls}),)
+    )
+    db.execute("UPDATE tasks SET kind='files', params=%s", (Jsonb({"urls": urls}),))
+    root = queue.claim("http", "worker")
+    split = bulk_file.run(root, None)
+    assert queue.finish(root, split)
+    blocked = Result(Outcome.BLOCKED, note="login required")
+    for outcome in [Outcome.BLOCKED] * 9 + [Outcome.DONE] + [Outcome.BLOCKED] * 9:
+        task = queue.claim("http", "worker")
+        assert task is not None
+        assert queue.finish(
+            task, blocked if outcome is Outcome.BLOCKED else Result(outcome)
+        )
+        assert db.execute("SELECT status FROM sources").fetchone() == ("active",)
+        assert db.execute("SELECT count(*) FROM records_requests").fetchone() == (0,)
+    tenth = queue.claim("http", "worker")
+    assert queue.finish(tenth, blocked)
+    assert not queue.finish(tenth, blocked)
+    assert db.execute("SELECT status FROM sources").fetchone() == ("blocked",)
+    assert db.execute("SELECT count(*) FROM records_requests").fetchone() == (1,)
+
+    db.execute("UPDATE sources SET status='active'")
+    eleventh = replace(
+        split.next_tasks[0],
+        params={"url": "https://example.test/another.csv", "format": "csv"},
+    )
+    queue.enqueue(root.source, [eleventh])
+    assert queue.finish(queue.claim("http", "worker"), blocked)
+    assert db.execute("SELECT status FROM sources").fetchone() == ("active",)
+    assert db.execute("SELECT count(*) FROM records_requests").fetchone() == (1,)
+
+
+def test_failed_root_listing_closes_ready_and_running_siblings(queue, db):
+    db.execute("UPDATE sources SET platform='pdf_listing'")
+    db.execute(
+        "UPDATE tasks SET kind='page', params=%s",
+        (Jsonb({"url": "https://example.test/", "visited": []}),),
+    )
+    root = queue.claim("http", "listing")
+    queue.enqueue(
+        root.source,
+        [TaskSpec("file", {"url": f"https://example.test/{i}.pdf"}) for i in (1, 2)],
+    )
+    inflight = queue.claim("http", "download")
+    assert queue.finish(root, Result(Outcome.BROKEN, note="missing links"))
+    assert db.execute("SELECT status FROM sources").fetchone() == ("broken",)
+    assert db.execute(
+        "SELECT status, last_error FROM tasks WHERE task_id=%s", (root.task_id,)
+    ).fetchone() == ("dead", "missing links")
+    assert (
+        db.execute(
+            "SELECT status, last_error FROM tasks WHERE kind='file' ORDER BY task_id"
+        ).fetchall()
+        == [("dead", "source_stopped")] * 2
+    )
+    assert not queue.finish(inflight, Result(Outcome.DONE))
+    assert queue.claim("http", "download") is None
+
+
+def test_concurrent_matching_finishes_cross_threshold_once(queue, db, database_url):
+    root = queue.claim("http", "root")
+    assert queue.finish(root, Result(Outcome.DONE))
+    queue.enqueue(
+        root.source, [TaskSpec("file", {"n": n}, scope="item") for n in range(3)]
+    )
+    claims = [queue.claim("http", f"worker-{n}") for n in range(3)]
+    db.execute("UPDATE sources SET item_failure_kind='blocked', item_failure_count=8")
+
+    def finish(conn, index):
+        return Queue(conn, max_claim_seconds=3600).finish(
+            claims[index], Result(Outcome.BLOCKED, note="login required")
+        )
+
+    assert run_workers(2, database_url, finish) == [True, True]
+    assert not queue.finish(claims[2], Result(Outcome.DONE))
+    assert db.execute("SELECT status,item_failure_count FROM sources").fetchone() == (
+        "blocked",
+        10,
+    )
+    assert db.execute("SELECT count(*) FROM records_requests").fetchone() == (1,)
+    (trigger,) = db.execute(
+        "SELECT stopped_by_task_id FROM tasks WHERE task_id=%s", (claims[2].task_id,)
+    ).fetchone()
+    assert trigger in {claims[0].task_id, claims[1].task_id}
+
+
+def test_reaped_items_switch_streak_kind_and_stop_on_tenth_exhaustion(queue, db):
+    root = queue.claim("http", "root")
+    assert queue.finish(root, Result(Outcome.DONE))
+    queue.enqueue(
+        root.source, [TaskSpec("file", {"n": n}, scope="item") for n in range(11)]
+    )
+    db.execute("UPDATE sources SET item_failure_kind='gone', item_failure_count=9")
+    db.execute("UPDATE tasks SET max_attempts=1 WHERE kind='file'")
+    for index in range(10):
+        task = queue.claim("http", "worker")
+        assert task is not None
+        db.execute(
+            "UPDATE tasks SET lease_until=now() - interval '1 second' WHERE task_id=%s",
+            (task.task_id,),
+        )
+        assert queue.reap() == 1
+        assert db.execute(
+            "SELECT status,item_failure_kind,item_failure_count FROM sources"
+        ).fetchone() == (
+            "active" if index < 9 else "broken",
+            "exhausted",
+            index + 1,
+        )
+    assert db.execute(
+        "SELECT count(*) FROM tasks WHERE last_error='source_stopped'"
+    ).fetchone() == (1,)
+
+
+def test_non_403_retry_clears_access_streak_and_exhaustion_takes_remaining_budget(
+    queue, db
+):
+    root = queue.claim("http", "root")
+    assert queue.finish(
+        root, Result(Outcome.DONE, next_tasks=[TaskSpec("file", {}, scope="item")])
+    )
+    db.execute("UPDATE tasks SET max_attempts=4 WHERE kind='file'")
+    for observation in [True, True, False, True]:
+        task = queue.claim("http", "worker")
+        result = Result(
+            Outcome.RETRY,
+            note="HTTP 403" if observation else "timeout",
+            plain_403=observation,
+            retry_after_s=0,
+        )
+        assert queue.finish(task, result)
+        assert result.outcome is Outcome.RETRY
+    assert db.execute(
+        "SELECT status,plain_403_count,attempts FROM tasks WHERE kind='file'"
+    ).fetchone() == ("dead", 1, 4)
+    assert db.execute(
+        "SELECT status,item_failure_kind,item_failure_count FROM sources"
+    ).fetchone() == (
+        "active",
+        "exhausted",
+        1,
+    )
+
+
+def test_repeated_enqueue_and_stale_finish_preserve_source_scope_and_access_count(
+    queue, db
+):
+    root = queue.claim("http", "worker")
+    assert (
+        queue.enqueue(root.source, [TaskSpec(root.kind, root.params, scope="item")])
+        == 0
+    )
+    plain = Result(Outcome.RETRY, note="HTTP 403", plain_403=True, retry_after_s=0)
+    assert queue.finish(root, plain)
+    for attempt in (2, 3):
+        current = queue.claim("http", "worker")
+        assert current.scope == "source"
+        assert not queue.finish(root, plain)
+        assert current.plain_403_count == attempt - 1
+        assert queue.finish(current, plain)
+        assert plain.outcome is (Outcome.BLOCKED if attempt == 3 else Outcome.RETRY)
+    assert db.execute(
+        "SELECT status, attempts, plain_403_count FROM tasks"
+    ).fetchone() == (
+        "blocked",
+        3,
+        3,
+    )
+    assert db.execute("SELECT status FROM sources").fetchone() == ("blocked",)
+    assert db.execute("SELECT count(*) FROM records_requests").fetchone() == (1,)
+
+
+def test_gone_without_finder_is_dispatched_once_when_route_appears(
+    queue, db, database_url
+):
+    root = queue.claim("http", "worker")
+    assert queue.finish(root, Result(Outcome.GONE, note="HTTP 404"))
+    assert db.execute(
+        "SELECT status FROM sources WHERE source_id='portal'"
+    ).fetchone() == ("gone",)
+    episode, issuer, trigger = db.execute(
+        "SELECT episode_id, issuer_id, trigger_task_id FROM pending_rediscovery"
+    ).fetchone()
+    assert (issuer, trigger) == ("city", root.task_id)
+    db.execute(
+        "INSERT INTO sources(source_id,platform,config) VALUES ('legacy','catalog',%s)",
+        (Jsonb({"issuer_task": {"kind": "", "host": 1}}),),
+    )
+    assert queue.reconcile_rediscovery() == 0
+    db.execute(
+        "INSERT INTO sources(source_id, platform, config) VALUES ('finder', 'finder', %s)",
+        (Jsonb({"issuer_task": {"kind": "issuer_search", "host": "catalog.test"}}),),
+    )
+
+    def reconcile(conn, _):
+        return Queue(conn, max_claim_seconds=3600).reconcile_rediscovery()
+
+    assert sorted(run_workers(2, database_url, reconcile)) == [0, 1]
+    restarted = Queue(db, max_claim_seconds=3600)
+    assert restarted.reconcile_rediscovery() == 0
+    job = restarted.claim("discovery", "finder")
+    assert job.parent_task_id == root.task_id
+    assert job.params == {"issuer_id": "city", "rediscovery_id": str(episode)}
+    assert restarted.claim("discovery", "extra") is None
 
 
 @pytest.mark.usefixtures("queue")

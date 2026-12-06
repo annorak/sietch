@@ -697,14 +697,14 @@ Discovery finders (section 10) are written as connectors too. They run in the `d
 ```python
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol
 
 
 class Outcome(str, Enum):
     DONE = "done"  # slice fully saved and validated
     RETRY = "retry"  # temporary problem; try again later
     SPLIT = "split"  # too big; replaced by the smaller tasks in next_tasks
-    BLOCKED = "blocked"  # login page, CAPTCHA, 401/403: needs a records request
+    BLOCKED = "blocked"  # confirmed access barrier or third consecutive plain 403
     GONE = "gone"  # 404/410, dead domain, moved: needs rediscovery
     BROKEN = "broken"  # the page or API changed shape: the connector needs a fix
 
@@ -719,6 +719,7 @@ class TaskSpec:
     )
     priority: int = 100
     expected_count: int | None = None  # if the source already told us the slice size
+    scope: Literal["source", "item"] = "source"
 
 
 @dataclass
@@ -761,18 +762,30 @@ class Connector(Protocol):
 
 ### 9.3 What the framework does with each outcome
 
-| Outcome | Task becomes | Side effects |
+The connector sets the scope when it creates the task. A root listing represents the source. Each PDF linked on that listing represents one item. The queue applies one Strategy table keyed by the persisted scope and resolved outcome. A task keeps its scope across retries, duplicate enqueues, browser transfers and operator recovery. The [connector inventory](docs/connectors/README.md) lists the scope for each producer.
+
+| Outcome | Source-scoped task | Item-scoped task |
 |---|---|---|
-| `DONE` | `done` | Inserts `next_tasks`; updates `sources.last_success_at`; resets the host's failure counter |
-| `RETRY` | `ready` with `next_attempt_at` in the future, or `dead` after `max_attempts` | Uses `retry_after_s` if given (capped at 24 h), else the backoff schedule in 9.7 |
-| `SPLIT` | `split` (final) | Inserts children; the children must cover exactly the parent's slice, no gaps, no overlaps |
-| `BLOCKED` | `blocked` (final) | Marks the source and its linked cells `blocked`. Creates one draft per affected issuer, listing its permit types. |
-| `GONE` | `dead` | Marks the source `gone`. Queues one discovery task per configured finder for the publishing issuer. |
-| `BROKEN` | `dead` | Marks the source `broken`, preventing new claims. At commit, Postgres sends the task ID to listeners on `permits_source_broken`. |
+| `DONE` | Mark done, enqueue any child tasks, record success | Same, and clear the source's item failure streak |
+| `SPLIT` | Mark split and enqueue the children that cover the parent | Same, and clear the streak |
+| `RETRY` | Schedule another attempt, or mark dead at exhaustion | Same. Only exhaustion counts toward the source streak |
+| `BLOCKED` | Mark task and source blocked. Block the linked cells and draft one request per affected issuer | Mark the task dead with outcome blocked |
+| `GONE` | Mark the task dead and the source gone. Schedule rediscovery for its publisher | Mark the task dead with outcome gone |
+| `BROKEN` | Mark the task dead and the source broken. Notify `permits_source_broken` with the trigger task ID | Mark the task dead with outcome broken |
 
-Only a change in source status triggers new drafts, rediscovery tasks, or a notification. A blocked source with a known publisher and no linked cells produces a draft with an empty permit-type list. The coordinator supplies the law, channel, and requester before filing. Fill these fields on all drafts before downgrading below migration `0003_draft_request_metadata`.
+Each source counts consecutive terminal item failures of the same kind in commit order. A different kind starts a new streak at one. The tenth matching failure applies that source verdict once. Ten exhausted items stop the source as broken. An operator resume retains the streak. Ordinary retries, refunded claims, duplicate finishes and cancelled siblings do not count.
 
-To register a finder for issuer rediscovery, add `issuer_task` to its issuerless source configuration, for example `{"issuer_task": {"kind": "issuer_search", "host": "catalog.example.org"}}`. Each job carries `issuer_id` and a `rediscovery_id` shared by the jobs for that loss. For a known issuer, a missing or invalid route rolls back the finish. A disconnected alert listener can recover broken-task details from `tasks.outcome` and `tasks.last_error`.
+The source stop closes all ready and running siblings in the same transaction. Each cancelled sibling records `source_stopped` and the triggering task ID. Only a source transition applies its drafts, rediscovery or notification. A blocked source with a known publisher and no linked cells produces a draft with an empty permit-type list. The coordinator supplies the law, channel and requester before filing.
+
+The shared discovery verifier also records each candidate's access decision. A confirmed barrier on a candidate can block the cells named by that probe and draft a request under the discovery rules. A failed PDF download carries no such verification decision.
+
+If verification is on hold, a finder can still finish. Its new candidates retain the verification parameters and the originating task ID. Discovery enqueues that work when the verifier is active again.
+
+Configure a finder's route on its issuerless source, for example `{"issuer_task":{"kind":"issuer_search","host":"catalog.example.org"}}`. A source loss with a known publisher and no usable route creates a pending rediscovery episode. Discovery registration and the discovery worker pick up pending episodes. The jobs for one loss share a stable `rediscovery_id`. A loss without a publisher needs no rediscovery.
+
+The built-in finders accept `issuer_search` for a loss episode. Registration repairs an obsolete built-in task kind and preserves a valid configured route.
+
+Dead items remain visible in `permits tasks list --status dead` and fail Tier 1 `task_states`. When the source drains, its cells show partial coverage and list missing item IDs, parameters and reasons. A source that stops as broken or gone also contributes those gaps. A cell blocked by an access barrier keeps its blocked status. An operator can accept a failure episode at signoff. Acceptance preserves the missing-item evidence.
 
 ### 9.4 Example: date windows that split themselves
 
@@ -826,7 +839,7 @@ Connectors call `fetch.get(...)`, `fetch.post(...)`, or (browser lane only) `fet
 | 1. Reserve a slot | Asks Postgres for the next allowed send time for this host (9.7) and waits until then. If the wait would exceed 60 seconds, it gives the task back and postpones it without counting an attempt. |
 | 2. Send | Our User-Agent with a contact URL; connect timeout 10 s, read timeout 60 s; large files streamed to a temp file (30 minute cap); at most 5 redirects, final URL recorded. |
 | 3. Retry transport errors | Up to 2 quick retries for connection resets and timeouts, then raises a temporary error. |
-| 4. Classify | `2xx` continue. `401`/`403` blocked. `404`/`410` gone. `429`/`503` rate limited (read `Retry-After`). Other `5xx` temporary. |
+| 4. Classify | `2xx` continue. A 401, recognized login, challenge or robots denial is blocked. A plain 403 retries and resolves to blocked on its third consecutive observation on the same task. A 404 or 410 is gone. A 429 or 503 is rate limited (read `Retry-After`). Other 5xx responses are temporary. |
 | 5. Detect fake success | A `200` page that is really a login form, a CAPTCHA, or an error message is treated as blocked or temporary, not success. A "PDF" must start with `%PDF-`. JSON must have the expected keys. |
 | 6. Save | SHA-256 over the body; upload to `raw/sha256/<aa>/<hash>` with `If-None-Match: *`; `412` means it was already stored, which is success. |
 | 7. Stage | Insert a `fetch_staging` row (URL, params, status, headers, hash, size, task, connector version). |
@@ -837,7 +850,8 @@ Errors map to outcomes automatically, so connectors stay short:
 | Fetcher error | Outcome |
 |---|---|
 | `TemporaryError`, `RateLimitedError` | `RETRY` |
-| `BlockedError` (401, 403, login page, CAPTCHA) | `BLOCKED` |
+| `BlockedError` (401, confirmed access barrier) | `BLOCKED` |
+| Plain HTTP 403 | `RETRY` on the first two observations, subject to the attempt budget. The third resolves to `BLOCKED`. |
 | `GoneError` (404, 410, dead domain) | `GONE` |
 | `ShapeError` (missing fields, wrong content type, count mismatch) | `BROKEN` |
 | `HostBusyError` (the host's next free slot is more than 60 seconds away) | Not an outcome: the task goes back to `ready` for that time without using up an attempt (9.7) |
@@ -863,7 +877,7 @@ WITH next_task AS (
     AND h.next_slot_at <= now() + interval '5 seconds'
   ORDER BY t.priority, t.next_attempt_at
   LIMIT 1
-  FOR UPDATE OF t SKIP LOCKED
+  FOR KEY SHARE OF s SKIP LOCKED FOR UPDATE OF t SKIP LOCKED
 )
 UPDATE tasks t
 SET status = 'running',
@@ -878,6 +892,12 @@ RETURNING t.*;
 
 Each claim gets a new deadline. `max_claim_seconds` must be positive and finite.
 
+Claims take a key-share lock on the source, which allows claims while siblings finish. A source stop takes an exclusive row lock before changing status and closing siblings.
+
+Drain producers and workers before applying migration `0012_task_scope`. It classifies existing tasks by platform, kind, parameters and parent, retaining their deduplication keys. It reports ambiguous task IDs and closes open work on failure-stopped sources. For legacy cancellations, `stopped_by_task_id` stays null when the original trigger cannot be identified. Before downgrading, dispatch pending rediscovery episodes and deferred candidate verifications, then drain the new workers. The migration checks both queues before removing them.
+
+Downgrading drops the scope, counters, cancellation links and recorded resume reasons. Export those fields first if you need their audit history. Cancelled tasks stay dead until an operator recovers them.
+
 If claims get slow because many ready tasks belong to busy hosts, claim in two steps: first pick a host whose slot is free, then pick a task for that host.
 
 **Spacing actual sends.** Each worker keeps a `Hosts(...).sending()` scope open across Fetchers, using a third dedicated Postgres connection for host gates. Before sending, it takes a session advisory lock for the request host. Under the lock, Postgres calculates the remaining wait and sets a durable in-flight flag. The worker waits that duration on a monotonic timer. After response headers arrive, it advances the next slot and retains the lock for a full minimum interval measured by a monotonic timer. A background thread then clears the flag and releases the lock. Body downloads and requests to other hosts can proceed during this cooldown. Redirects and transport retries acquire a slot for each new request.
@@ -890,10 +910,11 @@ Shutdown or a crash releases the session lock while leaving unfinished cooldown 
 UPDATE tasks
 SET lease_until = LEAST(now() + interval '15 minutes', claim_deadline)
 WHERE task_id = %(task_id)s AND worker_id = %(worker_id)s AND status = 'running'
+  AND claim_deadline = %(claimed_deadline)s AND attempts = %(claimed_attempt)s
   AND now() < claim_deadline;
 ```
 
-**Finishing a task.** One transaction updates the task (only if this worker still owns it), inserts children with `ON CONFLICT (source_id, kind, params_hash) DO NOTHING`, and applies the side effects from 9.3. If the ownership check updates zero rows, roll back.
+**Finishing a task.** The queue locks the source before it accepts a terminal task result. One transaction checks claim ownership, applies the policy for the persisted task scope, inserts children with `ON CONFLICT (source_id, kind, params_hash) DO NOTHING`, and commits the side effects from §9.3. A stale finish returns false. The task holds its plain-403 count across leases. An accepted observation other than a plain 403 clears the count. Lease expiry, host postponement and browser transfer provide no new HTTP observation.
 
 Compute `next_status` from section 9.3 and the claimed attempt count.
 For a retry that returns to `ready`, supply its backoff timestamp as
@@ -907,18 +928,11 @@ SET status = %(next_status)s, outcome = %(outcome)s,
     finished_at = CASE WHEN %(next_status)s::task_status = 'ready' THEN NULL ELSE now() END,
     worker_id = NULL, lease_until = NULL, claim_deadline = NULL
 WHERE task_id = %(task_id)s AND worker_id = %(worker_id)s AND status = 'running'
+  AND claim_deadline = %(claimed_deadline)s AND attempts = %(claimed_attempt)s
 RETURNING task_id;
 ```
 
-**Reaper.** Runs every minute and frees tasks whose worker died:
-
-```sql
-UPDATE tasks
-SET status = CASE WHEN attempts >= max_attempts THEN 'dead'::task_status ELSE 'ready'::task_status END,
-    worker_id = NULL, lease_until = NULL, claim_deadline = NULL,
-    last_error = 'lease expired', next_attempt_at = now()
-WHERE status = 'running' AND lease_until < now();
-```
+**Reaper.** Runs every minute. It releases expired claims for another attempt or records a dead task at exhaustion. A final expired item lease counts toward the same source streak as an exhausted item retry.
 
 **Postpone.** When the Fetcher raises `HostBusyError`, the worker hands the task back without using up an attempt:
 
@@ -926,21 +940,13 @@ WHERE status = 'running' AND lease_until < now();
 UPDATE tasks
 SET status = 'ready', attempts = attempts - 1, worker_id = NULL, lease_until = NULL,
     claim_deadline = NULL, next_attempt_at = %(send_at)s
-WHERE task_id = %(task_id)s AND worker_id = %(worker_id)s AND status = 'running';
+WHERE task_id = %(task_id)s AND worker_id = %(worker_id)s AND status = 'running'
+  AND claim_deadline = %(claimed_deadline)s AND attempts = %(claimed_attempt)s;
 ```
 
 **Retry backoff.** After failed attempt 1: 1 minute. Then 5 minutes, 30 minutes, 2 hours, 6 hours, 12 hours, 24 hours. After attempt 8: `dead`. Add plus or minus 20% random jitter so retries don't arrive in waves.
 
-**Operator reopen.** Reopen gives the selected terminal tasks a fresh attempt
-budget and makes them due immediately. The source-scoped commands in P7 and P9
-retain split parents and reopen their eligible children. Claim still requires an active source.
-
-```sql
-UPDATE tasks
-SET status = 'ready', attempts = 0, next_attempt_at = now(), finished_at = NULL
-WHERE task_id = ANY(%(task_ids)s)
-  AND status IN ('done', 'dead', 'blocked', 'split');
-```
+**Operator reopen.** Reopen gives eligible terminal tasks a fresh attempt budget, clears their plain-403 counts and makes them due immediately. It retains split parents. Reactivate a repaired source before reopening its tasks. `permits sources resume SOURCE --reason REASON` requires a nonblank reason for a gone or blocked source and records it on the source status event.
 
 ### 9.8 The worker loop
 
@@ -974,6 +980,8 @@ while not shutting_down:
 ```
 
 On `SIGTERM` (a deploy or scale-down), the worker finishes its current task and exits. If it is killed instead, the reaper returns the task to `ready` once the lease expires.
+
+Unexpected claim, dispatch or finish errors increment `permits_worker_errors_total`. The worker logs the task ID when it owns a claim and backs off before trying again. Shutdown interrupts that wait.
 
 ### 9.9 The committer
 

@@ -251,11 +251,14 @@ def test_invalid_responses_do_not_save(
 @pytest.mark.connector_check("split")
 @pytest.mark.connector_check("split_coverage")
 def test_planned_file_set_covers_each_configured_download_once(task):
+    assert bulk_file.plan(task.source)[0].scope == "source"
+
     @given(st.lists(st.integers(0, 999), min_size=2, max_size=15, unique=True))
     def partition(numbers):
         urls = [f"https://files-{n}.example.test/{n}.zip" for n in numbers]
         source = replace(task.source, config={"urls": urls})
         (parent,) = bulk_file.plan(source)
+        assert parent.scope == "source"
         fetch = Mock()
         result = bulk_file.run(
             replace(task, source=source, kind=parent.kind, params=parent.params), fetch
@@ -263,6 +266,7 @@ def test_planned_file_set_covers_each_configured_download_once(task):
         assert result.outcome is Outcome.SPLIT and result.note
         assert [spec.params["url"] for spec in result.next_tasks] == urls
         assert all(spec.kind == "file" for spec in result.next_tasks)
+        assert all(spec.scope == "item" for spec in result.next_tasks)
         assert [spec.host for spec in result.next_tasks] == [
             f"files-{n}.example.test" for n in numbers
         ]

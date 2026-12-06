@@ -28,6 +28,7 @@ def test_split_children_exactly_partition_parent_preserving_task_metadata(
     result = run_window(parent, Mock(), portal)
     assert result.outcome is Outcome.SPLIT
     left, right = result.next_tasks
+    assert left.scope == right.scope == "item"
     first, last = Window.from_params(left.params), Window.from_params(right.params)
     assert first.start == date.fromisoformat(start)
     assert last.end == date.fromisoformat(end)
