@@ -1,6 +1,6 @@
 """Discovery effects committed inside the queue's owned-finish transaction."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date
 from urllib.parse import urlsplit
 
@@ -58,6 +58,8 @@ def verification_task(
     candidate_id: int,
     config: Params,
     cells: list[tuple[str, str]],
+    *,
+    evidence_urls: Sequence[str] = (),
 ) -> TaskSpec:
     """Snapshot candidate identity and finder evidence for a host-routed probe."""
     row = connection.execute(
@@ -80,11 +82,15 @@ def verification_task(
         },
         config,
         cells,
+        evidence_urls,
     )
 
 
 def _verification_spec(
-    params: Params, config: Params, cells: list[tuple[str, str]]
+    params: Params,
+    config: Params,
+    cells: list[tuple[str, str]],
+    evidence_urls: Sequence[str],
 ) -> TaskSpec:
     url = params["url"]
     assert isinstance(url, str)
@@ -94,7 +100,11 @@ def _verification_spec(
     return TaskSpec(
         kind="verify",
         params=params
-        | {"config": config, "cells": [[issuer, permit] for issuer, permit in cells]},
+        | {
+            "config": config,
+            "cells": [[issuer, permit] for issuer, permit in cells],
+            "evidence_urls": list(evidence_urls),
+        },
         lane="discovery",
         host=host,
         scope="item",
@@ -152,6 +162,7 @@ def insert_candidates(
                 },
                 candidate.config,
                 candidate.cells,
+                candidate.evidence_urls,
             )
         )
         searched_cells.update(candidate.cells)

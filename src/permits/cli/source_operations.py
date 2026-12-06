@@ -108,7 +108,13 @@ def add_source(db: Connection, entry: RegistryEntry, queue: Queue) -> str:
                 raise ValueError(
                     "Existing candidate has different config or cells; only terminal unverified manual declarations can be amended"
                 )
-            spec = verification_task(db, candidate_id, entry.config, sorted(expected))
+            spec = verification_task(
+                db,
+                candidate_id,
+                entry.config,
+                sorted(expected),
+                evidence_urls=entry.evidence_urls,
+            )
             spec = replace(
                 spec, params=spec.params | {"declaration_revision": previous_id}
             )

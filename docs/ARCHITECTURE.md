@@ -4,7 +4,7 @@ The backfill can fetch and store raw files, stage their provenance, publish it t
 
 ## Package boundaries
 
-The table lists permitted direct imports across packages. Modules can use helpers in their own package. Platform code's only other project dependencies are `core` and `fetch`. The same restriction applies to discovery finders. Platform and finder code may use standard-library parsing and typing modules listed in the import test. All network and browser access goes through the supplied Fetcher.
+The table lists permitted direct imports across packages. Platform modules can use their own helpers, core values and the Fetcher. Discovery finders can use the shared finder and matching modules, core discovery values, the reviewed registry entry type at F1, and the pure `match_platform` fingerprint function. The import test lists the allowed parsing and typing modules. All network and browser access goes through the supplied Fetcher.
 
 | Package | May import |
 | --- | --- |
@@ -44,7 +44,12 @@ Package initializers mark namespaces. The three exceptions, `cli`, `discovery.fi
 | `connectors.base` | Defines the structural `Connector` protocol from section 9.2. Platform modules provide `platform`, `version`, `probe(url, fetch)`, `plan(source)`, and `run(task, fetch)`. |
 | `connectors.registry` | Indexes the connectors supplied at startup by platform and rejects duplicate names. The CLI supplies both platform and discovery connectors. |
 | `connectors.window` | Uses Template Method to count, split and export date windows and null-date ID ranges. Socrata and ArcGIS supply the platform queries. Their independent total and exclusion counts are committed with the reconciliation task. |
-| `discovery.finders` | Exposes the finder connector contract for discovery-lane sources. Finders put candidates in `Result` and set each task's target host. |
+| `discovery.finders` | Owns the Finder Template Method. F1 and F2 extract observations for the same `run(task, fetch)` entry point. The base turns reviewed entries or matched records into candidates with evidence URLs, platform guesses and confidence. |
+| `discovery.finders.matching` | Resolves publisher identity and permit-type evidence for inferred records. Reviewed F1 declarations supply explicit service-area cells. |
+| `discovery.finders.planned` | Declares the F3 vendor-index, F4 website-crawl and F5 search/classification hooks. These are unregistered stubs. |
+| `core.discovery` | Defines the values shared by the planned ladder, including episodes, per-cell attempts, request and budget identities, review subjects and audit findings. |
+| `db.discovery` | Persists candidates, snapshots evidence for verification and applies probe results in the owned-finish transaction. |
+| `db.discovery_ladder` | Specifies the future Postgres operations for admission at F1, per-cell advancement, budgets, cache references, decisions and audit samples. |
 | `discovery.verify` | Calls a matched connector's probe and checks the issuer and access evidence before a candidate can become a source. Ambiguous identity goes to review. |
 | `discovery.fingerprints` | Matches reviewed URL and page markers to a possible platform for verification. |
 | `discovery.rules` | Applies reviewed state rules and issuer attributes to determine expected permit types. |
@@ -72,6 +77,10 @@ Each row supplies the same connector interface. A new source on a known platform
 | `connectors.directory_index` | Enumerates public directory entries and schedules the permit files they reference. |
 
 ## Ownership and recovery
+
+**Discovery.** The planned Chain of Responsibility runs F1 through F6 for each cell. The coordinator admits new cells and pending rediscovery at F1. Stages share search tasks where possible. The queue records each cell's attempts and waits for all the stage's work, including deferred verifications, before advancing it. This keeps provider pagination and host routing inside the finder and leaves durable progress with Postgres. A chain of finders calling one another from inside `run` would lose its place across worker restarts and asynchronous probes.
+
+The Fetcher owns response reuse and spending checks at the send boundary. A cache hit attaches the original fetch to this search. A miss consumes the finder's request and dollar allowances as well as the destination host's existing budget. F6 uses the unified review queue. Recording a confirmed absence and its request draft is one database transaction. Verification and Tier 1 retain their respective authority over source identity and downloaded coverage. [Discovery ladder and recovery](DISCOVERY.md)
 
 **Fetch.** The Fetcher validates each response and rewinds the body before hashing and storage. Raw storage uses `raw/sha256/<first two hex characters>/<sha256>` and `If-None-Match: *`. A 412 confirms that the bytes already exist. Only then can the Fetcher insert the staging row. `Fetched.body` is seekable at offset zero and stays open until the task's fetch scope closes. `FetchRecord` carries a unique download ID and durable metadata. Two downloads of identical bytes can have different IDs and share one S3 key.
 

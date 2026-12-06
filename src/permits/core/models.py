@@ -90,6 +90,7 @@ class Candidate:
     found_at: datetime | None = None
     config: Params = field(default_factory=dict)
     cells: list[tuple[str, str]] = field(default_factory=list)
+    evidence_urls: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True, kw_only=True)

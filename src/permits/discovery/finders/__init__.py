@@ -1,26 +1,152 @@
-"""Discovery connector for the configured finder and its issuer or catalog task."""
+"""Shared extraction and issuer matching for discovery-lane tasks."""
 
-from typing import Protocol
+from abc import ABC, abstractmethod
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import final
 
-from permits.core.models import ProbeResult, Result, Source, Task, TaskSpec
+from permits.core.models import (
+    Candidate,
+    Outcome,
+    Params,
+    ProbeResult,
+    Result,
+    Source,
+    Task,
+    TaskSpec,
+)
+from permits.core.source_registry import RegistryEntry
+from permits.discovery.finders.matching import (
+    IssuerIdentity,
+    IssuerIndex,
+    evidenced_types,
+    public_url,
+)
+from permits.fetch.errors import (
+    BlockedError,
+    GoneError,
+    PlainForbiddenError,
+    ShapeError,
+    TemporaryError,
+)
 from permits.fetch.fetcher import Fetcher
 
 
-class Finder(Protocol):
-    """One registered connector per finder, with its own synthetic source row."""
+@dataclass
+class Record:
+    url: str
+    title: str
+    text: str
+    platform: str | None
+    domains: list[str] = field(default_factory=list)
+    config: Params = field(default_factory=dict)
+    evidence: Params = field(default_factory=dict)
+    evidence_urls: list[str] = field(default_factory=list)
+    confidence: float | None = None
+
+
+@dataclass
+class FinderBatch:
+    """Extracted metadata or reviewed registry entries and page continuation."""
+
+    records: list[Record | RegistryEntry]
+    next_tasks: list[TaskSpec] = field(default_factory=list)
+    outcome: Outcome = Outcome.DONE
+    note: str = ""
+
+
+class Finder(ABC):
+    """Template Method: extract, match inferred records, and classify fetch failures."""
 
     platform: str
     version: str
     host: str
 
+    def __init__(
+        self,
+        issuers: Sequence[IssuerIdentity] | IssuerIndex = (),
+        permit_types: Sequence[str] = (),
+    ) -> None:
+        self.index = (
+            issuers if isinstance(issuers, IssuerIndex) else IssuerIndex(issuers)
+        )
+        self.permit_types = tuple(permit_types)
+
+    @abstractmethod
     def probe(self, url: str, fetch: Fetcher) -> ProbeResult:
         """Probe the public endpoint used by this finder."""
         raise NotImplementedError
 
+    @abstractmethod
     def plan(self, source: Source) -> list[TaskSpec]:
         """Plan discovery-lane tasks with an explicit host for each target."""
         raise NotImplementedError
 
-    def run(self, task: Task, fetch: Fetcher) -> Result:
-        """Return unverified candidate URLs and provenance for the queue to persist."""
+    @abstractmethod
+    def extract(self, task: Task, fetch: Fetcher) -> FinderBatch:
+        """Read one task through Fetcher, leaving persistence to the queue."""
         raise NotImplementedError
+
+    @final
+    def run(self, task: Task, fetch: Fetcher) -> Result:
+        try:
+            batch = self.extract(task, fetch)
+            candidates = []
+            for record in batch.records:
+                if isinstance(record, RegistryEntry):
+                    candidates.append(record.candidate())
+                    continue
+                if not public_url(record.url):
+                    continue
+                candidate = self._candidate(record)
+                if task.kind == "issuer_search" and candidate.issuer_id not in {
+                    None,
+                    task.params["issuer_id"],
+                }:
+                    continue
+                candidates.append(candidate)
+            return Result(
+                batch.outcome,
+                candidates=candidates,
+                next_tasks=batch.next_tasks,
+                note=batch.note,
+            )
+        except BlockedError as error:
+            return Result(Outcome.BLOCKED, note=str(error))
+        except TemporaryError as error:
+            return Result(
+                Outcome.RETRY,
+                note=str(error),
+                retry_after_s=error.retry_after_s,
+                plain_403=isinstance(error, PlainForbiddenError),
+            )
+        except GoneError as error:
+            return Result(Outcome.GONE, note=str(error))
+        except ShapeError as error:
+            return Result(Outcome.BROKEN, note=str(error))
+
+    def _candidate(self, record: Record) -> Candidate:
+        issuer, matched_by = self.index.match(
+            record.text, [record.url, *record.domains]
+        )
+        types = evidenced_types(record.text, self.permit_types)
+        confidence = 0.9 if matched_by == "domain" else 0.7 if issuer else None
+        if confidence is not None and record.confidence is not None:
+            confidence = min(confidence, record.confidence)
+        return Candidate(
+            url=record.url,
+            finder=self.platform,
+            issuer_id=issuer.issuer_id if issuer else None,
+            platform_guess=record.platform,
+            confidence=confidence,
+            config={
+                **record.config,
+                "discovery_evidence": {
+                    **record.evidence,
+                    "title": record.title,
+                    "matched_by": matched_by,
+                },
+            },
+            cells=[(issuer.issuer_id, code) for code in types] if issuer else [],
+            evidence_urls=list(record.evidence_urls),
+        )

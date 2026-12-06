@@ -10,10 +10,12 @@ from unittest.mock import Mock
 import pytest
 
 from permits.core.models import Outcome, Source, Task
+from permits.discovery.finders import Record
 from permits.discovery.finders.catalogs import (
     ArcGISHub,
     ArcGISOnline,
     DataGov,
+    Page,
     SocrataCatalog,
     catalog_finders,
 )
@@ -60,7 +62,7 @@ def task(kind="catalog_search", params=None):
     )
 
 
-def fetcher(document, content_type=None):
+def fetcher(document, content_type=None, final_url=None):
     fetch = Mock()
     body = json.dumps(document).encode()
 
@@ -74,7 +76,7 @@ def fetcher(document, content_type=None):
         if validate:
             validate(stream)
             stream.seek(0)
-        return SimpleNamespace(body=stream)
+        return SimpleNamespace(body=stream, final_url=final_url or url)
 
     fetch.get.side_effect = get
     return fetch
@@ -101,6 +103,7 @@ def test_catalog_pages_match_each_result_and_paginate(
     assert all((expected, "building") in c.cells for c in result.candidates)
     assert all((expected, "plumbing") not in c.cells for c in result.candidates)
     assert all(c.status == "new" for c in result.candidates)
+    assert all(c.evidence_urls == [finder.endpoint] for c in result.candidates)
     (next_task,) = result.next_tasks
     assert next_task.params["cursor"] == cursor
     assert next_task.scope == "item"
@@ -146,6 +149,67 @@ def test_unmatched_result_is_not_assigned_to_current_issuer(issuers):
     assert candidate.issuer_id is None
     assert candidate.cells == []
     assert candidate.status == "new"
+
+
+def test_catalog_response_evidence_removes_credentials_and_queries(issuers):
+    result = DataGov(issuers, ["building"]).run(
+        task(),
+        fetcher(
+            FIXTURES["data-gov"]["first"],
+            final_url="https://user:password@catalog.example/response?q=secret&api_key=secret#secret",
+        ),
+    )
+    assert result.candidates
+    assert all(
+        candidate.evidence_urls == ["https://catalog.example/response"]
+        for candidate in result.candidates
+    )
+
+
+def test_catalog_response_url_does_not_supply_publisher_identity(issuers):
+    result = SocrataCatalog(issuers, ["building"]).run(
+        task(params={"cursor": 2}),
+        fetcher(FIXTURES["socrata"]["last"], final_url="https://tulsa.gov/catalog"),
+    )
+    (candidate,) = result.candidates
+    assert candidate.evidence_urls == ["https://tulsa.gov/catalog"]
+    assert candidate.issuer_id is None
+    assert candidate.cells == []
+
+
+@pytest.mark.parametrize(
+    ("text", "estimate", "expected_issuer", "expected_confidence"),
+    [
+        ("City of Tulsa building permits", 0.3, "tulsa-city", 0.3),
+        ("City of Tulsa building permits", 0.99, "tulsa-city", 0.7),
+        ("Unknown place building permits", 0.99, None, None),
+    ],
+)
+def test_record_confidence_can_only_lower_identity_confidence(
+    issuers, text, estimate, expected_issuer, expected_confidence
+):
+    finder = DataGov(issuers, ["building"])
+    finder.parse = Mock(
+        return_value=Page(
+            [
+                Record(
+                    "https://records.example/permits",
+                    "Building permits",
+                    text,
+                    None,
+                    confidence=estimate,
+                )
+            ],
+            None,
+        )
+    )
+    result = finder.run(task(), fetcher({"results": []}))
+    (candidate,) = result.candidates
+    assert candidate.issuer_id == expected_issuer
+    assert candidate.confidence == expected_confidence
+    assert candidate.cells == (
+        [(expected_issuer, "building")] if expected_issuer else []
+    )
 
 
 def test_issuer_search_preserves_scope_and_rediscovery_context(issuers):

@@ -511,6 +511,7 @@ def test_terminal_declaration_can_be_amended_and_latest_probe_retried(
     assert latest[1] == "ready"
     assert latest[2]["config"] == corrected.config
     assert latest[2]["declaration_revision"] == old_id
+    assert latest[2]["evidence_urls"] == [corrected.url, "https://data.test/about"]
     assert db.execute("SELECT status, reject_reason FROM candidates").fetchone() == (
         "new",
         None,

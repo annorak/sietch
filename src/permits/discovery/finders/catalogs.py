@@ -3,35 +3,24 @@
 import json
 import re
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import BinaryIO, cast
 from urllib.parse import urlsplit
 
+from permits.core.discovery import evidence_urls
 from permits.core.models import (
     BuiltinFinder,
-    Candidate,
     Json,
     Outcome,
     Params,
     ProbeResult,
-    Result,
     Source,
     Task,
     TaskSpec,
 )
-from permits.discovery.finders.matching import (
-    IssuerIdentity,
-    IssuerIndex,
-    evidenced_types,
-    public_url,
-)
-from permits.fetch.errors import (
-    BlockedError,
-    GoneError,
-    PlainForbiddenError,
-    ShapeError,
-    TemporaryError,
-)
+from permits.discovery.finders import Finder, FinderBatch, Record
+from permits.discovery.finders.matching import IssuerIdentity, IssuerIndex
+from permits.fetch.errors import BlockedError, ShapeError
 from permits.fetch.fetcher import Fetcher
 
 PAGE_SIZE = 100
@@ -72,16 +61,6 @@ def optional_text(value: Json) -> str:
 
 
 @dataclass
-class Record:
-    url: str
-    title: str
-    text: str
-    platform: str | None
-    domains: list[str] = field(default_factory=list)
-    config: Params = field(default_factory=dict)
-
-
-@dataclass
 class Page:
     records: list[Record]
     cursor: str | int | None
@@ -89,22 +68,12 @@ class Page:
     capped: bool = False
 
 
-class CatalogFinder:
+class CatalogFinder(Finder):
     platform: str
     host: str
     endpoint: str
     version = "2"
     content_type = "application/json"
-
-    def __init__(
-        self,
-        issuers: Sequence[IssuerIdentity] | IssuerIndex,
-        permit_types: Sequence[str],
-    ) -> None:
-        self.index = (
-            issuers if isinstance(issuers, IssuerIndex) else IssuerIndex(issuers)
-        )
-        self.permit_types = tuple(permit_types)
 
     def plan(self, source: Source) -> list[TaskSpec]:
         return [
@@ -142,12 +111,16 @@ class CatalogFinder:
             nonlocal page
             page = self._read(body, params)
 
-        fetch.get(
+        response = fetch.get(
             self.endpoint,
             params=self.request_params(params),
             validate=validate,
             expected_content_type=self.content_type,
         )
+        locations = evidence_urls(response.final_url)
+        for record in page.records:
+            record.evidence = {"catalog": self.endpoint}
+            record.evidence_urls = locations
         return page
 
     def probe(self, url: str, fetch: Fetcher) -> ProbeResult:
@@ -159,112 +132,46 @@ class CatalogFinder:
             )
         return ProbeResult(True, self.platform, {}, "public", None, None, page.total)
 
-    def run(self, task: Task, fetch: Fetcher) -> Result:
+    def extract(self, task: Task, fetch: Fetcher) -> FinderBatch:
         if task.kind not in {"catalog_search", "issuer_search"}:
-            return Result(Outcome.BROKEN, note=f"Unsupported catalog task: {task.kind}")
-        try:
-            if task.kind == "issuer_search" and "issuer_id" not in task.params:
-                raise ShapeError("issuer_search requires issuer_id")
-            page = self._fetch(fetch, task.params)
-            candidates = self._candidates(page.records)
-            if task.kind == "issuer_search":
-                candidates = [
-                    c
-                    for c in candidates
-                    if c.issuer_id in {None, task.params["issuer_id"]}
-                ]
-            if page.capped:
-                if task.kind == "catalog_search" and self.index.issuers:
-                    return Result(
-                        Outcome.DONE,
-                        candidates=candidates,
-                        next_tasks=[
-                            TaskSpec(
-                                "issuer_search",
-                                {"issuer_id": issuer_id},
-                                lane="discovery",
-                                scope="item",
-                                host=self.host,
-                            )
-                            for issuer_id in self.index.issuers
-                        ],
-                    )
-                return Result(
-                    Outcome.BROKEN,
-                    candidates=candidates,
-                    note="Catalog search reached its result cap; narrow this issuer query or review manually",
-                )
-            if page.cursor is None:
-                return Result(Outcome.DONE, candidates=candidates)
-            count = integer_value(task.params.get("page", 0)) + 1
-            if count >= MAX_PAGES:
-                return Result(
-                    Outcome.BROKEN,
-                    candidates=candidates,
-                    note="Catalog pagination safety limit reached; narrow the query",
-                )
-            params = {**task.params, "cursor": page.cursor, "page": count}
-            return Result(
-                Outcome.DONE,
-                candidates=candidates,
-                next_tasks=[
+            raise ShapeError(f"Unsupported catalog task: {task.kind}")
+        if task.kind == "issuer_search" and "issuer_id" not in task.params:
+            raise ShapeError("issuer_search requires issuer_id")
+        page = self._fetch(fetch, task.params)
+        batch = FinderBatch(list(page.records))
+        if page.capped:
+            if task.kind == "catalog_search" and self.index.issuers:
+                batch.next_tasks = [
                     TaskSpec(
-                        task.kind,
-                        params,
+                        "issuer_search",
+                        {"issuer_id": issuer_id},
                         lane="discovery",
-                        host=self.host,
                         scope="item",
+                        host=self.host,
                     )
-                ],
+                    for issuer_id in self.index.issuers
+                ]
+            else:
+                batch.outcome = Outcome.BROKEN
+                batch.note = "Catalog search reached its result cap; narrow this issuer query or review manually"
+            return batch
+        if page.cursor is None:
+            return batch
+        count = integer_value(task.params.get("page", 0)) + 1
+        if count >= MAX_PAGES:
+            batch.outcome = Outcome.BROKEN
+            batch.note = "Catalog pagination safety limit reached; narrow the query"
+            return batch
+        batch.next_tasks = [
+            TaskSpec(
+                task.kind,
+                {**task.params, "cursor": page.cursor, "page": count},
+                lane="discovery",
+                host=self.host,
+                scope="item",
             )
-        except BlockedError as error:
-            return Result(Outcome.BLOCKED, note=str(error))
-        except TemporaryError as error:
-            return Result(
-                Outcome.RETRY,
-                note=str(error),
-                retry_after_s=error.retry_after_s,
-                plain_403=isinstance(error, PlainForbiddenError),
-            )
-        except GoneError as error:
-            return Result(Outcome.GONE, note=str(error))
-        except ShapeError as error:
-            return Result(Outcome.BROKEN, note=str(error))
-
-    def _candidates(self, records: list[Record]) -> list[Candidate]:
-        candidates = []
-        for record in records:
-            if not public_url(record.url):
-                continue
-            issuer, matched_by = self.index.match(
-                record.text, [record.url, *record.domains]
-            )
-            types = evidenced_types(record.text, self.permit_types)
-            candidates.append(
-                Candidate(
-                    url=record.url,
-                    finder=self.platform,
-                    issuer_id=issuer.issuer_id if issuer else None,
-                    platform_guess=record.platform,
-                    confidence=0.9
-                    if matched_by == "domain"
-                    else 0.7
-                    if issuer
-                    else None,
-                    config={
-                        **record.config,
-                        "discovery_evidence": {
-                            "catalog": self.endpoint,
-                            "title": record.title,
-                            "matched_by": matched_by,
-                        },
-                    },
-                    cells=[(issuer.issuer_id, code) for code in types]
-                    if issuer
-                    else [],
-                )
-            )
-        return candidates
+        ]
+        return batch
 
 
 class SocrataCatalog(CatalogFinder):

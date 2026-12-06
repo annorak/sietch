@@ -6,6 +6,20 @@ from pathlib import Path
 
 import pytest
 
+from permits.discovery.finders import Finder
+from permits.discovery.finders.catalogs import (
+    ArcGISHub,
+    ArcGISOnline,
+    DataGov,
+    SocrataCatalog,
+)
+from permits.discovery.finders.planned import (
+    SearchLlmFinder,
+    VendorFingerprintFinder,
+    WebsiteCrawlFinder,
+)
+from permits.discovery.finders.registry import RegistryFinder
+
 ROOT = Path(__file__).resolve().parents[1] / "src" / "permits"
 ALLOWED: dict[str, set[str]] = {
     "core": set(),
@@ -59,6 +73,18 @@ PARSING = {
     "zipfile",
 }
 
+# Pure dependencies for values passed between discovery, the Fetcher and Postgres.
+CORE_DISCOVERY = {
+    "__future__",
+    "dataclasses",
+    "datetime",
+    "decimal",
+    "enum",
+    "typing",
+    "urllib.parse",
+    "uuid",
+}
+
 
 def imports(source: str, package: str):
     for node in ast.walk(ast.parse(source)):
@@ -79,6 +105,7 @@ def violations(path: Path, source: str) -> list[str]:
     if owner and owner not in ALLOWED:
         return [f"{relative}: package has no declared import rules"]
     guarded = owner == "connectors" or relative.parts[:2] == ("discovery", "finders")
+    core_discovery = relative.parts == ("core", "discovery.py")
     for line, name in imports(source, package):
         top, _, tail = name.partition(".")
         if top == "permits":
@@ -87,17 +114,37 @@ def violations(path: Path, source: str) -> list[str]:
                 target == owner or target in ALLOWED.get(owner, set())
             )
             if guarded and owner == "discovery":
-                valid = target in {"core", "fetch"} or name.startswith(
-                    "permits.discovery.finders."
+                valid = name in {
+                    "permits.core.models",
+                    "permits.core.discovery",
+                } or name.startswith(
+                    (
+                        "permits.core.models.",
+                        "permits.core.discovery.",
+                        "permits.discovery.finders.",
+                    )
                 )
+                valid = valid or (
+                    relative.parts[-1] in {"__init__.py", "registry.py"}
+                    and name == "permits.core.source_registry.RegistryEntry"
+                )
+                valid = valid or name == "permits.discovery.fingerprints.match_platform"
             if guarded and target == "fetch":
                 valid = name == "permits.fetch.fetcher.Fetcher" or name.startswith(
                     ("permits.fetch.errors.", "permits.fetch.validators.")
+                )
+            if core_discovery:
+                valid = name == "permits.core.models" or name.startswith(
+                    "permits.core.models."
                 )
         else:
             valid = not guarded or any(
                 name == dep or name.startswith(dep + ".") for dep in PARSING
             )
+            if core_discovery:
+                valid = any(
+                    name == dep or name.startswith(dep + ".") for dep in CORE_DISCOVERY
+                )
         if not valid:
             errors.append(f"{relative}:{line}: forbidden import {name}")
     return errors
@@ -138,3 +185,80 @@ def test_connector_can_import_fetcher_and_parse_urls():
         "from urllib.parse import urlsplit"
     )
     assert not violations(ROOT / "connectors" / "example.py", source)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "from permits.db import queue",
+        "from ... import storage",
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from permits.worker import runtime",
+        "from urllib import request",
+        "import httpx",
+        "import boto3",
+        "from permits.fetch import fetcher",
+        "import permits.storage as raw_store",
+        "from permits.discovery import verify",
+        "from permits.discovery.fingerprints import load_fingerprints",
+        "from permits.db import queue as fetcher",
+        "import socket",
+    ],
+)
+def test_finder_boundary_rejects_forbidden_imports(statement):
+    assert violations(ROOT / "discovery" / "finders" / "example.py", statement)
+
+
+def test_finder_can_import_shared_values_fetcher_matching_and_pure_dependencies():
+    source = (
+        "from permits.core.models import Candidate, Outcome\n"
+        "from permits.discovery.finders import Finder, FinderBatch, Record\n"
+        "from permits.discovery.finders.matching import IssuerIndex\n"
+        "from permits.discovery.fingerprints import match_platform\n"
+        "from permits.fetch.fetcher import Fetcher\n"
+        "from permits.fetch.errors import ShapeError\n"
+        "from collections.abc import Sequence\n"
+        "from urllib.parse import urlsplit"
+    )
+    assert not violations(ROOT / "discovery" / "finders" / "planned.py", source)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "from permits.db import queue",
+        "from .. import storage",
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from permits.fetch import fetcher",
+        "from permits.discovery.finders import Finder",
+        "from permits.db.discovery_ladder import DiscoveryLedger",
+        "import httpx",
+    ],
+)
+def test_discovery_values_reject_service_imports(statement):
+    assert violations(ROOT / "core" / "discovery.py", statement)
+
+
+def test_discovery_values_can_import_candidate_and_pure_types():
+    source = (
+        "from dataclasses import dataclass\n"
+        "from datetime import date\n"
+        "from decimal import Decimal\n"
+        "from typing import Literal\n"
+        "from uuid import UUID\n"
+        "from permits.core.models import Candidate"
+    )
+    assert not violations(ROOT / "core" / "discovery.py", source)
+
+
+def test_automated_finders_inherit_template_run():
+    finders = (
+        RegistryFinder,
+        SocrataCatalog,
+        ArcGISOnline,
+        ArcGISHub,
+        DataGov,
+        VendorFingerprintFinder,
+        WebsiteCrawlFinder,
+        SearchLlmFinder,
+    )
+    assert all(issubclass(finder, Finder) for finder in finders)
+    assert all(finder.run is Finder.run for finder in finders)

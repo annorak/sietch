@@ -117,7 +117,10 @@ def candidate(**kwargs):
 
 
 def test_candidate_enqueues_one_verification_with_snapshot(discovery_queue, db):
-    found = candidate(finder="finder-socrata-catalog")
+    found = candidate(
+        finder="finder-socrata-catalog",
+        evidence_urls=["https://catalog.test/search"],
+    )
     find(discovery_queue, db, found)
     task = discovery_queue.claim("discovery", "verifier")
     assert task is not None
@@ -135,6 +138,7 @@ def test_candidate_enqueues_one_verification_with_snapshot(discovery_queue, db):
         "issuer_kind": "municipality",
         "platform_guess": "socrata",
         "config": found.config,
+        "evidence_urls": found.evidence_urls,
         "cells": [["city", "test_type"]],
     }
     find(discovery_queue, db, found, index=2)
@@ -387,7 +391,7 @@ def test_held_verifier_preserves_finder_evidence_and_parent(discovery_queue, db,
     db.execute(
         "UPDATE sources SET status=%s WHERE source_id='discovery-verify'", (hold,)
     )
-    observed = candidate()
+    observed = candidate(evidence_urls=["https://catalog.test/original"])
     find(discovery_queue, db, observed)
     parent, status = db.execute(
         "SELECT task_id,status FROM tasks WHERE kind='find'"
@@ -401,7 +405,12 @@ def test_held_verifier_preserves_finder_evidence_and_parent(discovery_queue, db,
     db.execute(
         "UPDATE issuers SET name='Changed publisher name' WHERE issuer_id='city'"
     )
-    find(discovery_queue, db, candidate(config={"other": True}), index=2)
+    find(
+        discovery_queue,
+        db,
+        candidate(config={"other": True}, evidence_urls=["https://catalog.test/later"]),
+        index=2,
+    )
     db.execute("UPDATE sources SET status='active' WHERE source_id='discovery-verify'")
     restarted = Queue(db, max_claim_seconds=600, backfill_as_of=CUTOFF)
     assert restarted.reconcile_candidates(deferred_only=hold == "paused") == 1
@@ -420,9 +429,17 @@ def test_held_verifier_preserves_finder_evidence_and_parent(discovery_queue, db,
         "issuer_kind": "municipality",
         "platform_guess": "socrata",
         "config": observed.config,
+        "evidence_urls": observed.evidence_urls,
         "cells": [["city", "test_type"]],
     }
     assert job.host == "data.test"
+    assert restarted.finish(job, Result(Outcome.RETRY, note="Temporary probe failure"))
+    db.execute(
+        "UPDATE tasks SET next_attempt_at=now() WHERE task_id=%s", (job.task_id,)
+    )
+    retried = restarted.claim("discovery", "verifier")
+    assert retried.task_id == job.task_id
+    assert retried.params == job.params
 
 
 def test_finder_observes_concurrent_verifier_pause_after_lock(

@@ -1057,6 +1057,7 @@ Turn on **S3 Inventory** (a daily Parquet listing of every object) for `raw/`, a
 - `candidates`: possible sources, before verification.
 - `sources` and `source_cells`: verified places to download from, and which cells each covers.
 - An updated status on every cell.
+- The planned ladder adds a per-cell attempt history and one queue for decisions that need a person. Each attempt records its episode, finder, UTC run time, outcome, candidate count and evidence.
 
 You can't search directly for "all permit sources." First list everyone who **issues** permits, decide what each **should** have, then look for where each one publishes them.
 
@@ -1102,6 +1103,8 @@ Generating cells is deterministic: `permits cells generate` reads issuers and ru
 
 ### 10.4 Step 3: finders, cheapest first
 
+Run the ladder as a Chain of Responsibility for each active issuer and permit type. Start at F1. A stage passes unresolved cells to its successor after its work and candidate decisions settle. A public verified source hands its confirmed cells to collection. The stage ledger distinguishes an empty result from a retry, cap, unavailable provider or outstanding probe. [Discovery design and worked examples](docs/DISCOVERY.md)
+
 | # | Finder | How it works | Example |
 |---|---|---|---|
 | F1 | **Aggregation registry** | Hand-kept YAML files in `config/sources/` (8.5) listing sources we already know, especially ones that cover many issuers at once | EPA ECHO, FCC license files, New Jersey's statewide construction reports (construction officials in New Jersey's 565 municipalities send the state monthly reports) |
@@ -1114,8 +1117,10 @@ Generating cells is deterministic: `permits cells generate` reads issuers and ru
 Notes on finders:
 
 - **F3 caveat:** sites that use a single wildcard certificate don't reveal their subdomains in certificate logs, so F3 misses some. That's why F4 and F5 exist.
-- **F5 needs a budget.** Use a web search API whose terms allow automated use (check current availability and pricing; several search APIs changed in 2025). Cache every result. Cap spend per run. The LLM must answer in a fixed JSON shape: `{is_permit_source, issuer_match, platform, confidence, reason}`. Anything under 0.8 confidence goes to human review.
-- **Every finder saves its raw responses** like any other connector, so we can show why we decided what we decided.
+- Every networked finder uses the Fetcher. Cap both requests and dollars per finder per run. Reuse a matching validated raw response younger than the configured N days and link the original fetch to the new attempt. Reserve allowance before each live send.
+- F5 uses a search API that permits automated use. Its classifier returns `{is_permit_source, issuer_match, platform, confidence, reason}`. Candidates with unknown confidence or a score below 0.8 enter review. Verification checks every candidate accepted for collection.
+
+F1 and the four F2 adapters are implemented. Their shared `Finder.run` Template Method extracts observations and returns candidates to the queue. Reviewed registry entries preserve declared service areas. Other records use the existing issuer and permit-type matcher. F3 through F6 and durable ladder scheduling are design contracts. The following commands operate the existing finders.
 
 Load the issuer registry and taxonomy before starting a discovery worker. The worker indexes publisher domains, issuer names, permit types and reviewed source entries at startup. Restart the worker after changing these inputs.
 
@@ -1160,15 +1165,17 @@ Verification leaves a public source's pending cells in `searching`. A later down
 
 ### 10.7 Step 5: the gap queue
 
+The planned review queue combines candidates below the confidence bar or awaiting clarification, sources awaiting review, dead item tasks requiring a decision, and cells awaiting F6 after automated discovery. Each decision records its reviewer, evidence and disposition against the version reviewed. Prompt 11 supplies the CLI. [Queue subjects and decisions](docs/DISCOVERY.md#one-queue-for-human-decisions)
+
 | Situation | Next action |
 |---|---|
 | No candidate after F1 to F4 | Run F5, then F6 |
-| Candidate is dead (DNS failure, 404) | Try the next finder; if all fail, the cell becomes `no_online_source` and we file a records request |
-| Login or CAPTCHA | Cell becomes `blocked`; file a records request or ask the agency for an export. Never bypass. |
+| Candidate confirmed dead or attributed to the wrong issuer | Continue the stage and try later finders. Retry transient failures. After F6 confirms exhaustion, atomically mark the cell `no_online_source` and link a draft records request. |
+| Login or CAPTCHA on a permit source | With no verified public alternative, mark the affected cell `blocked` and draft a records request. |
 | Can't tell which issuer it belongs to | Human review |
-| Only summary counts are published (for example, a monthly PDF that says "33 permits issued" with no permit numbers or addresses) | Record-level data is `no_online_source`; file a records request |
-| Only some years are online | Cell becomes `partial`; file a records request for the missing years |
-| A worker later reports `GONE` (the portal moved) | Re-run discovery for that issuer |
+| Only summary counts are published (for example, a monthly PDF that says "33 permits issued" with no permit numbers or addresses) | Record the limitation and continue the record-level search through F6. |
+| Only some years are online | Document the available years, mark the cell `partial` and draft a request for the missing years. |
+| A source moves | Admit its pending rediscovery episode and affected service-area cells at F1. Acknowledge the pending row in the transaction that schedules F1. |
 
 ### 10.8 How we know we have everything
 
@@ -1182,7 +1189,7 @@ We can't prove 100%, but we measure three layers, and every gap has a reason:
    - Check permit numbers: if we have `B24-00001` through `B24-01250` with 37 numbers missing, those are candidate gaps (some will be voided permits).
    - Compare new-home permits with the Census Building Permits Survey, which surveys 9,000 places monthly and another 11,000 annually.
 
-**Audits** (Phase 3 exit): a precision audit of 100 random verified sources, and a recall audit where a person re-checks 50 random `no_online_source` cells for 15 minutes each.
+For the Phase 3 precision audit, draw 100 verified sources at random without replacement and check issuer, platform and permit types. At least 98 must be correct. For recall, draw 50 active `no_online_source` cells without replacement and spend 15 minutes independently searching each. At least 45 absences must be confirmed. Freeze the eligible population at the draw, save the seed and selected IDs, and record findings and evidence against the original sample. [Sampling and scoring](docs/DISCOVERY.md#draw-and-record-the-audits)
 
 ---
 

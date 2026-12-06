@@ -4,7 +4,8 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
-from permits.core.source_registry import load_registry_entries
+from permits.core.models import Outcome, Task
+from permits.core.source_registry import RegistryEntry, load_registry_entries
 from permits.discovery.finders.registry import RegistryFinder
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -41,6 +42,40 @@ def test_registry_reads_only_reviewed_federal_and_state_yaml(tmp_path):
         "item",
         "item",
     ]
+
+
+@pytest.mark.parametrize("kind", ["registry_entry", "issuer_search"])
+def test_registry_run_preserves_reviewed_service_area_and_configuration(kind):
+    entry = RegistryEntry.model_validate(
+        {
+            **example(),
+            "issuer_id": "state-agency",
+            "url": "https://state.example/permits?year=2020#reports",
+            "cells": [
+                {"issuer_id": "town", "permit_type": "building"},
+                {"issuer_id": "county", "permit_type": "electrical"},
+            ],
+        }
+    )
+    params = (
+        entry.model_dump(mode="json")
+        if kind == "registry_entry"
+        else {"issuer_id": "town"}
+    )
+    fetch = Mock()
+    result = RegistryFinder([entry]).run(
+        Mock(spec=Task, kind=kind, params=params), fetch
+    )
+    assert result.outcome == Outcome.DONE
+    assert result.next_tasks == []
+    (candidate,) = result.candidates
+    assert candidate == entry.candidate()
+    assert candidate.issuer_id == "state-agency"
+    assert candidate.cells == [("town", "building"), ("county", "electrical")]
+    assert candidate.config == entry.config
+    assert candidate.confidence == 1.0
+    assert candidate.evidence_urls == ["https://state.example/permits"]
+    fetch.get.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -92,6 +127,7 @@ def test_checked_in_bulk_inventory_uses_existing_taxonomy_and_seed_ids():
         assert entry.url == entry.config.get("url", entry.config.get("urls", [None])[0])
         review = entry.config["bulk_review"]
         assert review["publisher"] and review["scope"] and review["evidence_url"]
+        assert review["evidence_url"] in entry.candidate().evidence_urls
     fcc = next(entry for entry in entries if entry.issuer_id == "us-federal-agency-fcc")
     assert len(fcc.config["urls"]) == 14
     assert len(set(fcc.config["urls"])) == 14

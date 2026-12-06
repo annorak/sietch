@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from permits.core.discovery import evidence_urls
 from permits.core.models import Candidate, Params
 from permits.core.yaml import parse_yaml
 
@@ -51,6 +52,13 @@ class RegistryEntry(BaseModel):
             raise ValueError("Duplicate covered cell")
         return self
 
+    @property
+    def evidence_urls(self) -> list[str]:
+        review = self.config.get("bulk_review")
+        citation = review.get("evidence_url") if isinstance(review, dict) else None
+        references = [self.url, citation] if isinstance(citation, str) else [self.url]
+        return evidence_urls(*references)
+
     def candidate(self) -> Candidate:
         return Candidate(
             issuer_id=self.issuer_id,
@@ -60,6 +68,7 @@ class RegistryEntry(BaseModel):
             config=self.config,
             cells=[(cell.issuer_id, cell.permit_type) for cell in self.cells],
             confidence=1.0,
+            evidence_urls=self.evidence_urls,
         )
 
 
