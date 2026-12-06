@@ -19,6 +19,19 @@ spec:
       containers:
         - name: metrics
           image: permits:phase2
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+              ephemeral-storage: 1Gi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+              ephemeral-storage: 2Gi
+          volumeMounts:
+            - name: rds-ca
+              mountPath: /etc/permits/rds
+              readOnly: true
           args: ["metrics"]
           envFrom:
             - configMapRef:
@@ -34,3 +47,7 @@ spec:
           readinessProbe:
             tcpSocket:
               port: metrics
+      volumes:
+        - name: rds-ca
+          configMap:
+            name: permits-rds-ca

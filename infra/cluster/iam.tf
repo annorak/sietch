@@ -37,14 +37,25 @@ resource "aws_iam_role_policy" "worker" {
   role = aws_iam_role.workload["worker"].id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [{
-      Effect   = "Allow"
-      Action   = ["s3:PutObject"]
-      Resource = "${var.foundation.data_bucket_arn}/raw/*"
-      Condition = {
-        StringEquals = { "s3:if-none-match" = "*" }
+    Statement = [
+      {
+        Effect    = "Allow"
+        Action    = "s3:PutObject"
+        Resource  = "${var.foundation.data_bucket_arn}/raw/*"
+        Condition = { StringEquals = { "s3:if-none-match" = "*" } }
+      },
+      {
+        Effect    = "Allow"
+        Action    = "s3:PutObject"
+        Resource  = "${var.foundation.data_bucket_arn}/raw/*"
+        Condition = { Bool = { "s3:ObjectCreationOperation" = "false" } }
+      },
+      {
+        Effect   = "Allow"
+        Action   = "s3:AbortMultipartUpload"
+        Resource = "${var.foundation.data_bucket_arn}/raw/*"
       }
-    }]
+    ]
   })
 }
 

@@ -60,6 +60,8 @@ def test_alert_routes_exist_for_every_provisioned_severity():
     for configuration in (prometheus, grafana):
         for group in configuration["groups"]:
             for rule in group["rules"]:
+                if "record" in rule:
+                    continue
                 severity = rule["labels"]["severity"]
                 assert f"local-{severity}" in receiver_names
                 assert f"local-{severity}" in contact_names

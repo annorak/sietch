@@ -37,7 +37,7 @@ Create ==
     /\ Write([task EXCEPT !.status = "ready"], FALSE)
     /\ UNCHANGED <<source, finishes, audit>>
 
-Owns(w) == task.status = "running" /\ task.owner = w
+Owns(w) == task.status = "running" /\ task.owner = w /\ task.cap > 0
 Claim(w) ==
     /\ task.status = "ready" /\ ~task.delayed /\ source = "active"
     /\ task.attempts < MaxAttempts
@@ -47,7 +47,7 @@ Claim(w) ==
     /\ UNCHANGED <<source, audit>>
 
 Heartbeat(w) ==
-    /\ Owns(w) /\ task.cap > 0
+    /\ Owns(w)
     /\ Write([task EXCEPT !.lease = LeaseFor(task.cap)], FALSE)
     /\ UNCHANGED <<source, finishes, audit>>
 

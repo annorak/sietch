@@ -62,6 +62,16 @@ resource "aws_s3_bucket_server_side_encryption_configuration" "storage" {
   }
 }
 
+variable "foundation_deployer_role_arn" {
+  description = "Exact IAM role that applies the foundation bucket policy and abort-only lifecycle rule."
+  type        = string
+
+  validation {
+    condition     = can(regex("^arn:aws:iam::${var.account_id}:role/[A-Za-z0-9_+=,.@/-]+$", var.foundation_deployer_role_arn))
+    error_message = "Use the foundation deployment role ARN in this account."
+  }
+}
+
 data "aws_iam_policy_document" "data_bucket" {
   statement {
     sid       = "DenyInsecureTransport"
@@ -93,11 +103,16 @@ data "aws_iam_policy_document" "data_bucket" {
     }
 
     condition {
-      test     = "Null"
+      test     = "StringNotEquals"
       variable = "s3:if-none-match"
-      values   = ["true"]
+      values   = ["*"]
     }
 
+    condition {
+      test     = "BoolIfExists"
+      variable = "s3:ObjectCreationOperation"
+      values   = ["true"]
+    }
   }
 
   statement {
@@ -118,11 +133,9 @@ data "aws_iam_policy_document" "data_bucket" {
     }
   }
 
-  # Object-delete denies do not prevent lifecycle expiration. Keep lifecycle
-  # configuration off this bucket. Iceberg manages warehouse retention itself.
-  # https://docs.aws.amazon.com/AmazonS3/latest/userguide/example-bucket-policies.html
+  # S3 object-delete denies do not prevent expiration initiated by lifecycle rules.
   statement {
-    sid       = "DenyLifecycleChangesExceptBreakGlass"
+    sid       = "RestrictLifecycleConfiguration"
     effect    = "Deny"
     actions   = ["s3:PutLifecycleConfiguration"]
     resources = [aws_s3_bucket.data.arn]
@@ -135,7 +148,7 @@ data "aws_iam_policy_document" "data_bucket" {
     condition {
       test     = "ArnNotEquals"
       variable = "aws:PrincipalArn"
-      values   = [aws_iam_role.break_glass.arn]
+      values   = [aws_iam_role.break_glass.arn, var.foundation_deployer_role_arn]
     }
   }
 }
@@ -143,6 +156,23 @@ data "aws_iam_policy_document" "data_bucket" {
 resource "aws_s3_bucket_policy" "data" {
   bucket = aws_s3_bucket.data.id
   policy = data.aws_iam_policy_document.data_bucket.json
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "data" {
+  bucket = aws_s3_bucket.data.id
+
+  rule {
+    id     = "abort-incomplete-raw-uploads"
+    status = "Enabled"
+    filter {
+      prefix = "raw/"
+    }
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
+
+  depends_on = [aws_s3_bucket_policy.data]
 }
 
 resource "aws_s3_bucket_inventory" "raw" {

@@ -75,7 +75,7 @@ Each row supplies the same connector interface. A new source on a known platform
 
 **Fetch.** The Fetcher validates each response and rewinds the body before hashing and storage. Raw storage uses `raw/sha256/<first two hex characters>/<sha256>` and `If-None-Match: *`. A 412 confirms that the bytes already exist. Only then can the Fetcher insert the staging row. `Fetched.body` is seekable at offset zero and stays open until the task's fetch scope closes. `FetchRecord` carries a unique download ID and durable metadata. Two downloads of identical bytes can have different IDs and share one S3 key.
 
-Connectors import `Fetcher` from `permits.fetch.fetcher` and call `get()` or `post()` synchronously. A task-owned HTTP client enforces the 10-second connect and 60-second read timeouts. One 30-minute deadline spans redirects, transport retries and body reads. The Fetcher cancels pending network I/O at that deadline.
+Connectors import `Fetcher` from `permits.fetch.fetcher` and call `get()` or `post()` synchronously. A task-owned HTTP client enforces the 10-second connect and 60-second read timeouts. PostgreSQL records a fixed deadline when the worker claims the task. The Fetcher shares the remaining time across requests, host waits and retries, reserving up to five minutes for persistence. It checks wire throughput on long response bodies and cancels I/O at the download deadline.
 
 The client requests gzip or identity encoding. It verifies each gzip member and spools decoded bodies larger than 1 MiB to disk. An ordinary `.gz` download without a `Content-Encoding` header stays compressed in storage.
 

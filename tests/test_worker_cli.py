@@ -8,6 +8,7 @@ import socket
 import subprocess
 import sys
 from contextlib import closing
+from datetime import timedelta
 from importlib import import_module
 from pathlib import Path
 from threading import Event, Thread
@@ -43,6 +44,7 @@ def test_worker_serves_after_lost_fetch_session(db, database_url, monkeypatch):
     db.commit()
     hosts = worker.Hosts
     fetch_pid = None
+    claim_windows = []
 
     def capture_fetch_pid(connection):
         nonlocal fetch_pid
@@ -50,6 +52,7 @@ def test_worker_serves_after_lost_fetch_session(db, database_url, monkeypatch):
         return hosts(connection)
 
     def collect(task, fetch):
+        claim_windows.append(task.claim_deadline - task.lease_until)
         if task.priority == 1:
             assert db.execute(
                 "SELECT pg_terminate_backend(pid, 3000) FROM pg_stat_activity "
@@ -61,13 +64,15 @@ def test_worker_serves_after_lost_fetch_session(db, database_url, monkeypatch):
         fetch.get("https://example.test/file")
         return Result(Outcome.DONE)
 
-    connector = Mock(version="1", run=collect)
+    connector = Mock(version="1", run=collect, task_budgets={"file": 6 * 60 * 60})
     monkeypatch.setattr(worker, "Hosts", capture_fetch_pid)
     monkeypatch.setattr(worker, "create_s3_client", lambda _: Mock())
     monkeypatch.setattr(worker, "build_registry", lambda: {"socrata": connector})
     with respx.mock(assert_all_called=False) as router:
         route = router.get("https://example.test/file").respond(200, text="fixture")
         worker.serve(load_settings(), "http")
+    # The initial 15-minute lease and six-hour deadline use the same DB timestamp.
+    assert claim_windows == [timedelta(hours=5, minutes=45)] * 10
     assert route.call_count == 9
     assert db.execute("SELECT count(*) FROM fetch_staging").fetchone() == (9,)
     assert db.execute("SELECT status FROM tasks ORDER BY priority").fetchall() == [
@@ -93,7 +98,7 @@ def test_worker_serves_after_lost_queue_session(db, database_url, monkeypatch, s
         "('portal','window','{}','second','example.test',2)"
     )
     db.commit()
-    connector = Mock(version="1")
+    connector = Mock(version="1", task_budgets={})
     connector.run.return_value = Result(Outcome.DONE)
     monkeypatch.setattr(
         "permits.cli.worker.build_registry", lambda: {"socrata": connector}

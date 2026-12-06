@@ -1,6 +1,7 @@
-environment           = "staging"
-account_id            = "111111111111"
-region                = "us-east-1"
-availability_zones    = ["us-east-1a", "us-east-1b"]
-vpc_cidr              = "10.24.0.0/16"
-analyst_principal_arn = "arn:aws:iam::111111111111:role/permit-analysts"
+environment                  = "staging"
+account_id                   = "111111111111"
+region                       = "us-east-1"
+availability_zones           = ["us-east-1a", "us-east-1b"]
+vpc_cidr                     = "10.24.0.0/16"
+analyst_principal_arn        = "arn:aws:iam::111111111111:role/permit-analysts"
+foundation_deployer_role_arn = "arn:aws:iam::111111111111:role/permits-staging-deployer"

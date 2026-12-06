@@ -268,6 +268,9 @@ def test_invalid_package_is_broken_before_storage(task, open_portal, payload):
         (resource(format="PDF"), b"not a pdf"),
         (resource(format="JSON"), b'{"error":"not records"}'),
         (resource(format="JSON"), b'[{"permit_number":"P-1"}'),
+        (resource(format="JSON"), b"[null]"),
+        (resource(format="JSON"), b'[{"count":NaN}]'),
+        (resource(format="JSON"), b"[] trailing"),
         (resource(), b"<html>not permit data</html>"),
     ],
 )
@@ -287,6 +290,27 @@ def test_invalid_or_truncated_resource_is_broken_before_storage(
         ckan.run(task, fetch)
     raw.put.assert_not_called()
     staging.insert.assert_not_called()
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "utf-32"])
+def test_large_json_resource_does_not_load_whole_document(
+    task, open_portal, monkeypatch, encoding
+):
+    task = replace(task, kind="resource", params=resource(format="JSON"))
+
+    def forbid_load(*args, **kwargs):
+        raise AssertionError("whole JSON document loaded into memory")
+
+    monkeypatch.setattr(ckan.json, "load", forbid_load)
+    with open_portal(
+        task,
+        lambda request: httpx.Response(
+            200, content='[{"permit":"P1","nested":[{}]}]'.encode(encoding)
+        ),
+    ) as (fetch, raw, staging, _):
+        assert ckan.run(task, fetch).outcome is Outcome.DONE
+    raw.put.assert_called_once()
+    staging.insert.assert_called_once()
 
 
 def test_resource_uses_actual_host_budget_and_redirect_host(task):

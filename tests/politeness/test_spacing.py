@@ -84,6 +84,7 @@ def _fetcher(connection):
         source_id="portal",
         source=Mock(spec=Source, issuer_id="city", platform="mock"),
         kind="search",
+        claim_deadline=None,
         params={},
     )
     with (

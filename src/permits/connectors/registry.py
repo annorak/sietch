@@ -1,6 +1,7 @@
 """Index wired platform and discovery connectors by source.platform."""
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from typing import cast
 
 from permits.connectors import (
     accela,
@@ -25,6 +26,15 @@ LISTING_CONFIGS: dict[str, type[ListingConfig]] = {
     html_table.platform: html_table.HtmlTableConfig,
     directory_index.platform: directory_index.DirectoryIndexConfig,
 }
+
+
+def task_budgets(connectors: Mapping[str, Connector]) -> dict[str, dict[str, int]]:
+    """Read optional per-kind claim durations declared by connectors."""
+    return {
+        platform: dict(budgets)
+        for platform, connector in connectors.items()
+        if (budgets := cast(Mapping[str, int], getattr(connector, "task_budgets", {})))
+    }
 
 
 def parse_listing_config(platform: str, url: str, params: Params) -> ListingConfig:

@@ -20,6 +20,7 @@ from permits.fetch.validators import validate_bulk_file
 
 platform = "bulk_file"
 version = "2"
+task_budgets = {"file": 6 * 60 * 60}
 
 
 def probe(url: str, fetch: Fetcher) -> ProbeResult:

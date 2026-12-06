@@ -7,7 +7,7 @@ from permits.fetch.fetcher import Fetcher
 
 
 class Connector(Protocol):
-    """A platform module or object implementing the section 9.2 contract."""
+    """Section 9.2 contract; optional task_budgets maps task kinds to claim seconds."""
 
     platform: str
     version: str

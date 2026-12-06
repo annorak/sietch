@@ -104,6 +104,8 @@ tests:
   - name: cpu-and-storage-pressure-require-sustained-cpu
     interval: 1m
     input_series:
+      - series: rds_allocated_storage_bytes{dbinstance_identifier="permits-prod"}
+        values: 107374182400+0x30
       - series: aws_rds_cpuutilization_average{dbinstance_identifier="permits-prod"}
         values: 85+0x30
       - series: aws_rds_free_storage_space_average{dbinstance_identifier="permits-prod"}
@@ -129,6 +131,8 @@ tests:
   - name: exactly-eighty-percent-is-not-over-the-threshold
     interval: 1m
     input_series:
+      - series: rds_allocated_storage_bytes{dbinstance_identifier="permits-prod"}
+        values: 107374182400+0x30
       - series: aws_rds_cpuutilization_average{dbinstance_identifier="permits-prod"}
         values: 80+0x30
       - series: aws_rds_free_storage_space_average{dbinstance_identifier="permits-prod"}
@@ -146,10 +150,12 @@ tests:
   - name: disk-crossing-pages-immediately-when-cpu-already-qualified
     interval: 1m
     input_series:
+      - series: rds_allocated_storage_bytes{dbinstance_identifier="permits-prod"}
+        values: 214748364800+0x40
       - series: aws_rds_cpuutilization_average{dbinstance_identifier="permits-prod"}
         values: 85+0x40
       - series: aws_rds_free_storage_space_average{dbinstance_identifier="permits-prod"}
-        values: 26843545600+0x19 10737418240+0x20
+        values: 53687091200+0x19 32212254720+0x20
     alert_rule_test:
       - eval_time: 19m
         alertname: PermitsPostgresPressure

@@ -22,6 +22,7 @@ from permits.fetch.validators import (
 
 platform = "directory_index"
 version = "3"
+task_budgets = {"file": 6 * 60 * 60}
 _FORMATS = {"pdf", "csv", "xls", "xlsx", "zip"}
 
 

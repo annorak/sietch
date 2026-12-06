@@ -1,6 +1,7 @@
 """Reconciliation detects missing objects without changing raw or the manifest."""
 
 import sqlite3
+from re import search
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -69,6 +70,9 @@ class Athena:
         """)
         self.database.create_function("concat", -1, lambda *parts: "".join(parts))
         self.database.create_function("starts_with", 2, str.startswith)
+        self.database.create_function(
+            "regexp_like", 2, lambda value, pattern: bool(search(pattern, value))
+        )
         self.query = None
         self.workgroup = None
         self.rows = []
@@ -284,3 +288,36 @@ def test_athena_timeout_cancels_query(production, monkeypatch):
     with pytest.raises(TimeoutError, match="query-slow"):
         reconcile_inventory(production, client, athena)
     athena.stop_query_execution.assert_called_once_with(QueryExecutionId="query-slow")
+
+
+@pytest.mark.parametrize("is_local", [True, False])
+def test_only_exact_multipart_success_probe_names_are_excluded(production, is_local):
+    prefix = "raw/_doctor/v1/multipart/"
+    success = prefix + "a" * 32
+    unexpected = [
+        success + "-unconditional",
+        prefix + "z" * 32,
+        success + "/other",
+        prefix + "a" * 31,
+    ]
+    if is_local:
+        table = Mock()
+        table.scan.return_value.to_arrow_batch_reader.return_value = (
+            pa.RecordBatchReader.from_batches(pa.schema([("sha256", pa.string())]), [])
+        )
+        result = reconcile_local(table, s3_pages(success, *unexpected), "raw-bucket")
+    else:
+        athena = Athena()
+        athena.database.executemany(
+            "INSERT INTO raw.raw_inventory(key,bucket,dt) VALUES (?, ?, ?)",
+            [
+                (value, "raw-bucket", "2026-11-30-00-00")
+                for value in [success, *unexpected]
+            ],
+        )
+        client = s3_pages(
+            "inventory/raw-bucket/raw-daily/hive/dt=2026-11-30-00-00/symlink.txt"
+        )
+        result = reconcile_inventory(production, client, athena)
+        athena.database.close()
+    assert result.orphan_keys == tuple(sorted(unexpected))

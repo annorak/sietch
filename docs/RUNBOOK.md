@@ -327,8 +327,61 @@ Forward the original notice to counsel and the owner the same day. Preserve obje
 2. Apply migrations before rolling out the new workloads. Drain all old workers before applying an indefinite hold. Older workers do not recognize that field. Keep holds in place through rollback by stopping collection until all workers enforce them.
 3. Run `psql "$ADMIN_DATABASE_URL" -v ON_ERROR_STOP=1 -f deploy/monitoring/provision-readers.sql`. Provision separate login roles, store credentials in AWS Secrets Manager and rotate them quarterly. Use TLS with `sslmode=verify-full` and the RDS CA. Grant the Grafana login `permits_monitor` and the metrics login `permits_metrics_reader`. Keep the local login bootstrap and local Grafana settings confined to Compose.
 4. Supply the workload database Secrets named in the manifests. Grant the hourly reporter login `permits_reporter`. The reconciliation login needs schema usage and INSERT on `ops_reconciliations`. Configure `S3_INVENTORY_BUCKET` in `permits-config`. The weekly job runs `permits reconcile --publish`. It saves exact mismatch counts before exiting 1 for missing objects. Its log shows up to 100 example keys and the Athena URI of the complete report. A failed comparison leaves the previous measurement available. Check `checked_at` and `inventory_at` on the latest reconciliation when evaluating storage totals.
-5. In your private monitoring stack, scrape the annotated worker and ops-metrics pods. Configure kube-state-metrics for container restart totals. Configure the CloudWatch exporter for RDS CPUUtilization and FreeStorageSpace with the DBInstanceIdentifier dimension. Update the storage denominator if you resize the 100 GiB RDS volume. Keep the Grafana and Prometheus endpoints private.
+5. In your private monitoring stack, scrape the annotated worker and ops-metrics pods. Configure kube-state-metrics for container restart totals. Supply the RDS CPU, free bytes and current allocated bytes series before loading the storage pressure alerts. Keep the Grafana and Prometheus endpoints private. [Exporter metrics and labels](../deploy/monitoring/README.md)
 6. Route `severity=page` to the on-call pager and `severity=ticket` to the ticket receiver in both Grafana and Alertmanager. Supply contact secrets through the deployment secret store. The local receivers log test notifications. Verify production routing with the on-call owner before enabling collection.
 7. Confirm encrypted storage, CloudTrail raw write/delete events, S3 versioning, RDS point-in-time recovery and image scanning in the target account. Use the locked release image. Workers keep conditional upload access; only the committer writes the warehouse. [Infrastructure deployment and recovery](../infra/README.md)
 
 For a discovery worker with a restricted database login, grant `SELECT (source_id, event_id, reason)` and `UPDATE (reason)` on `ops_source_events`. The worker records the planning error on the pause event. It also checks for planning holds before drafting a records request because the verified source still provides public access.
+
+## Deploy the collection workers
+
+Run this procedure in staging first. Use a Kubernetes context, Terraform state, secrets and ECR repository for that environment. Promote the same tested images to production after the staging probe succeeds.
+
+1. Review and apply the **foundation** plan. Set `foundation_deployer_role_arn` to the IAM role applying it. The plan updates the raw conditional-write policy, installs an abort-only lifecycle rule for incomplete uploads older than seven days, adds four public TCP egress rules and enables RDS storage autoscaling. Keep the raw delete denial and both versioning and encryption enabled. Review any existing lifecycle configuration before applying because S3 stores one configuration per bucket.
+2. Refresh `cluster_inputs`, then review and apply the **cluster** plan. The worker role needs conditional PUT/completion, multipart initiation, part upload and abort under `raw/*`. New workers require both policies. This release adds no database migration. Existing databases must already be at the packaged Alembic head. [Terraform inputs, backend keys and commands](../infra/README.md)
+3. Build and publish both Dockerfile targets for your node architecture using your release pipeline. Use the foundation's `ecr_repository_url` for both, with distinct immutable release tags. Resolve each published manifest to its ECR digest. In `deploy/k8s/overlays/$environment/kustomization.yaml`, replace both example repositories and digests. The `permits` entry takes the `worker` image and `permits-browser` takes `browser-worker`.
+4. Copy `deploy/k8s/examples/configmap.yaml.example` outside the working tree. Set its namespace, `PERMITS_ENV`, bucket names, region, approved `BACKFILL_AS_OF`, and public crawler contact. Set `RELEASE_CONFIGMAP` to the copy and `RDS_CA_BUNDLE` to the reviewed regional CA bundle. Deliver the four database Secrets in `deploy/k8s/examples/secrets.yaml.example` from Secrets Manager. Use the actual RDS hostname and `sslmode=verify-full`.
+
+   ```sh
+   environment=staging
+   namespace="permits-$environment"
+   overlay="deploy/k8s/overlays/$environment"
+   kubectl -n "$namespace" apply -f "$RELEASE_CONFIGMAP"
+   kubectl -n "$namespace" create configmap permits-rds-ca \
+     --from-file=rds-ca-bundle.pem="$RDS_CA_BUNDLE" --dry-run=client -o yaml |
+     kubectl -n "$namespace" apply -f -
+   ```
+
+5. Render the release and check the database before applying. Set `PGSERVICE` to a libpq service for the target database, or set the standard `PG*` connection variables. From the repo root, run the following with the project dependencies installed. The checker reads the replica counts from your rendered release and the connection settings from PostgreSQL. Increase `--other-sessions` if other users of the instance can exceed 20 connections.
+
+   ```sh
+   RELEASE_MANIFEST=$(mktemp)
+   kubectl kustomize "$overlay" > "$RELEASE_MANIFEST"
+   uv run --locked python deploy/k8s/check_connections.py --other-sessions 20 < "$RELEASE_MANIFEST"
+   ```
+
+   A worker uses three long-lived sessions and one extra session during a robots refresh. Heartbeats reuse the queue session. Production needs up to 208 worker sessions, six for overlapping jobs and metrics pods, and the allowance for other clients. The check requires more than 234 usable slots with the example allowance. Staging requires more than 38. It subtracts PostgreSQL and RDS reserved slots from the configured maximum. If it fails, choose a larger DB instance or lower the overlay replica counts and rerender. Include extra draining pods in the allowance during manual replacement or scale changes. [RDS connection limits](https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/CHAP_Limits.html)
+
+6. Check node allocation and quotas against the rendered requests. The sizing assumption is a largest expected **decoded** bulk file of 10 GiB. HTTP pods have 32 GiB of disk-backed `/tmp` for retained responses. Discovery and browser pods have 16 GiB each. Container ephemeral-storage requests and limits include additional space for logs and writable layers.
+
+   | Environment | Workers (HTTP / discovery / browser) | Total CPU requests | Total memory requests | Total ephemeral-storage requests |
+   |---|---|---:|---:|---:|
+   | Staging | 1 / 1 / 1 | 1.85 cores | 3.875 GiB | 79 GiB |
+   | Production | 40 / 8 / 4 | 16.35 cores | 32.875 GiB | 1,669 GiB |
+
+   Totals include one metrics pod and one pod for each of the four scheduled jobs. Allow additional capacity for metrics rollout, kubelet reservations, DaemonSets and images. Each HTTP pod must fit on one node with 36 GiB of allocatable ephemeral storage. Increase its request, limit and `emptyDir.sizeLimit` together for a larger expected spill.
+
+7. In the private monitoring stack, publish `rds_allocated_storage_bytes` with the same `dbinstance_identifier` label as the free-space gauge. Confirm both series are present for the target instance, then load `deploy/monitoring/alerts.yml`. This keeps storage alerts at 80% of the current allocation after autoscaling.
+8. Review the rendered diff. Apply it and wait for all three worker Deployments. A worker rollout uses `Recreate` so old pods drain before replacements start. Collection in that lane pauses. An active six-hour claim can use most of the 22,200-second grace period.
+
+   ```sh
+   kubectl -n "$namespace" diff -f "$RELEASE_MANIFEST"
+   # kubectl diff exits 1 when it finds changes.
+   kubectl -n "$namespace" apply -f "$RELEASE_MANIFEST"
+   for lane in http discovery browser; do
+     kubectl -n "$namespace" rollout status "deployment/permits-worker-$lane" --timeout=7h
+   done
+   kubectl -n "$namespace" exec deploy/permits-worker-http -- permits doctor --s3-only
+   ```
+
+   Require a zero exit and `PASS S3`. The probe exercises the deployed worker identity and verifies a fresh multipart completion, a duplicate 412, and 403 responses for unconditional publication and deletion. Check worker readiness and available DB connections before increasing collection. To roll back, restore the previous release manifests and images, then drain the active claims. Keep both S3 policies in place until every multipart-capable worker has exited.

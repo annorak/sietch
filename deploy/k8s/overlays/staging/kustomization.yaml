@@ -1,0 +1,19 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: permits-staging
+resources:
+  - ../../base
+replicas:
+  - name: permits-worker-http
+    count: 1
+  - name: permits-worker-discovery
+    count: 1
+  - name: permits-worker-browser
+    count: 1
+images:
+  - name: permits
+    newName: 111111111111.dkr.ecr.us-east-1.amazonaws.com/permits-staging
+    digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
+  - name: permits-browser
+    newName: 111111111111.dkr.ecr.us-east-1.amazonaws.com/permits-staging
+    digest: sha256:1111111111111111111111111111111111111111111111111111111111111111

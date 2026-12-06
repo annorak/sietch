@@ -75,6 +75,7 @@ def task(monkeypatch):
         host="catalog.example",
         kind="download",
         params={"year": 2020},
+        claim_deadline=None,
     )
 
 
@@ -421,7 +422,8 @@ def test_concatenated_gzip_members_preserve_all_body_bytes(fetch, raw):
     expected = b"record one\nrecord two\n"
     wire_body = gzip.compress(b"record one\n") + gzip.compress(b"record two\n")
 
-    def upload(body, *, content_type):
+    def upload(body, *, content_type, check_active):
+        check_active()
         assert body.read() == expected
         digest = hashlib.sha256(expected).hexdigest()
         return RawObject(digest, f"raw/sha256/{digest[:2]}/{digest}", len(expected))
@@ -489,7 +491,8 @@ def test_post_redirect_and_stage_decoded_response(fetch_scope, hosts, raw, stagi
     digest = hashlib.sha256(payload).hexdigest()
     key = f"raw/sha256/{digest[:2]}/{digest}"
 
-    def upload(body, *, content_type):
+    def upload(body, *, content_type, check_active):
+        check_active()
         assert content_type == "application/pdf"
         assert body.read() == payload
         staging.insert.assert_not_called()
@@ -691,6 +694,91 @@ def test_transfer_deadline(fetch, hosts, raw, staging, monkeypatch):
     staging.insert.assert_not_called()
 
 
+def test_large_download_uses_claim_budget(task, hosts, raw, staging, monkeypatch):
+    task.claim_deadline = datetime.now(UTC) + timedelta(hours=6)
+    clock = Mock(wraps=time)
+    clock.monotonic.return_value = 0
+    monkeypatch.setattr("permits.fetch.fetcher.time", clock)
+
+    async def progressing_body():
+        for _ in range(40):
+            clock.monotonic.return_value += 60
+            yield b"x" * (64 * 1024)
+
+    with open_fetcher(task, "1", hosts, raw, staging) as fetch, respx.mock() as router:
+        router.get(URL).mock(
+            side_effect=lambda request: httpx.Response(200, content=progressing_body())
+        )
+        fetch.get(URL)
+    raw.put.assert_called_once()
+    staging.insert.assert_called_once()
+
+
+def test_trickling_download_fails_throughput_floor(fetch, raw, staging, monkeypatch):
+    clock = Mock(wraps=time)
+    clock.monotonic.return_value = 0
+    monkeypatch.setattr("permits.fetch.fetcher.time", clock)
+
+    async def trickle():
+        for _ in range(4):
+            clock.monotonic.return_value += 30
+            yield b"x"
+
+    with respx.mock() as router:
+        router.get(URL).mock(
+            side_effect=lambda request: httpx.Response(200, content=trickle())
+        )
+        with pytest.raises(TemporaryError, match="throughput"):
+            fetch.get(URL)
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+@pytest.mark.parametrize("elapsed", [6 * 3600, 6 * 3600 - 299])
+def test_claim_budget_reserves_persistence_time(
+    task, hosts, raw, staging, monkeypatch, elapsed
+):
+    task.claim_deadline = datetime.now(UTC) + timedelta(hours=6)
+    clock = Mock(wraps=time)
+    clock.monotonic.return_value = 0
+    monkeypatch.setattr("permits.fetch.fetcher.time", clock)
+
+    async def late_body():
+        clock.monotonic.return_value += elapsed
+        yield b"x" * (64 * 1024)
+
+    with open_fetcher(task, "1", hosts, raw, staging) as fetch, respx.mock() as router:
+        router.get(URL).mock(
+            side_effect=lambda request: httpx.Response(200, content=late_body())
+        )
+        with pytest.raises(TemporaryError, match="deadline"):
+            fetch.get(URL)
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+def test_initial_burst_does_not_subsidize_trickle(fetch, raw, monkeypatch):
+    clock = Mock(wraps=time)
+    clock.monotonic.return_value = 0
+    monkeypatch.setattr("permits.fetch.fetcher.time", clock)
+
+    async def burst_then_trickle():
+        clock.monotonic.return_value = 60
+        yield b"x" * (1024 * 1024)
+        clock.monotonic.return_value = 120
+        yield b"x"
+
+    with respx.mock() as router:
+        router.get(URL).mock(
+            side_effect=lambda request: httpx.Response(
+                200, content=burst_then_trickle()
+            )
+        )
+        with pytest.raises(TemporaryError, match="throughput"):
+            fetch.get(URL)
+    raw.put.assert_not_called()
+
+
 def test_deadline_cancels_pending_body_read(fetch, hosts, raw, staging, monkeypatch):
     elapsed = 0
     clock = Mock(wraps=time)
@@ -741,7 +829,8 @@ def test_retry_discards_partial_body(fetch, hosts, raw, staging):
         yield b"partial"
         raise httpx.ReadError("connection reset by peer")
 
-    def upload(body, *, content_type):
+    def upload(body, *, content_type, check_active):
+        check_active()
         assert body.read() == b"complete"
         digest = hashlib.sha256(b"complete").hexdigest()
         return RawObject(digest, f"raw/sha256/{digest[:2]}/{digest}", 8)
@@ -770,7 +859,8 @@ def test_large_stream_is_on_disk_before_upload_and_closes_at_scope_exit(
     chunks = 256
     length = len(chunk) * chunks
 
-    def upload(body, *, content_type):
+    def upload(body, *, content_type, check_active):
+        check_active()
         # fileno() can roll an in-memory spool onto disk, so check its name first.
         assert body.name is not None
         assert fstat(body.fileno()).st_size == length

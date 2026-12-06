@@ -21,10 +21,12 @@ from permits.iceberg.catalog import (
     iceberg_catalog_properties,
 )
 from permits.storage.client import create_s3_client
+from permits.storage.raw import DOCTOR_MULTIPART_PREFIX
 from permits.storage.raw import DOCTOR_PROBE_KEY as PROBE_KEY
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
+    from mypy_boto3_s3.type_defs import CompleteMultipartUploadRequestTypeDef
 
 DELETE_PROBE_KEY = "raw/_doctor/v1/delete-denied"
 PROBE_BODY = b"permits doctor conditional write probe v1\n"
@@ -133,7 +135,71 @@ def check_s3_permissions(client: "S3Client", bucket: str, is_local: bool) -> str
             raise ProbeFailure("raw DELETE must return AccessDenied/403") from error
     else:
         raise ProbeFailure("raw DELETE was allowed")
-    return "second conditional PUT returned PreconditionFailed/412; unconditional PUT and DELETE denied"
+    check_s3_multipart_permissions(client, bucket)
+    return (
+        "second conditional PUT returned PreconditionFailed/412; unconditional PUT and DELETE denied; "
+        "conditional multipart completion succeeded, repeat returned 412, unconditional completion denied"
+    )
+
+
+def probe_multipart(
+    client: "S3Client", bucket: str, key: str, *, is_conditional: bool
+) -> int:
+    upload_id = client.create_multipart_upload(Bucket=bucket, Key=key)["UploadId"]
+    try:
+        part = client.upload_part(
+            Bucket=bucket, Key=key, UploadId=upload_id, PartNumber=1, Body=PROBE_BODY
+        )
+        params: CompleteMultipartUploadRequestTypeDef = {
+            "Bucket": bucket,
+            "Key": key,
+            "UploadId": upload_id,
+            "MultipartUpload": {"Parts": [{"PartNumber": 1, "ETag": part["ETag"]}]},
+        }
+        if is_conditional:
+            params["IfNoneMatch"] = "*"
+        return client.complete_multipart_upload(**params)["ResponseMetadata"][
+            "HTTPStatusCode"
+        ]
+    except BaseException:
+        try:
+            client.abort_multipart_upload(Bucket=bucket, Key=key, UploadId=upload_id)
+        except ClientError as cleanup_error:
+            if not is_s3_error(cleanup_error, "NoSuchUpload", 404):
+                raise ProbeFailure(
+                    "multipart probe cleanup failed; incomplete upload may remain"
+                ) from cleanup_error
+        raise
+
+
+def check_s3_multipart_permissions(client: "S3Client", bucket: str) -> None:
+    key = f"{DOCTOR_MULTIPART_PREFIX}{uuid4().hex}"
+    for attempt in range(2):
+        try:
+            status = probe_multipart(client, bucket, key, is_conditional=True)
+        except ClientError as error:
+            if (
+                attempt != 1
+                or error.operation_name != "CompleteMultipartUpload"
+                or not is_s3_error(error, "PreconditionFailed", 412)
+            ):
+                raise ProbeFailure("conditional multipart probe failed") from error
+        else:
+            if attempt != 0 or status != 200:
+                raise ProbeFailure(
+                    "conditional multipart must create once and return 412 on repeat"
+                )
+    try:
+        probe_multipart(client, bucket, key + "-unconditional", is_conditional=False)
+    except ClientError as error:
+        if error.operation_name != "CompleteMultipartUpload" or not is_s3_error(
+            error, "AccessDenied", 403
+        ):
+            raise ProbeFailure(
+                "unconditional multipart completion must return AccessDenied/403"
+            ) from error
+    else:
+        raise ProbeFailure("unconditional raw multipart completion was allowed")
 
 
 def check_iceberg(settings: Settings) -> str:
@@ -179,13 +245,15 @@ def check_egress() -> str:
     return str(address)
 
 
-def run_doctor(settings: Settings) -> bool:
+def run_doctor(settings: Settings, *, s3_only: bool = False) -> bool:
     checks: list[tuple[str, Callable[[], str]]] = [
         ("Postgres", lambda: check_postgres(settings)),
         ("S3", lambda: check_s3(settings)),
         ("Iceberg", lambda: check_iceberg(settings)),
         ("egress IP", check_egress),
     ]
+    if s3_only:
+        checks = [("S3", lambda: check_s3(settings))]
     is_healthy = True
     for name, check in checks:
         try:

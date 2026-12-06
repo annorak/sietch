@@ -3,10 +3,10 @@
 import codecs
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from html.parser import HTMLParser
-from typing import BinaryIO
+from typing import Any, BinaryIO
 from urllib.parse import parse_qs, urlsplit
 from zipfile import is_zipfile
 
@@ -225,10 +225,9 @@ def validate_bulk_file(file_format: str) -> Validator:
     return validate
 
 
-def require_json_keys(*keys: str) -> Validator:
-    """Build a validator for the fields required by a platform response."""
-
-    def validate(body: BinaryIO) -> None:
+def iter_json_events(body: BinaryIO) -> Iterator[tuple[str, Any]]:
+    """Stream JSON tokens, including documents encoded as UTF-16 or UTF-32."""
+    try:
         encoding = json.detect_encoding(body.read(4))
         body.seek(0)
         source = body
@@ -236,22 +235,27 @@ def require_json_keys(*keys: str) -> Validator:
             chunks = iter(lambda: body.read(_CHUNK_SIZE), b"")
             text = codecs.iterdecode(chunks, encoding)
             source = ijson.from_iter(part.encode("utf-8") for part in text)
+        yield from ijson.basic_parse(source)
+    except (ijson.JSONError, ValueError) as exc:
+        raise ShapeError("Expected valid JSON") from exc
 
+
+def require_json_keys(*keys: str) -> Validator:
+    """Build a validator for the fields required by a platform response."""
+
+    def validate(body: BinaryIO) -> None:
         missing = set(keys)
-        try:
-            events = ijson.basic_parse(source)
-            if next(events, (None, None))[0] != "start_map":
-                raise ShapeError("Expected a JSON object")
-            depth = 1
-            for event, value in events:
-                if event == "map_key" and depth == 1:
-                    missing.discard(value)
-                elif event in {"start_map", "start_array"}:
-                    depth += 1
-                elif event in {"end_map", "end_array"}:
-                    depth -= 1
-        except (ijson.JSONError, ValueError) as exc:
-            raise ShapeError("Expected valid JSON") from exc
+        events = iter_json_events(body)
+        if next(events, (None, None))[0] != "start_map":
+            raise ShapeError("Expected a JSON object")
+        depth = 1
+        for event, value in events:
+            if event == "map_key" and depth == 1:
+                missing.discard(value)
+            elif event in {"start_map", "start_array"}:
+                depth += 1
+            elif event in {"end_map", "end_array"}:
+                depth -= 1
         if missing:
             raise ShapeError(f"Missing required JSON key {min(missing)!r}")
 

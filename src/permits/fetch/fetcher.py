@@ -57,6 +57,9 @@ from permits.storage.staging import FileValidators, Staging
 _MAX_REDIRECTS = 5
 _TRANSPORT_RETRIES = 2
 _DOWNLOAD_SECONDS = 30 * 60
+_PERSIST_SECONDS = 5 * 60
+_THROUGHPUT_WINDOW_SECONDS = 60
+_MIN_BYTES_PER_SECOND = 1024
 _SPOOL_BYTES = 1024 * 1024
 
 _REQUEST_SECONDS = Histogram(
@@ -254,7 +257,7 @@ def _check_lease(lease_lost: Event | None) -> None:
 def _check_deadline(deadline: float, lease_lost: Event | None) -> None:
     _check_lease(lease_lost)
     if time.monotonic() >= deadline:
-        raise TemporaryError("Download exceeded the 30-minute limit")
+        raise TemporaryError("Task or download deadline exceeded")
 
 
 def _validate_length(response: httpx.Response, body: BinaryIO) -> None:
@@ -310,6 +313,14 @@ class _HttpFetcher(Fetcher):
         self._staging = staging
         self._scope = scope
         self._lease_lost = lease_lost
+        self._claim_deadline: float | None = None
+        self._download_deadline: float | None = None
+        if task.claim_deadline is not None:
+            remaining = (task.claim_deadline - datetime.now(UTC)).total_seconds()
+            self._claim_deadline = time.monotonic() + remaining
+            self._download_deadline = self._claim_deadline - min(
+                _PERSIST_SECONDS, max(0, remaining) / 10
+            )
         self._runner = scope.enter_context(asyncio.Runner())
         settings = load_settings()
         self._robots = RobotsGate(hosts, settings.user_agent, self._read_robots)
@@ -471,7 +482,7 @@ class _HttpFetcher(Fetcher):
             200, headers={"Content-Type": "text/html; charset=utf-8"}, request=request
         )
         _validate_body(response, body, validate, "text/html")
-        _check_lease(self._lease_lost)
+        self._check_active()
         saved = self._store_response(body, request.method, url, None, response, None)
         assert saved is not None
         return saved
@@ -532,7 +543,7 @@ class _HttpFetcher(Fetcher):
             finally:
                 if not self._form_session:
                     self._client.cookies.clear()
-            _check_lease(self._lease_lost)
+            self._check_active()
             if response.status_code == 304:
                 self._hosts.record_response(response.url.host, succeeded=True)
                 return None
@@ -563,7 +574,9 @@ class _HttpFetcher(Fetcher):
     ) -> Fetched | None:
         content_type = response.headers.get("Content-Type")
         fetched_at = datetime.now(UTC)
-        stored = self._raw.put(body, content_type=content_type)
+        stored = self._raw.put(
+            body, content_type=content_type, check_active=self._check_active
+        )
         fetch_id = uuid4()
         final_url = str(response.url)
         headers = {
@@ -599,6 +612,7 @@ class _HttpFetcher(Fetcher):
             else None,
             batch_id=None,
         )
+        self._check_active()
         if file_format is not None:
             self._staging.insert(record, file_format=file_format)
         else:
@@ -670,6 +684,8 @@ class _HttpFetcher(Fetcher):
 
     async def _read_robots(self, url: httpx.URL) -> bytes:
         deadline = time.monotonic() + _DOWNLOAD_SECONDS
+        if self._download_deadline is not None:
+            deadline = min(deadline, self._download_deadline)
         async with httpx.AsyncClient(
             headers=self._client.headers, timeout=self._client.timeout
         ) as client:
@@ -718,10 +734,14 @@ class _HttpFetcher(Fetcher):
         whole_file: bool,
         previous: FileValidators | None,
     ) -> httpx.Response:
-        deadline = time.monotonic() + _DOWNLOAD_SECONDS
+        deadline = (
+            self._download_deadline
+            if self._download_deadline is not None
+            else time.monotonic() + _DOWNLOAD_SECONDS
+        )
         retries = redirects = 0
         while True:
-            _check_lease(self._lease_lost)
+            self._check_active()
             host = request.url.host
             if request.url.scheme not in ("http", "https") or not host:
                 raise ShapeError("Expected an absolute HTTP or HTTPS URL")
@@ -807,6 +827,22 @@ class _HttpFetcher(Fetcher):
         self, request: httpx.Request, body: BinaryIO, deadline: float
     ) -> httpx.Response:
         async with self._exchange(self._client, request, deadline) as response:
+            window_start = time.monotonic()
+            window_bytes = 0
+
+            def check_progress() -> None:
+                nonlocal window_start, window_bytes
+                _check_deadline(deadline, self._lease_lost)
+                now = time.monotonic()
+                elapsed = now - window_start
+                if elapsed >= _THROUGHPUT_WINDOW_SECONDS:
+                    received = response.num_bytes_downloaded
+                    if received - window_bytes < _MIN_BYTES_PER_SECOND * elapsed:
+                        raise TemporaryError(
+                            "Download throughput below 1024 bytes/second"
+                        )
+                    window_start, window_bytes = now, received
+
             check_challenge_header(response.headers.get("cf-mitigated"))
             if response.next_request is None:
                 if response.status_code == 304 and (
@@ -818,7 +854,7 @@ class _HttpFetcher(Fetcher):
                     try:
                         async for chunk in decoded_chunks(
                             response,
-                            lambda: _check_deadline(deadline, self._lease_lost),
+                            check_progress,
                         ):
                             body.write(chunk)
                     except (httpx.RequestError, ShapeError, TemporaryError) as error:
@@ -840,7 +876,7 @@ class _HttpFetcher(Fetcher):
                 with self._hosts.send_slot(request.url.host) as wait:
                     if wait >= deadline - time.monotonic():
                         raise TemporaryError(
-                            "Download exceeded the 30-minute limit waiting for a host slot"
+                            "Task or download deadline exceeded waiting for a host slot"
                         )
                     if wait > 0:
                         if self._lease_lost is None:
@@ -860,10 +896,16 @@ class _HttpFetcher(Fetcher):
         except TimeoutError as exc:
             if not timeout.expired():
                 raise
-            raise TemporaryError("Download exceeded the 30-minute limit") from exc
+            raise TemporaryError("Task or download deadline exceeded") from exc
         finally:
             if sent:
                 _HTTP_REQUESTS.labels(request.url.host, result).inc()
+
+    def _check_active(self) -> None:
+        if self._claim_deadline is None:
+            _check_lease(self._lease_lost)
+        else:
+            _check_deadline(self._claim_deadline, self._lease_lost)
 
 
 @contextmanager

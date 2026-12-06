@@ -14,7 +14,7 @@ from prometheus_client import start_http_server
 from permits.checks.tier1 import run_tier1
 from permits.cli.discover import discovery_finders
 from permits.cli.planning import plan_source
-from permits.connectors.registry import build_registry
+from permits.connectors.registry import build_registry, task_budgets
 from permits.core.config import Settings
 from permits.core.models import Lane, Task
 from permits.db.hosts import Hosts
@@ -42,6 +42,7 @@ def serve(settings: Settings, lane: Lane) -> None:
     )
     log = structlog.get_logger()
     worker_id = f"{settings.worker_id}/{uuid4()}"
+    connectors = build_registry()
     connect = partial(
         psycopg.connect,
         settings.database_url.get_secret_value(),
@@ -52,26 +53,37 @@ def serve(settings: Settings, lane: Lane) -> None:
         for sig in (signal.SIGTERM, signal.SIGINT):
             previous = signal.signal(sig, drain)
             resources.callback(signal.signal, sig, previous)
-        make_queue = partial(
-            Queue,
-            max_claim_seconds=settings.max_claim_seconds,
-            backfill_as_of=settings.backfill_as_of,
-            disabled_platforms=settings.disabled_platforms,
-            on_source_verified=partial(plan_source, mode="initial"),
-            on_source_finished=partial(
-                run_tier1,
-                empty_month_neighbor_threshold=settings.empty_month_neighbor_threshold,
-            ),
-        )
+
+        def make_queue(connection: psycopg.Connection) -> Queue:
+            return Queue(
+                connection,
+                max_claim_seconds=settings.max_claim_seconds,
+                task_budgets=task_budgets(connectors),
+                backfill_as_of=settings.backfill_as_of,
+                disabled_platforms=settings.disabled_platforms,
+                on_source_verified=partial(plan_source, mode="initial"),
+                on_source_finished=partial(
+                    run_tier1,
+                    empty_month_neighbor_threshold=settings.empty_month_neighbor_threshold,
+                ),
+            )
+
         queue_db = connect()
         resources.callback(lambda: queue_db.close())
-        queue = make_queue(queue_db)
         fetch_session = resources.enter_context(ExitStack())
         fetch_db = fetch_session.enter_context(connect())
         hosts = resources.enter_context(
             Hosts(fetch_db).sending(on_failure=stopping.set)
         )
         staging = Staging(fetch_db)
+        if lane in {"discovery", "browser"}:
+            from permits.discovery.verify import VerifyConnector
+
+            verifier = VerifyConnector()
+            connectors[verifier.platform] = verifier
+        if lane == "discovery":
+            connectors.update(build_registry(discovery_finders(fetch_db)))
+        queue = make_queue(queue_db)
 
         def refresh_connections() -> Queue:
             nonlocal queue_db, queue, fetch_db, hosts, staging
@@ -107,14 +119,6 @@ def serve(settings: Settings, lane: Lane) -> None:
             metrics_port=server.server_port,
             disabled_platforms=sorted(settings.disabled_platforms),
         )
-        connectors = build_registry()
-        if lane in {"discovery", "browser"}:
-            from permits.discovery.verify import VerifyConnector
-
-            verifier = VerifyConnector()
-            connectors[verifier.platform] = verifier
-        if lane == "discovery":
-            connectors.update(build_registry(discovery_finders(fetch_db)))
         run_worker(
             lane,
             worker_id,

@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from datetime import date
 from difflib import SequenceMatcher
 from pathlib import Path
+from typing import ClassVar
 from urllib.parse import urlsplit
 
 from permits.connectors import (
@@ -149,6 +150,7 @@ class VerifyConnector:
 
     platform = "discovery-verify"
     version = "4"
+    task_budgets: ClassVar[dict[str, int]] = {"verify": 6 * 60 * 60}
 
     def __init__(
         self,

@@ -23,6 +23,10 @@ cp "$inputs/cluster.tfvars.example" "$inputs/cluster.tfvars"
 
 Set `break_glass_broker_arn` only after the named access broker requires two distinct approvers, records the written reason and target, and retains the audit record. The role denies all assumptions while this input is null. The broker owns the approval record and the role grants deletion only under `raw/`.
 
+Set `foundation_deployer_role_arn` to the stable IAM role ARN used to apply the foundation. Its identity policy needs `s3:GetLifecycleConfiguration` and `s3:PutLifecycleConfiguration` on the data bucket. The bucket policy admits this role for lifecycle administration before Terraform installs the rule that aborts incomplete raw uploads after seven days. Inspect the plan for just that rule. S3 lifecycle expiration can remove objects despite an explicit object-delete denial.
+
+The default `worker_web_ports` list allows TCP 80, 443, 6080, 6443, 8080 and 8443. The private database rule remains separate. RDS starts at 100 GiB and autoscales to `db_max_allocated_storage`, which defaults to 1,024 GiB.
+
 ## Validate and plan the examples
 
 To check the unedited examples before deployment, run the following in a fresh checkout. The script runs `validate` and `plan` for both roots in both environments. It uses the locked providers, disposable local state, and loopback responses for STS identity and EKS metadata. Use the account-backed plans below to check your real state and cluster.
@@ -81,12 +85,12 @@ Each account also has a `raw` Glue database. Run `permits commit --once` with th
 
 ## Check the raw bucket after deployment
 
-In a worker pod with the project and its locked Python dependencies, set `S3_BUCKET` to the foundation's `data_bucket` output. Run the script using that pod's worker credentials.
+Run the packaged probe in a staging worker pod after applying the foundation and cluster policies.
 
 ```sh
-uv run --frozen python infra/tests/verify_raw.py
+kubectl -n permits-staging exec deploy/permits-worker-http -- permits doctor --s3-only
 ```
 
-The script requires a repeated conditional PUT to return `PreconditionFailed/412`. It also requires `AccessDenied/403` for a PUT without the header and for a delete. It reuses `raw/_doctor/v1/conditional` and tries deletion only on the reserved, unwritten `raw/_doctor/v1/delete-denied` key. An unexpected response exits with an error.
+The probe checks duplicate PUT and multipart completion for `PreconditionFailed/412`. It creates one small immutable multipart probe object per run, then checks that unconditional PUT, unconditional completion and raw deletion return `AccessDenied/403`. The deletion probe targets the reserved, unwritten `raw/_doctor/v1/delete-denied` key. An unexpected response exits with an error.
 
-Use single-request `PutObject` with `If-None-Match: *` for raw uploads. The bucket denies every request authorized by `s3:PutObject` under `raw/` when that condition key is missing. This also denies multipart initiation, which cannot carry the header. [AWS conditional-write policy semantics](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html)
+The worker can initiate an upload, send parts and abort an unfinished upload under `raw/`. Publishing either a single PUT or a multipart upload requires `If-None-Match: *`. Only the existing break-glass exception can delete objects. [AWS conditional-write policy semantics](https://docs.aws.amazon.com/AmazonS3/latest/userguide/conditional-writes-enforce.html)

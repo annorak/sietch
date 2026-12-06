@@ -4,6 +4,10 @@ metadata:
   name: permits-worker-http
 spec:
   replicas: 1
+  progressDeadlineSeconds: 22800
+  strategy:
+    type: Recreate
+    rollingUpdate: null
   selector:
     matchLabels:
       app: permits-worker-http
@@ -16,10 +20,25 @@ spec:
         prometheus.io/port: "9090"
     spec:
       serviceAccountName: worker
-      terminationGracePeriodSeconds: 4200
+      terminationGracePeriodSeconds: 22200
       containers:
         - name: worker
           image: permits:phase2
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+              ephemeral-storage: 36Gi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+              ephemeral-storage: 36Gi
+          volumeMounts:
+            - name: rds-ca
+              mountPath: /etc/permits/rds
+              readOnly: true
+            - name: temporary-files
+              mountPath: /tmp
           args: ["worker", "--lane", "http"]
           envFrom:
             - configMapRef:
@@ -39,3 +58,10 @@ spec:
           readinessProbe:
             tcpSocket:
               port: metrics
+      volumes:
+        - name: temporary-files
+          emptyDir:
+            sizeLimit: 32Gi
+        - name: rds-ca
+          configMap:
+            name: permits-rds-ca

@@ -874,13 +874,15 @@ After the gate permits a request, the Fetcher takes these steps:
 | Step | What happens |
 |---|---|
 | 1. Reserve a slot | Asks Postgres for the next allowed send time for this host (9.7) and waits until then. If the wait would exceed 60 seconds, it gives the task back and postpones it without counting an attempt. |
-| 2. Send | Our User-Agent with a contact URL; connect timeout 10 s, read timeout 60 s; large files streamed to a temp file (30 minute cap); at most 5 redirects, final URL recorded. |
+| 2. Send | Send the crawler contact in the User-Agent. Allow 10 s to connect and 60 s between reads. Spool large responses to disk. Require at least 1 KiB/s of wire progress over each measured 60-second body interval. Follow at most five redirects within the remaining task budget. |
 | 3. Retry transport errors | Up to 2 quick retries for connection resets and timeouts, then raises a temporary error. |
 | 4. Classify | An interstitial challenge, including a `cf-mitigated: challenge` response or a 403/503 challenge page, is blocked as CAPTCHA. A 401, recognized login or robots denial is blocked. A plain 403 retries and resolves to blocked on its third consecutive observation on the same task. A 404 or 410 is gone. A 429 or ordinary 503 is rate limited (read `Retry-After`). Other 5xx responses are temporary. |
 | 5. Validate content | On success, require the content requested by the connector, such as report links, permit rows, a PDF signature or JSON keys. A public page can include a staff login or a contact-form CAPTCHA. If the expected content is missing, diagnose a login form or interactive CAPTCHA as blocked, a server error message as temporary, and other unexpected content as a shape error. Loading reCAPTCHA v3 alone does not establish an access barrier. |
-| 6. Save | SHA-256 over the body; upload to `raw/sha256/<aa>/<hash>` with `If-None-Match: *`; `412` means it was already stored, which is success. |
+| 6. Save | Hash the decoded body and write to `raw/sha256/<aa>/<hash>`. At 64 MiB use multipart. PutObject and CompleteMultipartUpload require `If-None-Match: *`. A 412 confirms the key exists. A conditional conflict retries a PUT or restarts a multipart upload with a fresh upload ID. |
 | 7. Stage | Insert a `fetch_staging` row (URL, params, status, headers, hash, size, task, connector version). |
 | 8. Count | Updates the host's failure counter (reset on success, increment on failure; 10 failures in a row pauses the host for an hour). |
+
+The S3 client uses standard retries with five total attempts per SDK request. A 409 conditional conflict allows up to five attempts at the write. Multipart completion conflicts require a new upload ID and retransmission of all parts. If cleanup fails, the worker logs the upload ID and the seven-day lifecycle rule can reclaim the parts. A staging row is written only after the object exists.
 
 Errors map to outcomes automatically, so connectors stay short:
 
@@ -901,7 +903,9 @@ Errors map to outcomes automatically, so connectors stay short:
 ```sql
 WITH next_task AS (
   SELECT t.task_id,
-         now() + make_interval(secs => %(max_claim_seconds)s) AS claim_deadline
+         now() + make_interval(secs => coalesce(
+           (%(task_budgets)s::jsonb -> s.platform ->> t.kind)::integer,
+           %(max_claim_seconds)s)) AS claim_deadline
   FROM tasks t
   JOIN sources s ON s.source_id = t.source_id
   JOIN hosts   h ON h.host = t.host
@@ -927,7 +931,9 @@ WHERE t.task_id = next_task.task_id
 RETURNING t.*;
 ```
 
-Each claim gets a new deadline. `max_claim_seconds` must be positive and finite.
+Each claim gets a new deadline. A connector can declare `task_budgets` in seconds by task kind. Other kinds use `MAX_CLAIM_SECONDS`, which defaults to 3,600. File tasks on bulk files, PDF listings and directory indexes, CKAN resource tasks, and discovery verification tasks get six hours. Verification can download a representative file before it schedules collection.
+
+The Fetcher shares the claim budget across requests, redirects, retries and host waits. It reserves up to five minutes for validation, hashing, upload and staging. A worker heartbeats every five minutes while the connector runs. Neither a new request nor a heartbeat resets the claim deadline.
 
 Claims take a key-share lock on the source, which allows claims while siblings finish. A source stop takes an exclusive row lock before changing status and closing siblings.
 
@@ -941,14 +947,14 @@ If claims get slow because many ready tasks belong to busy hosts, claim in two s
 
 Shutdown or a crash releases the session lock while leaving unfinished cooldown markers set. The next owner sees the in-flight flag and waits a fresh full minimum interval. Recovery intervals longer than 60 seconds run in the background while the task is postponed. Repeated deferrals keep the same retry time. A busy host returns a retry time to the worker, which postpones the task and refunds its attempt. Apply migration `0004_host_send_gate` and drain all earlier sender versions, including those that release the lock at response headers, before deploying monotonic cooldown workers. Drain the new workers before rolling back to an older sender or removing the migration.
 
-**Heartbeat.** Long tasks (big downloads) extend their lease every 5 minutes. If this updates zero rows, the lease was lost: stop and don't finish the task.
+**Heartbeat.** Long tasks extend their lease every five minutes. For a heartbeat, finish, postponement or browser handoff, the queue locks the owned task before comparing the database clock to its fixed deadline. If the deadline passed while waiting for the lock, the operation returns false and the reaper recovers the task. The following sketches assume the ownership locks have been acquired.
 
 ```sql
 UPDATE tasks
-SET lease_until = LEAST(now() + interval '15 minutes', claim_deadline)
+SET lease_until = LEAST(clock_timestamp() + interval '15 minutes', claim_deadline)
 WHERE task_id = %(task_id)s AND worker_id = %(worker_id)s AND status = 'running'
   AND claim_deadline = %(claimed_deadline)s AND attempts = %(claimed_attempt)s
-  AND now() < claim_deadline;
+  AND clock_timestamp() < claim_deadline;
 ```
 
 **Finishing a task.** The queue locks the source before it accepts a terminal task result. One transaction checks claim ownership, applies the policy for the persisted task scope, inserts children with `ON CONFLICT (source_id, kind, params_hash) DO NOTHING`, and commits the side effects from §9.3. A stale finish returns false. The task holds its plain-403 count across leases. An accepted observation other than a plain 403 clears the count. Lease expiry, host postponement and browser transfer provide no new HTTP observation.
@@ -978,7 +984,8 @@ UPDATE tasks
 SET status = 'ready', attempts = attempts - 1, worker_id = NULL, lease_until = NULL,
     claim_deadline = NULL, next_attempt_at = %(send_at)s
 WHERE task_id = %(task_id)s AND worker_id = %(worker_id)s AND status = 'running'
-  AND claim_deadline = %(claimed_deadline)s AND attempts = %(claimed_attempt)s;
+  AND claim_deadline = %(claimed_deadline)s AND attempts = %(claimed_attempt)s
+  AND clock_timestamp() < claim_deadline;
 ```
 
 **Retry backoff.** After failed attempt 1: 1 minute. Then 5 minutes, 30 minutes, 2 hours, 6 hours, 12 hours, 24 hours. After attempt 8: `dead`. Add plus or minus 20% random jitter so retries don't arrive in waves.
@@ -1796,7 +1803,7 @@ This section is reviewed by counsel before we crawl at scale. It is not legal ad
 | Area | Rule |
 |---|---|
 | Accounts | Separate AWS accounts for staging and prod |
-| Worker role | May upload to `raw/*` only with `If-None-Match`; may not delete; may not read the warehouse |
+| Worker role | May initiate, upload and abort parts under `raw/*`. Publishing an object requires `If-None-Match: *` for both PUT and multipart completion. The worker has no raw delete or warehouse read permission. |
 | Committer role | May write `warehouse/*` and update Glue; nothing else |
 | Analyst role | Read-only, through Athena |
 | Break-glass role | The only role that can delete under `raw/`; needs two-person approval and a written reason |
@@ -1807,6 +1814,8 @@ This section is reviewed by counsel before we crawl at scale. It is not legal ad
 | Dependencies | Pinned in `uv.lock`; automated update PRs; container image scanning in CI |
 | Browser lane | Separate pods with no extra credentials; downloaded files are never executed |
 | Raw files | Untrusted input. Never open them in privileged contexts. Future parsers run sandboxed. |
+
+The raw bucket aborts incomplete multipart uploads after seven days. The rule has no object or version expiration. Only the foundation deployment role and the existing break-glass exception can change the lifecycle configuration. The raw-object delete denial keeps its original break-glass exception.
 
 ---
 
@@ -1836,14 +1845,13 @@ All numbers here are rough planning estimates. Re-estimate after Phase 3, and ch
 
 ### 18.1 Politeness, not computers, sets the speed
 
-How long a host takes is simple arithmetic:
+The default host interval is 1,000 ms across the fleet. A worker holds the host gate until response headers arrive, then starts the cooldown. Ten agencies sharing a vendor hostname share that one budget. Requests to distinct active hostnames can proceed in parallel.
 
-> days for a host = requests needed / (requests per second x 86,400)
+For a lane with `W` busy workers taking an average of `T` worker-seconds per HTTP request, the worker ceiling is `W / T` requests/s. Include body transfer, validation, upload and task overhead in `T`. Across active hosts the ceiling is the sum of `1 / (host interval + time to headers)`, with both times in seconds. The lower ceiling bounds throughput. Count redirects, retries, robots refreshes and browser resource requests. Each consumes a send slot.
 
-- A big city needing 2,000,000 detail-page requests at 1 request per second takes about **23 days**.
-- A shared vendor host needing 20,000,000 requests at 2 requests per second takes about **116 days**.
+For example, 40 HTTP workers averaging 2 seconds per request can sustain at most 20 requests/s. With five active default-rate hosts, they can send at most 5 requests/s even if headers arrive immediately. With 100 independent hosts, the workers still cap the lane at 20 requests/s. Other lanes share the same host gates. Crawl delays, pauses and long response bodies lower these estimates.
 
-So:
+At 1 request/s, 2,000,000 detail requests to one host take at least 23 days. At a vendor-approved 2 requests/s, 20,000,000 requests take at least 116 days.
 
 1. Start the biggest hosts first.
 2. Prefer bulk exports and list pages over one request per permit.
@@ -1860,7 +1868,11 @@ So:
 | Raw objects and manifest rows | 50 to 300 million |
 | Raw bytes, excluding plan sets | 10 to 30 TB |
 
-**Postgres sizing:** the `tasks` table is the big one. Start with a memory-optimized RDS instance and 1 TB of storage. If `tasks` passes about 100 million rows, move finished tasks older than 30 days into an Iceberg table `ops.tasks_history` and delete them from Postgres.
+Terraform starts PostgreSQL at 100 GiB of gp3 and enables autoscaling up to `db_max_allocated_storage` (1,024 GiB by default). Autoscaling adds disk capacity. Connection capacity depends on the DB instance class and parameter group.
+
+The `tasks` table drives storage demand. If it passes about 100 million rows, move finished tasks older than 30 days into an Iceberg table `ops.tasks_history` and delete them from Postgres.
+
+Each worker holds three PostgreSQL sessions for the queue, fetching/staging and the host send gate. A robots-cache refresh can open a fourth. The heartbeat uses the queue session. Staging's three workers need up to 12 sessions. Production's 40 HTTP, eight discovery and four browser workers need up to `(40 + 8 + 4) × 4 = 208`. Allow six more for the four scheduled jobs and two metrics pods during rollout. With 20 connections budgeted for other clients, staging needs 38 ordinary slots and production needs 234. Run the preflight against the actual server before rollout. [Deployment and connection check](docs/RUNBOOK.md#deploy-the-collection-workers)
 
 ### 18.3 Cost
 

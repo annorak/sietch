@@ -1,21 +1,25 @@
 import gzip
 from base64 import b64encode
+from concurrent.futures import CancelledError
 from contextlib import closing
 from dataclasses import replace
 from hashlib import sha256
 from io import BytesIO
+from unittest.mock import Mock
 from uuid import uuid4
 
 import httpx
 import pytest
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, EndpointConnectionError, HTTPClientError
 from botocore.stub import ANY, Stubber
+from structlog.testing import capture_logs
 
 from permits.cli.doctor import create_s3_client
 from permits.core.config import Settings
 from permits.db.hosts import Hosts
 from permits.db.queue import Queue
 from permits.fetch.fetcher import open_fetcher
+from permits.storage import raw
 from permits.storage.raw import RawObject, RawStore
 from permits.storage.staging import Staging
 
@@ -256,3 +260,395 @@ def test_bulk_validators_survive_commit_and_a_new_fetcher(minio, db, task, respx
             staging.delete_batch(batch)
     assert staging.file_validators(task.source_id, URL, "zip", "v1") is None
     assert staging.file_validators(task.source_id, URL, "csv", "v2") is None
+
+
+@pytest.mark.parametrize("status", [None, 412, 409])
+def test_large_upload_streams_parts_and_restarts_on_conflict(monkeypatch, status):
+    monkeypatch.setattr(raw, "MULTIPART_PART_BYTES", 8)
+    monkeypatch.setattr(raw, "MULTIPART_THRESHOLD_BYTES", 8)
+    monkeypatch.setattr(raw, "sleep", lambda seconds: None)
+    data = b"abcdefghijklmnopq"
+    client = Mock()
+    client.create_multipart_upload.side_effect = [
+        {"UploadId": "first"},
+        {"UploadId": "retry"},
+    ]
+    client.upload_part.return_value = {"ETag": "etag"}
+    if status:
+        error = ClientError(
+            {
+                "Error": {"Code": "ConditionalRequestConflict"},
+                "ResponseMetadata": {"HTTPStatusCode": status},
+            },
+            "CompleteMultipartUpload",
+        )
+        client.complete_multipart_upload.side_effect = [error, {}]
+    stream = BytesIO(data)
+    result = RawStore(client, "bucket").put(stream, content_type="text/plain")
+    assert result == RawObject(
+        sha256(data).hexdigest(), raw.raw_key(sha256(data).hexdigest()), len(data)
+    )
+    assert stream.tell() == 0
+    client.put_object.assert_not_called()
+    uploads = client.upload_part.call_args_list
+    assert [call.kwargs["Body"] for call in uploads[:3]] == [
+        data[:8],
+        data[8:16],
+        data[16:],
+    ]
+    assert all(
+        call.kwargs["IfNoneMatch"] == "*"
+        for call in client.complete_multipart_upload.call_args_list
+    )
+    if status:
+        client.abort_multipart_upload.assert_called_once_with(
+            Bucket="bucket", Key=result.s3_key, UploadId="first"
+        )
+    else:
+        client.abort_multipart_upload.assert_not_called()
+    if status == 409:
+        assert [call.kwargs["Body"] for call in uploads[3:]] == [
+            data[:8],
+            data[8:16],
+            data[16:],
+        ]
+        assert all(call.kwargs["UploadId"] == "retry" for call in uploads[3:])
+
+
+@pytest.mark.parametrize("multipart", [False, True])
+@pytest.mark.parametrize("code", ["ConditionalRequestConflict", "409"])
+def test_conditional_conflicts_stop_after_five_attempts(monkeypatch, multipart, code):
+    monkeypatch.setattr(raw, "MULTIPART_THRESHOLD_BYTES", 1 if multipart else 1024)
+    monkeypatch.setattr(raw, "sleep", lambda seconds: None)
+    client = Mock()
+    client.create_multipart_upload.return_value = {"UploadId": "upload"}
+    client.upload_part.return_value = {"ETag": "etag"}
+    operation = client.complete_multipart_upload if multipart else client.put_object
+    operation.side_effect = ClientError(
+        {
+            "Error": {"Code": code},
+            "ResponseMetadata": {"HTTPStatusCode": 409},
+        },
+        "CompleteMultipartUpload" if multipart else "PutObject",
+    )
+    body = BytesIO(b"permit")
+    with pytest.raises(ClientError, match=code):
+        RawStore(client, "bucket").put(body, content_type=None)
+    assert operation.call_count == 5
+    assert body.tell() == 0
+    assert client.abort_multipart_upload.call_count == (5 if multipart else 0)
+
+
+def test_multipart_part_failure_aborts_without_completing(monkeypatch):
+    monkeypatch.setattr(raw, "MULTIPART_THRESHOLD_BYTES", 1)
+    client = Mock()
+    client.create_multipart_upload.return_value = {"UploadId": "upload"}
+    client.upload_part.side_effect = OSError("connection lost")
+    body = BytesIO(b"permit")
+    with pytest.raises(OSError, match="connection lost"):
+        RawStore(client, "bucket").put(body, content_type=None)
+    client.complete_multipart_upload.assert_not_called()
+    client.abort_multipart_upload.assert_called_once()
+    assert body.tell() == 0
+
+
+def test_small_put_conflict_rewinds_consumed_body(monkeypatch):
+    monkeypatch.setattr(raw, "sleep", lambda seconds: None)
+    client = Mock()
+    seen = []
+
+    def put(**params):
+        seen.append(params["Body"].read())
+        if len(seen) == 1:
+            raise ClientError(
+                {
+                    "Error": {"Code": "ConditionalRequestConflict"},
+                    "ResponseMetadata": {"HTTPStatusCode": 409},
+                },
+                "PutObject",
+            )
+
+    client.put_object.side_effect = put
+    stream = BytesIO(b"unchanged permit")
+    RawStore(client, "bucket").put(stream, content_type=None)
+    assert seen == [b"unchanged permit", b"unchanged permit"]
+    assert stream.tell() == 0
+
+
+def test_multipart_checksums_and_completion_match_each_part(s3_client, monkeypatch):
+    monkeypatch.setattr(raw, "MULTIPART_THRESHOLD_BYTES", 1)
+    monkeypatch.setattr(raw, "MULTIPART_PART_BYTES", 8)
+    data = b"abcdefghijklmnopq"
+    digest = sha256(data).hexdigest()
+    identity = {"Bucket": "bucket", "Key": raw.raw_key(digest)}
+    parts = []
+    with Stubber(s3_client) as stubber:
+        stubber.add_response(
+            "create_multipart_upload",
+            {"UploadId": "upload"},
+            {**identity, "ChecksumAlgorithm": "SHA256", "ContentType": "text/csv"},
+        )
+        for number, chunk in enumerate([data[:8], data[8:16], data[16:]], 1):
+            checksum = b64encode(sha256(chunk).digest()).decode("ascii")
+            stubber.add_response(
+                "upload_part",
+                {"ETag": f"etag{number}"},
+                {
+                    **identity,
+                    "UploadId": "upload",
+                    "PartNumber": number,
+                    "Body": chunk,
+                    "ChecksumSHA256": checksum,
+                },
+            )
+            parts.append(
+                {
+                    "PartNumber": number,
+                    "ETag": f"etag{number}",
+                    "ChecksumSHA256": checksum,
+                }
+            )
+        stubber.add_response(
+            "complete_multipart_upload",
+            {},
+            {
+                **identity,
+                "UploadId": "upload",
+                "MultipartUpload": {"Parts": parts},
+                "IfNoneMatch": "*",
+            },
+        )
+        assert RawStore(s3_client, "bucket").put(
+            BytesIO(data), content_type="text/csv"
+        ).size == len(data)
+        stubber.assert_no_pending_responses()
+
+
+def test_lease_loss_aborts_multipart_before_sending_next_part(monkeypatch):
+    monkeypatch.setattr(raw, "MULTIPART_THRESHOLD_BYTES", 1)
+    monkeypatch.setattr(raw, "MULTIPART_PART_BYTES", 8)
+    client = Mock()
+    client.create_multipart_upload.return_value = {"UploadId": "upload"}
+    client.upload_part.return_value = {"ETag": "etag"}
+
+    def check_active():
+        if client.upload_part.call_count:
+            raise CancelledError("lease lost")
+
+    stream = BytesIO(b"abcdefghijklmnopq")
+    with pytest.raises(CancelledError, match="lease lost"):
+        RawStore(client, "bucket").put(
+            stream, content_type=None, check_active=check_active
+        )
+    client.upload_part.assert_called_once()
+    client.complete_multipart_upload.assert_not_called()
+    client.abort_multipart_upload.assert_called_once()
+    assert stream.tell() == 0
+
+
+@pytest.mark.parametrize("stage", ["create", "part"])
+def test_precondition_failure_before_completion_is_not_stored(monkeypatch, stage):
+    monkeypatch.setattr(raw, "MULTIPART_THRESHOLD_BYTES", 1)
+    client = Mock()
+    client.create_multipart_upload.return_value = {"UploadId": "upload"}
+    operation = (
+        client.create_multipart_upload if stage == "create" else client.upload_part
+    )
+    operation.side_effect = ClientError(
+        {
+            "Error": {"Code": "PreconditionFailed"},
+            "ResponseMetadata": {"HTTPStatusCode": 412},
+        },
+        "CreateMultipartUpload" if stage == "create" else "UploadPart",
+    )
+    with pytest.raises(ClientError, match="PreconditionFailed"):
+        RawStore(client, "bucket").put(BytesIO(b"permit"), content_type=None)
+    client.complete_multipart_upload.assert_not_called()
+    assert client.abort_multipart_upload.call_count == (0 if stage == "create" else 1)
+
+
+@pytest.mark.parametrize("outcome", ["duplicate", "conflict", "cancelled"])
+@pytest.mark.parametrize(
+    "cleanup_error",
+    [
+        ClientError(
+            {
+                "Error": {"Code": "NoSuchUpload"},
+                "ResponseMetadata": {"HTTPStatusCode": 404},
+            },
+            "AbortMultipartUpload",
+        ),
+        ClientError(
+            {
+                "Error": {"Code": "AccessDenied"},
+                "ResponseMetadata": {"HTTPStatusCode": 403},
+            },
+            "AbortMultipartUpload",
+        ),
+        ClientError(
+            {
+                "Error": {"Code": "NoSuchUpload"},
+                "ResponseMetadata": {"HTTPStatusCode": 403},
+            },
+            "AbortMultipartUpload",
+        ),
+        EndpointConnectionError(endpoint_url="http://127.0.0.1:9000"),
+        HTTPClientError(error="connection lost"),
+    ],
+    ids=["missing", "denied", "missing_wrong_status", "connection", "http"],
+)
+def test_abort_failure_preserves_primary_outcome(monkeypatch, outcome, cleanup_error):
+    monkeypatch.setattr(raw, "MULTIPART_THRESHOLD_BYTES", 1)
+    monkeypatch.setattr(raw, "sleep", lambda seconds: None)
+    client = Mock()
+    client.create_multipart_upload.return_value = {"UploadId": "upload"}
+    client.upload_part.return_value = {"ETag": "etag"}
+    primary_error = (
+        CancelledError("lease lost")
+        if outcome == "cancelled"
+        else ClientError(
+            {
+                "Error": {
+                    "Code": "PreconditionFailed"
+                    if outcome == "duplicate"
+                    else "ConditionalRequestConflict"
+                },
+                "ResponseMetadata": {
+                    "HTTPStatusCode": 412 if outcome == "duplicate" else 409
+                },
+            },
+            "CompleteMultipartUpload",
+        )
+    )
+    client.complete_multipart_upload.side_effect = [primary_error, {}]
+    client.abort_multipart_upload.side_effect = cleanup_error
+    stream = BytesIO(b"permit")
+
+    def check_active():
+        if outcome == "cancelled" and client.upload_part.call_count:
+            raise primary_error
+
+    with capture_logs() as logs:
+        if outcome == "cancelled":
+            with pytest.raises(CancelledError) as raised:
+                RawStore(client, "bucket").put(
+                    stream, content_type=None, check_active=check_active
+                )
+            assert raised.value is primary_error
+        else:
+            assert RawStore(client, "bucket").put(
+                stream, content_type=None
+            ) == RawObject(
+                sha256(b"permit").hexdigest(),
+                raw.raw_key(sha256(b"permit").hexdigest()),
+                6,
+            )
+    client.abort_multipart_upload.assert_called_once()
+    assert (
+        client.complete_multipart_upload.call_count
+        == {
+            "conflict": 2,
+            "duplicate": 1,
+            "cancelled": 0,
+        }[outcome]
+    )
+    assert stream.tell() == 0
+    if (
+        isinstance(cleanup_error, ClientError)
+        and cleanup_error.response["Error"]["Code"] == "NoSuchUpload"
+        and cleanup_error.response["ResponseMetadata"]["HTTPStatusCode"] == 404
+    ):
+        assert logs == []
+    else:
+        assert len(logs) == 1
+        assert logs[0]["event"] == "raw_multipart_abort_failed"
+        assert logs[0]["log_level"] == "warning"
+        assert logs[0]["upload_id"] == "upload"
+        assert logs[0]["exc_info"]
+
+
+@pytest.mark.parametrize("multipart", [False, True])
+def test_unrelated_conflict_is_not_retried(monkeypatch, multipart):
+    monkeypatch.setattr(raw, "MULTIPART_THRESHOLD_BYTES", 1 if multipart else 1024)
+    client = Mock()
+    client.create_multipart_upload.return_value = {"UploadId": "upload"}
+    client.upload_part.return_value = {"ETag": "etag"}
+    operation = client.complete_multipart_upload if multipart else client.put_object
+    error = ClientError(
+        {
+            "Error": {"Code": "OperationAborted"},
+            "ResponseMetadata": {"HTTPStatusCode": 409},
+        },
+        "CompleteMultipartUpload" if multipart else "PutObject",
+    )
+    operation.side_effect = error
+    with pytest.raises(ClientError) as raised:
+        RawStore(client, "bucket").put(BytesIO(b"permit"), content_type=None)
+    assert raised.value is error
+    operation.assert_called_once()
+
+
+def test_abort_does_not_suppress_shutdown(monkeypatch):
+    monkeypatch.setattr(raw, "MULTIPART_THRESHOLD_BYTES", 1)
+    client = Mock()
+    client.create_multipart_upload.return_value = {"UploadId": "upload"}
+    client.upload_part.side_effect = OSError("connection lost")
+    client.abort_multipart_upload.side_effect = KeyboardInterrupt
+    stream = BytesIO(b"permit")
+    with pytest.raises(KeyboardInterrupt):
+        RawStore(client, "bucket").put(stream, content_type=None)
+    assert stream.tell() == 0
+
+
+def test_hash_failure_rewinds_without_creating_upload():
+    client = Mock()
+    stream = BytesIO(b"permit")
+    check = Mock(side_effect=[None, CancelledError("lease lost")])
+    with pytest.raises(CancelledError, match="lease lost"):
+        RawStore(client, "bucket").put(stream, content_type=None, check_active=check)
+    assert stream.tell() == 0
+    client.create_multipart_upload.assert_not_called()
+    client.put_object.assert_not_called()
+
+
+def test_multipart_refuses_body_changed_between_hashing_and_upload(monkeypatch):
+    monkeypatch.setattr(raw, "MULTIPART_THRESHOLD_BYTES", 1)
+    monkeypatch.setattr(raw, "MULTIPART_PART_BYTES", 8)
+
+    class ChangingBody(BytesIO):
+        rewinds = 0
+
+        def seek(self, offset, whence=0):
+            if offset == 0 and whence == 0:
+                self.rewinds += 1
+                if self.rewinds == 2:
+                    super().seek(0)
+                    self.write(b"changed permit!!!")
+            return super().seek(offset, whence)
+
+    body = ChangingBody(b"initial permit!!!")
+    client = Mock()
+    client.create_multipart_upload.return_value = {"UploadId": "upload"}
+    client.upload_part.return_value = {"ETag": "etag"}
+    with pytest.raises(ValueError, match="Body changed during multipart upload"):
+        RawStore(client, "bucket").put(body, content_type=None)
+    client.complete_multipart_upload.assert_not_called()
+    client.abort_multipart_upload.assert_called_once()
+    assert body.tell() == 0
+
+
+def test_multipart_two_part_upload_and_duplicate_on_minio(minio, monkeypatch):
+    monkeypatch.setattr(raw, "MULTIPART_THRESHOLD_BYTES", 1)
+    monkeypatch.setattr(raw, "MULTIPART_PART_BYTES", 5 * 1024 * 1024)
+    client, bucket = minio
+    data = b"p" * (5 * 1024 * 1024) + uuid4().bytes
+    store = RawStore(client, bucket)
+    first = store.put(BytesIO(data), content_type="application/octet-stream")
+    second = store.put(BytesIO(data), content_type="application/octet-stream")
+    assert first == second
+    assert first.sha256 == sha256(data).hexdigest()
+    with client.get_object(Bucket=bucket, Key=first.s3_key)["Body"] as stream:
+        assert stream.read() == data
+    assert not client.list_multipart_uploads(Bucket=bucket, Prefix=first.s3_key).get(
+        "Uploads"
+    )

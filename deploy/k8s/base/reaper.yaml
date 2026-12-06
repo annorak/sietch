@@ -1,32 +1,39 @@
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: permits-reporter
+  name: permits-reaper
 spec:
-  schedule: "0 * * * *"
-  timeZone: "Etc/UTC"
+  schedule: "* * * * *"
   concurrencyPolicy: Forbid
   jobTemplate:
     spec:
-      activeDeadlineSeconds: 300
-      backoffLimit: 2
       template:
         spec:
           automountServiceAccountToken: false
           restartPolicy: OnFailure
           containers:
-            - name: reporter
+            - name: reaper
               image: permits:phase2
-              args: ["report", "progress"]
               resources:
                 requests:
                   cpu: 50m
                   memory: 128Mi
+                  ephemeral-storage: 1Gi
                 limits:
                   cpu: "1"
                   memory: 512Mi
+                  ephemeral-storage: 2Gi
+              volumeMounts:
+                - name: rds-ca
+                  mountPath: /etc/permits/rds
+                  readOnly: true
+              args: ["reap"]
               envFrom:
                 - configMapRef:
                     name: permits-config
                 - secretRef:
-                    name: permits-reporting-database
+                    name: permits-database
+          volumes:
+            - name: rds-ca
+              configMap:
+                name: permits-rds-ca

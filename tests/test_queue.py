@@ -1131,6 +1131,105 @@ def test_heartbeat_deadline_and_final_reap(db):
     ).fetchone() == ("dead", 1, True)
 
 
+def test_connector_budget_is_fixed_at_claim_and_heartbeat_is_bounded(queue, db):
+    extended = Queue(
+        db, max_claim_seconds=3600, task_budgets={"socrata": {"pages": 21600}}
+    )
+    before = db.execute("SELECT now()").fetchone()[0]
+    task = extended.claim("http", "worker")
+    assert task is not None
+    assert (
+        timedelta(hours=6)
+        <= task.claim_deadline - before
+        < timedelta(hours=6, seconds=5)
+    )
+    assert task.lease_until < task.claim_deadline
+    assert queue.heartbeat(task)
+    deadline, lease = db.execute(
+        "SELECT claim_deadline, lease_until FROM tasks"
+    ).fetchone()
+    assert deadline == task.claim_deadline
+    assert lease <= deadline
+    db.execute("UPDATE tasks SET claim_deadline=now() - interval '1 second'")
+    assert not extended.heartbeat(task)
+
+
+@pytest.mark.parametrize("seconds", [0, -1, 2**31, 1.5, True])
+def test_invalid_connector_budgets_fail_at_startup(seconds):
+    with pytest.raises(ValueError, match="Connector task budgets"):
+        Queue(
+            Mock(),
+            max_claim_seconds=3600,
+            task_budgets={"bulk_file": {"file": seconds}},
+        )
+
+
+@pytest.mark.parametrize("seconds", [86401, 2**31 - 1])
+def test_connector_budgets_allow_longer_than_one_day(seconds):
+    Queue(Mock(), max_claim_seconds=3600, task_budgets={"bulk_file": {"file": seconds}})
+
+
+@pytest.mark.parametrize(
+    ("platform", "kind"),
+    [
+        ("bulk_file", "file"),
+        ("ckan", "resource"),
+        ("pdf_listing", "file"),
+        ("directory_index", "file"),
+        ("discovery-verify", "verify"),
+    ],
+)
+def test_registered_download_budgets_reach_claims(queue, db, platform, kind):
+    from permits.connectors.registry import build_registry, task_budgets
+    from permits.discovery.verify import VerifyConnector
+
+    registry = build_registry()
+    registry[VerifyConnector.platform] = VerifyConnector()
+    db.execute("UPDATE sources SET platform=%s", (platform,))
+    db.execute("UPDATE tasks SET kind=%s", (kind,))
+    queue = Queue(db, max_claim_seconds=3600, task_budgets=task_budgets(registry))
+    before = db.execute("SELECT now()").fetchone()[0]
+    task = queue.claim("http", "worker")
+    assert task is not None
+    assert (
+        timedelta(hours=6)
+        <= task.claim_deadline - before
+        < timedelta(hours=6, seconds=5)
+    )
+
+
+@pytest.mark.parametrize("operation", ["finish", "postpone", "heartbeat", "browser"])
+@pytest.mark.parametrize("stale_transaction_clock", [False, True])
+def test_expired_claim_cannot_publish_or_refund_before_reap(
+    queue, db, operation, stale_transaction_clock
+):
+    task = queue.claim("http", "worker")
+    with db.transaction():
+        expired = db.execute("SELECT clock_timestamp()").fetchone()[0]
+        if not stale_transaction_clock:
+            expired -= timedelta(seconds=1)
+        db.execute(
+            "UPDATE tasks SET claim_deadline=%s, lease_until=%s", (expired, expired)
+        )
+        task = replace(task, claim_deadline=expired, lease_until=expired)
+        if operation == "finish":
+            accepted = queue.finish(
+                task, Result(Outcome.DONE, next_tasks=[TaskSpec("child", {})])
+            )
+        elif operation == "postpone":
+            accepted = queue.postpone(task, expired + timedelta(hours=1))
+        elif operation == "browser":
+            accepted = queue.move_to_browser(task)
+        else:
+            accepted = queue.heartbeat(task)
+        assert not accepted
+        assert db.execute("SELECT status,attempts,worker_id FROM tasks").fetchall() == [
+            ("running", 1, "worker")
+        ]
+        assert db.execute("SELECT last_success_at FROM sources").fetchone() == (None,)
+    assert queue.reap() == 1
+
+
 def test_finish_rolls_back_on_candidate_failure(queue, db):
     task = queue.claim("http", "worker")
     assert task is not None

@@ -16,7 +16,11 @@ LOCAL_REGION = "us-east-1"
 
 
 def create_s3_client(settings: Settings) -> "S3Client":
-    config = Config(connect_timeout=10, read_timeout=10, retries={"max_attempts": 0})
+    config = Config(
+        connect_timeout=10,
+        read_timeout=10,
+        retries={"mode": "standard", "total_max_attempts": 5},
+    )
     if settings.environment == "local":
         return boto3.client(
             "s3",

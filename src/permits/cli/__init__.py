@@ -60,11 +60,19 @@ def cli(ctx: typer.Context) -> None:
 
 
 @app.command()
-def doctor(ctx: typer.Context) -> None:
+def doctor(
+    ctx: typer.Context,
+    s3_only: Annotated[
+        bool,
+        typer.Option(
+            "--s3-only", help="Check S3 permissions with the current identity."
+        ),
+    ] = False,
+) -> None:
     """Check database, storage, catalog, and public egress connectivity."""
     from permits.cli.doctor import run_doctor
 
-    if not run_doctor(ctx.obj):
+    if not run_doctor(ctx.obj, s3_only=s3_only):
         raise typer.Exit(1)
 
 

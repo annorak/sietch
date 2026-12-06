@@ -171,8 +171,8 @@ uv run permits commit
 uv run permits report coverage
 ```
 
-The worker heartbeats every five minutes. SIGTERM stops new claims and drains the active task. Shutdown leaves unfinished host cooldown markers set so replacement workers wait a fresh full interval. An expired claim returns to the queue when the reaper runs. `MAX_CLAIM_SECONDS` defaults to 3600. Allow enough Kubernetes termination grace for the claim, its next heartbeat, and cleanup.
+The worker heartbeats every five minutes. SIGTERM stops new claims and drains the active task. Shutdown leaves unfinished host cooldown markers set so replacement workers wait a fresh full interval. An expired claim returns to the queue when the reaper runs. Ordinary claims use `MAX_CLAIM_SECONDS` (3,600 by default). Large download and verification tasks declare six-hour budgets. Worker pods allow six hours and ten minutes to drain.
 
-Build with `docker build -t permits:phase2 .`. Render the workloads with `kubectl kustomize deploy/k8s`. Set the published image in a Kustomize overlay. Provide the deployment settings in the `permits-config` ConfigMap and the worker database URL in the `permits-database` Secret. Provision the separate metrics, reporter and reconciliation logins as described in the [operations runbook](../docs/RUNBOOK.md#production-setup).
+Build the `worker` and `browser-worker` Dockerfile targets. Render the release with `kubectl kustomize deploy/k8s/overlays/staging` or the corresponding `prod` overlay. Each overlay pins both ECR images by digest. [Configuration, connection check and deploy steps](../docs/RUNBOOK.md#deploy-the-collection-workers)
 
-Each worker uses three database connections for queue operations, fetching and staging, and host gates. Drain workers using an older send protocol before deploying the monotonic cooldown version. Drain the newer workers before rolling back.
+Each worker holds three database connections for queue operations, fetching and staging, and host gates. A robots-cache refresh can open a fourth. Drain workers using an older send protocol before deploying the monotonic cooldown version. Drain the newer workers before rolling back.

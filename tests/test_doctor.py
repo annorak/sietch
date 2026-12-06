@@ -19,6 +19,7 @@ from permits.cli.doctor import (
     ProbeFailure,
     check_egress,
     check_iceberg,
+    check_s3_multipart_permissions,
     check_s3_permissions,
     create_s3_client,
     run_doctor,
@@ -103,6 +104,7 @@ def test_cloud_policy_denials_use_reserved_keys_and_require_access_denied(s3):
     add_conditional(stubber, 412)
     add_policy_probe(stubber, "put_object")
     add_policy_probe(stubber, "delete_object")
+    add_multipart_probes(stubber)
     assert "DELETE denied" in check_s3_permissions(client, "test-bucket", False)
 
 
@@ -315,7 +317,7 @@ def test_doctor_reports_all_checks_without_leaking_exception_secrets(
 
 def test_cli_exits_nonzero_on_failed_probe(monkeypatch):
     monkeypatch.setattr("permits.core.config.load_settings", lambda: SimpleNamespace())
-    monkeypatch.setattr(probes, "run_doctor", lambda settings: False)
+    monkeypatch.setattr(probes, "run_doctor", lambda settings, **kwargs: False)
     result = CliRunner().invoke(app, ["doctor"])
     assert result.exit_code == 1
 
@@ -461,3 +463,127 @@ def test_local_iceberg_normalizes_postgres_scheme(monkeypatch, iceberg_file_io, 
         == "postgresql+psycopg://test:test@localhost/permits"
     )
     catalog.create_namespace_if_not_exists.assert_called_once_with("permits")
+
+
+def add_multipart_probe(stubber, key, status, conditional=True):
+
+    stubber.add_response(
+        "create_multipart_upload",
+        {"UploadId": "probe"},
+        {"Bucket": "test-bucket", "Key": key},
+    )
+    stubber.add_response(
+        "upload_part",
+        {"ETag": "etag"},
+        {
+            "Bucket": "test-bucket",
+            "Key": key,
+            "UploadId": "probe",
+            "PartNumber": 1,
+            "Body": PROBE_BODY,
+        },
+    )
+    params = {
+        "Bucket": "test-bucket",
+        "Key": key,
+        "UploadId": "probe",
+        "MultipartUpload": {"Parts": [{"ETag": "etag", "PartNumber": 1}]},
+    }
+    if conditional:
+        params["IfNoneMatch"] = "*"
+    if status == 200:
+        stubber.add_response(
+            "complete_multipart_upload",
+            {"ResponseMetadata": {"HTTPStatusCode": 200}},
+            params,
+        )
+    else:
+        stubber.add_client_error(
+            "complete_multipart_upload",
+            "PreconditionFailed" if status == 412 else "AccessDenied",
+            http_status_code=status,
+            expected_params=params,
+        )
+        stubber.add_response(
+            "abort_multipart_upload",
+            {},
+            {"Bucket": "test-bucket", "Key": key, "UploadId": "probe"},
+        )
+
+
+def add_multipart_probes(stubber):
+    from botocore.stub import ANY
+
+    add_multipart_probe(stubber, ANY, 200)
+    add_multipart_probe(stubber, ANY, 412)
+    add_multipart_probe(stubber, ANY, 403, conditional=False)
+
+
+def test_multipart_probe_proves_create_duplicate_and_unconditional_denial(
+    s3, monkeypatch
+):
+    monkeypatch.setattr(probes, "uuid4", lambda: SimpleNamespace(hex="f" * 32))
+    client, stubber = s3
+    key = "raw/_doctor/v1/multipart/" + "f" * 32
+    add_multipart_probe(stubber, key, 200)
+    add_multipart_probe(stubber, key, 412)
+    add_multipart_probe(stubber, key + "-unconditional", 403, conditional=False)
+    check_s3_multipart_permissions(client, "test-bucket")
+
+
+def test_multipart_probe_rejects_a_second_success(s3):
+    from botocore.stub import ANY
+
+    client, stubber = s3
+    add_multipart_probe(stubber, ANY, 200)
+    add_multipart_probe(stubber, ANY, 200)
+    with pytest.raises(ProbeFailure, match="412 on repeat"):
+        check_s3_multipart_permissions(client, "test-bucket")
+
+
+def test_s3_only_uses_current_identity_without_other_services(monkeypatch, capsys):
+    monkeypatch.setattr(probes, "check_s3", lambda settings: "multipart confirmed")
+    assert run_doctor(SimpleNamespace(), s3_only=True)
+    assert capsys.readouterr().out == "PASS S3: multipart confirmed\n"
+
+
+def test_cli_s3_only_forwards_flag(monkeypatch):
+    settings = SimpleNamespace()
+    monkeypatch.setattr("permits.core.config.load_settings", lambda: settings)
+    run = MagicMock(return_value=True)
+    monkeypatch.setattr(probes, "run_doctor", run)
+    result = CliRunner().invoke(app, ["doctor", "--s3-only"])
+    assert result.exit_code == 0
+    run.assert_called_once_with(settings, s3_only=True)
+
+
+def test_s3_client_uses_five_total_standard_attempts(monkeypatch):
+    create = MagicMock()
+    monkeypatch.setattr(boto3, "client", create)
+    create_s3_client(SimpleNamespace(environment="staging", s3_endpoint=None))
+    assert create.call_args.kwargs["config"].retries == {
+        "mode": "standard",
+        "total_max_attempts": 5,
+    }
+
+
+def test_multipart_probe_requires_successful_new_completion(s3):
+    from botocore.stub import ANY
+
+    client, stubber = s3
+    add_multipart_probe(stubber, ANY, 412)
+    with pytest.raises(ProbeFailure, match="conditional multipart probe failed"):
+        check_s3_multipart_permissions(client, "test-bucket")
+
+
+def test_multipart_probe_fails_when_unconditional_completion_is_allowed(s3):
+    from botocore.stub import ANY
+
+    client, stubber = s3
+    add_multipart_probe(stubber, ANY, 200)
+    add_multipart_probe(stubber, ANY, 412)
+    add_multipart_probe(stubber, ANY, 200, conditional=False)
+    with pytest.raises(
+        ProbeFailure, match="unconditional raw multipart completion was allowed"
+    ):
+        check_s3_multipart_permissions(client, "test-bucket")

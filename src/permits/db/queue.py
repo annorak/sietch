@@ -2,7 +2,7 @@
 
 import json
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from hashlib import sha256
@@ -35,6 +35,15 @@ from permits.db.discovery import (
 _TASK = TypeAdapter(Task)
 _VERIFY_SPEC = TypeAdapter(TaskSpec)
 _BACKOFF_MINUTES = (1, 5, 30, 2 * 60, 6 * 60, 12 * 60, 24 * 60)
+_MAX_TASK_BUDGET_SECONDS = 2**31 - 1
+_LOCK_OWNED_TASK_SQL = """
+    WITH owned AS MATERIALIZED (
+        SELECT task_id, claim_deadline FROM tasks
+        WHERE task_id=%s AND worker_id=%s AND status='running'
+          AND claim_deadline=%s AND attempts=%s
+        FOR UPDATE
+    )
+"""
 
 
 @dataclass(frozen=True)
@@ -94,6 +103,7 @@ class Queue:
         connection: Connection,
         *,
         max_claim_seconds: int,
+        task_budgets: Mapping[str, Mapping[str, int]] | None = None,
         backfill_as_of: date | None = None,
         disabled_platforms: frozenset[str] = frozenset(),
         on_source_finished: Callable[[Connection, str], object] | None = None,
@@ -105,6 +115,19 @@ class Queue:
             raise ValueError("max_claim_seconds must be positive and finite")
         self._connection = connection
         self._max_claim_seconds = max_claim_seconds
+        declared_budgets = {
+            platform: dict(budgets)
+            for platform, budgets in (task_budgets or {}).items()
+        }
+        for budgets in declared_budgets.values():
+            if any(
+                type(seconds) is not int or not 0 < seconds <= _MAX_TASK_BUDGET_SECONDS
+                for seconds in budgets.values()
+            ):
+                raise ValueError(
+                    "Connector task budgets must be positive PostgreSQL integer seconds"
+                )
+        self._task_budgets_json = json.dumps(declared_budgets)
         self._backfill_as_of = backfill_as_of
         self._disabled_platforms = sorted(disabled_platforms)
         self._on_source_finished = on_source_finished
@@ -256,7 +279,9 @@ class Queue:
                 """
                 WITH next_task AS (
                     SELECT t.task_id, to_jsonb(s) AS source,
-                           now() + make_interval(secs => %s) AS claim_deadline
+                           now() + make_interval(secs => coalesce(
+                               (%s::jsonb -> s.platform ->> t.kind)::integer, %s
+                           )) AS claim_deadline
                     FROM tasks t
                     JOIN sources s ON s.source_id = t.source_id
                     JOIN hosts h ON h.host = t.host
@@ -278,6 +303,7 @@ class Queue:
                 RETURNING t.*, next_task.source
                 """,
                 (
+                    self._task_budgets_json,
                     self._max_claim_seconds,
                     lane,
                     task_id,
@@ -294,12 +320,13 @@ class Queue:
         """Extend an owned running lease. False tells the worker to stop."""
         with self._connection.transaction():
             updated = self._connection.execute(
-                """
-                UPDATE tasks
-                SET lease_until = least(now() + interval '15 minutes', claim_deadline)
-                WHERE task_id = %s AND worker_id = %s AND status = 'running'
-                  AND claim_deadline = %s AND attempts = %s
-                  AND now() < claim_deadline
+                _LOCK_OWNED_TASK_SQL
+                + """
+                UPDATE tasks t SET lease_until = least(
+                    clock_timestamp() + interval '15 minutes', owned.claim_deadline
+                )
+                FROM owned WHERE t.task_id=owned.task_id
+                  AND clock_timestamp() < owned.claim_deadline
                 """,
                 (task.task_id, task.worker_id, task.claim_deadline, task.attempts),
             )
@@ -309,19 +336,20 @@ class Queue:
         """Refund and postpone an owned claim. Return false if ownership changed."""
         with self._connection.transaction():
             updated = self._connection.execute(
-                """
-                UPDATE tasks SET status = 'ready', attempts = attempts - 1,
+                _LOCK_OWNED_TASK_SQL
+                + """
+                UPDATE tasks t SET status = 'ready', attempts = attempts - 1,
                     worker_id = NULL, lease_until = NULL, claim_deadline = NULL,
                     next_attempt_at = %s
-                WHERE task_id = %s AND worker_id = %s AND status = 'running'
-                  AND claim_deadline = %s AND attempts = %s
+                FROM owned WHERE t.task_id=owned.task_id
+                  AND clock_timestamp() < owned.claim_deadline
                 """,
                 (
-                    until,
                     task.task_id,
                     task.worker_id,
                     task.claim_deadline,
                     task.attempts,
+                    until,
                 ),
             )
             return updated.rowcount == 1
@@ -330,13 +358,13 @@ class Queue:
         """Return this same owned task to the queue for the browser worker."""
         with self._connection.transaction():
             updated = self._connection.execute(
-                """
-                UPDATE tasks SET lane = 'browser', status = 'ready', attempts = attempts - 1,
+                _LOCK_OWNED_TASK_SQL
+                + """
+                UPDATE tasks t SET lane = 'browser', status = 'ready', attempts = attempts - 1,
                     worker_id = NULL, lease_until = NULL, claim_deadline = NULL,
                     next_attempt_at = now()
-                WHERE task_id = %s AND worker_id = %s AND status = 'running'
-                  AND claim_deadline = %s AND attempts = %s
-                  AND lane <> 'browser' AND now() < claim_deadline
+                FROM owned WHERE t.task_id=owned.task_id
+                  AND lane <> 'browser' AND clock_timestamp() < owned.claim_deadline
                 """,
                 (task.task_id, task.worker_id, task.claim_deadline, task.attempts),
             )
@@ -349,12 +377,16 @@ class Queue:
                 """
                 WITH locked_source AS MATERIALIZED (
                     SELECT source_id FROM sources WHERE source_id=%s FOR NO KEY UPDATE
+                ), owned AS MATERIALIZED (
+                    SELECT t.scope, t.plain_403_count, t.attempts, t.max_attempts,
+                        t.claim_deadline
+                    FROM locked_source JOIN tasks t USING (source_id)
+                    WHERE t.task_id=%s AND t.worker_id=%s AND t.claim_deadline=%s
+                        AND t.status='running' AND t.attempts=%s
+                    FOR UPDATE OF t
                 )
-                SELECT t.scope, t.plain_403_count, t.attempts, t.max_attempts
-                FROM locked_source JOIN tasks t USING (source_id)
-                WHERE t.task_id=%s AND t.worker_id=%s AND t.claim_deadline=%s
-                    AND t.status='running' AND t.attempts=%s
-                FOR UPDATE OF t
+                SELECT scope, plain_403_count, attempts, max_attempts FROM owned
+                WHERE clock_timestamp() < claim_deadline
                 """,
                 (
                     task.source_id,

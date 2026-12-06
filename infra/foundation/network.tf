@@ -124,8 +124,19 @@ resource "aws_security_group" "worker" {
   tags        = { Name = "${local.name}-worker" }
 }
 
+variable "worker_web_ports" {
+  description = "TCP destination ports allowed for public sources and AWS APIs."
+  type        = list(number)
+  default     = [80, 443, 6080, 6443, 8080, 8443]
+
+  validation {
+    condition     = alltrue([for port in var.worker_web_ports : port == floor(port) && port >= 1 && port <= 65535])
+    error_message = "Each worker web port must be an integer from 1 to 65535."
+  }
+}
+
 resource "aws_vpc_security_group_egress_rule" "worker_web" {
-  for_each = toset(["80", "443"])
+  for_each = toset([for port in var.worker_web_ports : tostring(port)])
 
   security_group_id = aws_security_group.worker.id
   description       = "Public permit sources and AWS APIs"

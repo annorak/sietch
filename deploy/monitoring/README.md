@@ -150,11 +150,14 @@ rules. Verify their series in Prometheus and verify scrape health daily.
   `Average`, dimension `DBInstanceIdentifier`, and one-minute periods in the
   deployment's AWS region. Grant the exporter its normal read-only CloudWatch
   permissions through its own workload role.
-* CPU is already a percentage. Free storage is bytes. Storage used is
-  `1 - FreeStorageSpace / (100 * 1024 * 1024 * 1024)`. The 100 GiB denominator
-  matches `infra/foundation/database.tf`, which currently has no storage
-  autoscaling. Change the rule denominator whenever allocated storage changes.
-  AWS/RDS does not publish an `AllocatedStorage` CloudWatch metric.
+* Publish the current per-instance allocation from `DescribeDBInstances` as
+  `rds_allocated_storage_bytes{dbinstance_identifier}`. The API returns
+  `AllocatedStorage` in GiB. The Prometheus RDS exporter supplies this gauge in
+  bytes; copy its `dbidentifier` label to `dbinstance_identifier` with a metric
+  relabel rule. Check both byte gauges for the same instance before loading the
+  rules. A missing allocation suppresses the storage alerts. The recording rule
+  calculates `1 - free_bytes / allocated_bytes` after each capacity increase.
+  [Exporter metric reference](https://github.com/qonto/prometheus-rds-exporter#metrics)
 * Combined pressure tests the firing CPU alert and the current storage value.
   It pages immediately when storage crosses its threshold after CPU has already
   qualified. Alertmanager inhibits the two lower-severity pressure tickets for

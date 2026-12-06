@@ -4,6 +4,17 @@ variable "db_instance_class" {
   default     = "db.t4g.medium"
 }
 
+variable "db_max_allocated_storage" {
+  description = "RDS storage autoscaling ceiling in GiB. Initial allocation is 100 GiB."
+  type        = number
+  default     = 1024
+
+  validation {
+    condition     = var.db_max_allocated_storage == floor(var.db_max_allocated_storage) && var.db_max_allocated_storage >= 110
+    error_message = "The autoscaling ceiling must be a whole number at least 10% above the 100 GiB initial allocation."
+  }
+}
+
 resource "aws_db_subnet_group" "permits" {
   name       = local.name
   subnet_ids = [for subnet in aws_subnet.private : subnet.id]
@@ -54,6 +65,7 @@ resource "aws_db_instance" "permits" {
   username                    = "permits_admin"
   manage_master_user_password = true
   allocated_storage           = 100
+  max_allocated_storage       = var.db_max_allocated_storage
   storage_type                = "gp3"
   storage_encrypted           = true
   db_subnet_group_name        = aws_db_subnet_group.permits.name

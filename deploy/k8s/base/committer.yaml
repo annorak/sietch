@@ -14,9 +14,26 @@ spec:
           containers:
             - name: committer
               image: permits:phase2
+              resources:
+                requests:
+                  cpu: 100m
+                  memory: 256Mi
+                  ephemeral-storage: 1Gi
+                limits:
+                  cpu: "2"
+                  memory: 2Gi
+                  ephemeral-storage: 2Gi
+              volumeMounts:
+                - name: rds-ca
+                  mountPath: /etc/permits/rds
+                  readOnly: true
               args: ["commit"]
               envFrom:
                 - configMapRef:
                     name: permits-config
                 - secretRef:
                     name: permits-database
+          volumes:
+            - name: rds-ca
+              configMap:
+                name: permits-rds-ca

@@ -30,6 +30,7 @@ from permits.fetch.validators import validate_pdf
 
 platform = "pdf_listing"
 version = "3"
+task_budgets = {"file": 6 * 60 * 60}
 
 
 class PdfListingConfig(PaginatedListingConfig):

@@ -56,23 +56,27 @@ groups:
         annotations:
           summary: Postgres CPU above 80 percent for 15 minutes
           description: Inspect active queries, connections and database load.
-      - alert: PermitsPostgresStorage
+      - record: permits:rds_storage_used:ratio
         expr: >-
-          (1 - aws_rds_free_storage_space_average{dbinstance_identifier=~"permits-(staging|prod)"}
-          / (100 * 1024 * 1024 * 1024)) > 0.8
+          1 - min by (dbinstance_identifier) (
+            aws_rds_free_storage_space_average{dbinstance_identifier=~"permits-(staging|prod)"}
+          ) / max by (dbinstance_identifier) (
+            rds_allocated_storage_bytes{dbinstance_identifier=~"permits-(staging|prod)"}
+          )
+      - alert: PermitsPostgresStorage
+        expr: permits:rds_storage_used:ratio > 0.8
         labels:
           severity: ticket
           owner: on-call
         annotations:
           summary: Postgres allocated storage is over 80 percent used
-          description: FreeStorageSpace is below 20 percent of the 100 GiB allocated in infra/foundation/database.tf. Update this denominator when allocated storage changes.
+          description: FreeStorageSpace is below 20 percent of the current RDS allocation.
       - alert: PermitsPostgresPressure
         expr: >-
           sum by(dbinstance_identifier) (ALERTS{
             alertname="PermitsPostgresCPU",alertstate="firing"})
           and on(dbinstance_identifier)
-          ((1 - aws_rds_free_storage_space_average{dbinstance_identifier=~"permits-(staging|prod)"}
-          / (100 * 1024 * 1024 * 1024)) > 0.8)
+          (permits:rds_storage_used:ratio > 0.8)
         labels:
           severity: page
           owner: on-call

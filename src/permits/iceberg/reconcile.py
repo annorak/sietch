@@ -3,6 +3,7 @@
 from collections import Counter
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from re import fullmatch
 from time import monotonic, sleep
 from typing import TYPE_CHECKING, Any
 
@@ -10,7 +11,7 @@ import boto3
 from botocore.config import Config
 
 from permits.core.config import Settings
-from permits.storage.raw import DOCTOR_PROBE_KEY, raw_key
+from permits.storage.raw import DOCTOR_MULTIPART_PATTERN, DOCTOR_PROBE_KEY, raw_key
 
 if TYPE_CHECKING:
     from mypy_boto3_s3 import S3Client
@@ -75,7 +76,7 @@ def reconcile_local(
     ):
         for item in page.get("Contents", []):
             key = item["Key"]
-            if key == DOCTOR_PROBE_KEY:
+            if key == DOCTOR_PROBE_KEY or fullmatch(DOCTOR_MULTIPART_PATTERN, key):
                 continue
             if include_storage and key.startswith("raw/sha256/"):
                 day = item["LastModified"].astimezone(UTC).date().isoformat()
@@ -133,6 +134,7 @@ WITH inventory AS (
     SELECT DISTINCT key FROM raw.raw_inventory
     WHERE dt = '{delivery}' AND bucket = '{bucket}'
       AND starts_with(key, 'raw/') AND key <> '{DOCTOR_PROBE_KEY}'
+      AND NOT regexp_like(key, '{DOCTOR_MULTIPART_PATTERN}')
 ), manifest AS (
     SELECT concat('raw/sha256/', substr(sha256, 1, 2), '/', sha256) AS key,
            committed_at

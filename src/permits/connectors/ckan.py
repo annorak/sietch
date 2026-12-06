@@ -19,10 +19,11 @@ from permits.core.models import (
 )
 from permits.fetch.errors import BlockedError, GoneError, ShapeError
 from permits.fetch.fetcher import Fetcher
-from permits.fetch.validators import validate_bulk_file, validate_pdf
+from permits.fetch.validators import iter_json_events, validate_bulk_file, validate_pdf
 
 platform = "ckan"
-version = "2026.12.5"
+version = "2026.12.5.1"
+task_budgets = {"resource": 6 * 60 * 60}
 _FORMATS = {"csv", "zip", "xls", "xlsx", "pdf", "json"}
 
 
@@ -216,6 +217,24 @@ def _csv_count(body: BinaryIO) -> int:
         text.detach()
 
 
+def _json_count(body: BinaryIO) -> int:
+    """Validate a JSON record array without retaining the complete document."""
+    events = iter_json_events(body)
+    if next(events, (None, None))[0] != "start_array":
+        raise ShapeError("CKAN JSON resource requires an array of record objects")
+    depth, count = 1, 0
+    for event, _ in events:
+        if depth == 1 and event not in {"start_map", "end_array"}:
+            raise ShapeError("CKAN JSON resource requires an array of record objects")
+        if depth == 1 and event == "start_map":
+            count += 1
+        if event in {"start_array", "start_map"}:
+            depth += 1
+        elif event in {"end_array", "end_map"}:
+            depth -= 1
+    return count
+
+
 def _download(task: Task, fetch: Fetcher) -> Result:
     resource = _resource(task.params)
     file_format = cast(str, resource["format"])
@@ -231,18 +250,9 @@ def _download(task: Task, fetch: Fetcher) -> Result:
         if file_format == "pdf":
             validate_pdf(body)
         elif file_format == "json":
-            try:
-                data = json.load(body)
-            except (ValueError, UnicodeError) as error:
-                raise ShapeError("CKAN JSON resource is invalid") from error
-            if not isinstance(data, list) or any(
-                not isinstance(row, dict) for row in data
-            ):
-                raise ShapeError(
-                    "CKAN JSON resource requires an array of record objects"
-                )
+            count = _json_count(body)
             if expected is not None:
-                rows = len(data)
+                rows = count
         else:
             validate_bulk_file(file_format)(body)
             if file_format == "csv" and expected is not None:
