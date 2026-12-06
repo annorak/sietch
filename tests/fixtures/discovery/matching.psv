@@ -1,0 +1,65 @@
+id|declared_issuer|declared_platform|catalog_title|host|asset|registry_gold|issuer_gold|socrata_gold|online_gold|target_gold
+roof|tulsa-city|socrata|Residential roof permits|data.tulsa.example|feature|tulsa-city/socrata|tulsa-city|socrata|arcgis|arcgis
+plumbing|tulsa-county|arcgis|Tulsa County issued plumbing permits|services.example.invalid|map|tulsa-county/arcgis|tulsa-county|socrata|arcgis|arcgis
+electrical|springfield-il|arcgis|City of Springfield, Illinois electrical inspections|regional.example.invalid|feature|springfield-il/arcgis|springfield-il|socrata|arcgis|arcgis
+excavation|springfield-mo|socrata|Springfield MO street excavation licenses|catalog.example.invalid|feature|springfield-mo/socrata|springfield-mo|socrata|arcgis|arcgis
+heritage|portland-me|arcgis|Historic district permits in Portland, Maine|state.example.invalid|map|portland-me/arcgis|portland-me|socrata|arcgis|arcgis
+signs|portland-or|bulk_file|City of Portland, Oregon sign applications|pdx.example.invalid|file|portland-or/bulk_file|portland-or|socrata|skip|bulk_file
+boilers|dane|arcgis|Commercial boiler permit register|open.dane.example|feature|dane/arcgis|dane|socrata|arcgis|arcgis
+decks|reno|socrata|Deck construction permits|records.reno.example|feature|reno/socrata|reno|socrata|arcgis|arcgis
+fire|springfield-mo|pdf_listing|Annual fire permit report for Springfield|regional.example.invalid|landing|springfield-mo/pdf_listing|springfield-mo|socrata|skip|-
+gas|tulsa-county|bulk_file|Gas permits, County of Tulsa|county.example.invalid|file|tulsa-county/bulk_file|tulsa-county|socrata|skip|bulk_file
+occupancy|portland-or|arcgis|Portland OR certificate of occupancy index|shared.example.invalid|feature|portland-or/arcgis|portland-or|socrata|arcgis|arcgis
+fences|portland-me|socrata|City of Portland ME fence approvals|shared.example.invalid|feature|portland-me/socrata|portland-me|socrata|arcgis|arcgis
+driveways|springfield-il|arcgis|Residential driveway approvals, Springfield IL|state.example.invalid|map|springfield-il/arcgis|springfield-il|socrata|arcgis|arcgis
+streets|reno|arcgis|City of Reno, NV street cut permits|regional.example.invalid|map|reno/arcgis|reno|socrata|arcgis|arcgis
+grading|dane|bulk_file|Dane County grading permits, WI|midwest.example.invalid|file|dane/bulk_file|dane|socrata|skip|bulk_file
+lifts|tulsa-city|arcgis|City of Tulsa elevator and lift permits|catalog.example.invalid|feature|tulsa-city/arcgis|tulsa-city|socrata|arcgis|arcgis
+industrial|tulsa-city|socrata|Industrial building inspection ledger|tulsa.example|map|tulsa-city/socrata|tulsa-city|socrata|arcgis|arcgis
+towers|tulsa-county|arcgis|County of Tulsa telecommunications tower permits|network.example.invalid|feature|tulsa-county/arcgis|tulsa-county|socrata|arcgis|arcgis
+marinas|portland-me|arcgis|Portland (Maine) dock permits|coast.example.invalid|feature|portland-me/arcgis|portland-me|socrata|arcgis|arcgis
+corridors|portland-or|socrata|Portland, OR transit corridor permits|regional.example.invalid|map|portland-or/socrata|portland-or|socrata|arcgis|arcgis
+wells|dane|arcgis|Wisconsin private well permits: Dane County|county.example.invalid|map|dane/arcgis|dane|socrata|arcgis|arcgis
+sewers|reno|bulk_file|Sewer connections issued by City of Reno|reno.example|file|reno/bulk_file|reno|socrata|skip|bulk_file
+daycare|springfield-mo|socrata|Day care licensing in Springfield, Missouri|state.example.invalid|feature|springfield-mo/socrata|springfield-mo|socrata|arcgis|arcgis
+trails|springfield-il|arcgis|Springfield IL trail access permits|parks.example.invalid|map|springfield-il/arcgis|springfield-il|socrata|arcgis|arcgis
+trees|portland-me|arcgis|Portland tree removal register|shared.example.invalid|feature|portland-me/arcgis|portland-me|socrata|arcgis|arcgis
+watering|outside-agency|arcgis|Regional irrigation permits without publisher metadata|basin.example.invalid|feature|outside-agency/arcgis|-|socrata|arcgis|arcgis
+events|tulsa-city|socrata|Tulsa City special event permits|events.example.invalid|feature|tulsa-city/socrata|tulsa-city|socrata|arcgis|arcgis
+stadiums|tulsa-county|socrata|Tulsa County venue occupancy reports|regional.example.invalid|map|tulsa-county/socrata|tulsa-county|socrata|arcgis|arcgis
+hazmat|dane|arcgis|Hazardous materials permits in Dane County|wisconsin.example.invalid|feature|dane/arcgis|dane|socrata|arcgis|arcgis
+mining|reno|arcgis|Mine reclamation permits|planning.reno.example|map|reno/arcgis|reno|socrata|arcgis|arcgis
+hydrants|springfield-il|bulk_file|City of Springfield, Illinois hydrant use permits|fireservice.example.invalid|file|springfield-il/bulk_file|springfield-il|socrata|skip|bulk_file
+pools|springfield-mo|arcgis|Springfield MO private pool permit register|housing.example.invalid|feature|springfield-mo/arcgis|springfield-mo|socrata|arcgis|arcgis
+markets|portland-me|pdf_listing|Portland, Maine public market licenses|market.example.invalid|story|portland-me/pdf_listing|portland-me|skip|skip|-
+food|portland-or|arcgis|Portland OR temporary food licenses|regional.example.invalid|feature|portland-or/arcgis|portland-or|socrata|arcgis|arcgis
+solar|tulsa-city|socrata|Rooftop solar permit status|opendata.tulsa.example|feature|tulsa-city/socrata|tulsa-city|socrata|arcgis|arcgis
+tanks|tulsa-county|arcgis|Tank replacement permits of Tulsa County|fuel.example.invalid|map|tulsa-county/arcgis|tulsa-county|socrata|arcgis|arcgis
+camping|dane|pdf_listing|Dane County park camping permits|county.example.invalid|landing|dane/pdf_listing|dane|socrata|skip|-
+laundries|reno|socrata|Commercial laundry licensing for Reno|shared.example.invalid|feature|reno/socrata|reno|socrata|arcgis|arcgis
+antennas|springfield-il|socrata|Springfield, IL radio antenna approvals|region.example.invalid|feature|springfield-il/socrata|springfield-il|socrata|arcgis|arcgis
+floodplain|springfield-mo|arcgis|City of Springfield, Missouri floodplain permits|region.example.invalid|map|springfield-mo/arcgis|springfield-mo|socrata|arcgis|arcgis
+dredging|portland-me|arcgis|Portland ME harbor dredging permits|harbor.example.invalid|map|portland-me/arcgis|portland-me|socrata|arcgis|arcgis
+parking|portland-or|pdf_listing|Residential parking permit guide for Portland OR|city.example.invalid|story|portland-or/pdf_listing|portland-or|skip|skip|-
+demolition|tulsa-city|arcgis|City of Tulsa demolition permit boundaries|state.example.invalid|map|tulsa-city/arcgis|tulsa-city|socrata|arcgis|arcgis
+drilling|tulsa-county|bulk_file|County of Tulsa drilling licenses for 2021|records.example.invalid|file|tulsa-county/bulk_file|tulsa-county|socrata|skip|bulk_file
+culverts|dane|socrata|Issued culvert permits|public.works.dane.example|feature|dane/socrata|dane|socrata|arcgis|arcgis
+fireworks|reno|arcgis|City of Reno seasonal fireworks approvals|state.example.invalid|feature|reno/arcgis|reno|socrata|arcgis|arcgis
+lot-splits|springfield-il|arcgis|Subdivision and lot splits in Springfield, Illinois|plat.example.invalid|feature|springfield-il/arcgis|springfield-il|socrata|arcgis|arcgis
+groundwater|outside-agency|bulk_file|Groundwater withdrawal licenses in the north basin|watershed.example.invalid|file|outside-agency/bulk_file|-|socrata|skip|bulk_file
+energy|springfield-mo|socrata|Energy system installations: City of Springfield MO|energy.example.invalid|feature|springfield-mo/socrata|springfield-mo|socrata|arcgis|arcgis
+sidewalks|portland-or|arcgis|Portland (Oregon) sidewalk cafe licenses|gis.example.invalid|map|portland-or/arcgis|portland-or|socrata|arcgis|arcgis
+breakwaters|portland-me|arcgis|Portland, Maine breakwater reconstruction permits|harbor.example.invalid|feature|portland-me/arcgis|portland-me|socrata|arcgis|arcgis
+ditches|dane|arcgis|Drainage ditch permits authorized by Dane County|water.example.invalid|feature|dane/arcgis|dane|socrata|arcgis|arcgis
+porches|tulsa-city|bulk_file|City of Tulsa porch additions register|data.tulsa.example|file|tulsa-city/bulk_file|tulsa-city|socrata|skip|bulk_file
+hangars|outside-agency|arcgis|Airfield hangar development permits|airports.example.invalid|feature|outside-agency/arcgis|-|socrata|arcgis|arcgis
+septic|tulsa-county|arcgis|County septic permits mirrored by the city open data team|data.tulsa.example|feature|tulsa-county/arcgis|tulsa-county|socrata|arcgis|arcgis
+mechanical|tulsa-county|socrata|Tulsa County mechanical permits|data.tulsa.example|feature|tulsa-county/socrata|tulsa-county|socrata|arcgis|arcgis
+annexations|dane|arcgis|Municipal annexation approvals in Dane County, WI|gis.example.invalid|map|dane/arcgis|dane|socrata|arcgis|arcgis
+taxis|reno|arcgis|Taxi operating licenses issued in Reno NV|licensing.example.invalid|feature|reno/arcgis|reno|socrata|arcgis|arcgis
+timber|portland-or|arcgis|Timber harvest permits for Portland OR|forestry.example.invalid|map|portland-or/arcgis|portland-or|socrata|arcgis|arcgis
+moorings|portland-me|socrata|Portland, Maine commercial mooring licenses|marine.example.invalid|feature|portland-me/socrata|portland-me|socrata|arcgis|arcgis
+road-closures|springfield-il|socrata|Temporary road closures in Springfield, Illinois|traffic.example.invalid|feature|springfield-il/socrata|springfield-il|socrata|arcgis|arcgis
+salvage|springfield-mo|arcgis|Springfield MO salvage yard permit parcels|industrial.example.invalid|map|springfield-mo/arcgis|springfield-mo|socrata|arcgis|arcgis
+aviaries|tulsa-city|arcgis|City of Tulsa backyard poultry permit locations|animals.example.invalid|feature|tulsa-city/arcgis|tulsa-city|socrata|arcgis|arcgis
+treehouse|reno|socrata|Accessory building approval footprints|data.reno.example|feature|reno/socrata|reno|socrata|arcgis|arcgis

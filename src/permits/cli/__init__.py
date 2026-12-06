@@ -207,6 +207,7 @@ def reap(ctx: typer.Context) -> None:
         count = Queue(
             db,
             max_claim_seconds=settings.max_claim_seconds,
+            finder_budgets=settings.finder_budgets,
             on_source_finished=partial(
                 run_tier1,
                 empty_month_neighbor_threshold=settings.empty_month_neighbor_threshold,

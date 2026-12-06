@@ -1,15 +1,25 @@
 """Settings used at process startup."""
 
 from datetime import date
+from decimal import Decimal
 from typing import Literal, Self
 
-from pydantic import Field, HttpUrl, SecretStr, model_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from permits.core.models import Lane
+from permits.core.models import BuiltinFinder, Lane
 
 DEFAULT_EMPTY_MONTH_NEIGHBOR_THRESHOLD = 50
 VENDORS_AWAITING_STAGING = frozenset({"accela", "energov", "opengov"})
+
+
+class FinderLimits(BaseModel):
+    """Maximum physical sends and fixed-price spending for one finder run."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    request_limit: int = Field(default=1_000, ge=0, le=2**63 - 1)
+    dollar_limit: Decimal = Field(default=Decimal(0), ge=0)
+    dollars_per_request: Decimal = Field(default=Decimal(0), ge=0)
 
 
 class Settings(BaseSettings):
@@ -26,6 +36,7 @@ class Settings(BaseSettings):
         "postgresql://permits:permits@127.0.0.1:5432/permits"
     )
     data_gov_api_key: SecretStr | None = None
+    finder_budgets: dict[BuiltinFinder, FinderLimits] = Field(default_factory=dict)
     muckrock_enabled: bool = False
     muckrock_access_token: SecretStr | None = None
     muckrock_organization_id: int | None = Field(default=None, gt=0)
@@ -73,6 +84,15 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_environment(self) -> Self:
+        registry = self.finder_budgets.get(BuiltinFinder.REGISTRY)
+        if registry and (
+            registry.request_limit
+            or registry.dollar_limit
+            or registry.dollars_per_request
+        ):
+            raise ValueError(
+                "finder-registry reads local files and requires zero limits"
+            )
         contact_url = str(self.crawler_contact_url).rstrip("/")
         if contact_url not in self.user_agent:
             raise ValueError("USER_AGENT must contain CRAWLER_CONTACT_URL")

@@ -61,5 +61,7 @@ pythonpath = ["src"]
 markers = [
     "chaos: multiprocess worker and committer recovery",
     "connector_check(key): evidence for a verify-connector checklist row",
+    "finder_check(key): evidence for a verify-finder checklist row",
+    "finder_fixture(*names): catalog adapters covered by this fixture test",
     "live: smoke test against a real source",
 ]

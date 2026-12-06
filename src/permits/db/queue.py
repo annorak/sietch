@@ -7,14 +7,17 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from hashlib import sha256
 from math import inf
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from psycopg import Connection
 from psycopg.rows import class_row, dict_row
 from psycopg.types.json import Jsonb
 from pydantic import TypeAdapter
 
+from permits.core.config import FinderLimits
+from permits.core.discovery import DiscoveryBudget
 from permits.core.models import (
+    BuiltinFinder,
     Lane,
     Outcome,
     Result,
@@ -31,6 +34,7 @@ from permits.db.discovery import (
     verification_task,
     verifier_source,
 )
+from permits.db.finder_spend import set_finder_budget
 
 _TASK = TypeAdapter(Task)
 _VERIFY_SPEC = TypeAdapter(TaskSpec)
@@ -58,6 +62,7 @@ class _Policy:
 _POLICY = {
     ("source", "done"): _Policy("done"),
     ("source", "split"): _Policy("split"),
+    ("source", "capped"): _Policy("blocked"),
     ("source", "retry"): _Policy("ready", keep_candidates=False),
     ("source", "exhausted"): _Policy("dead", keep_candidates=False),
     ("source", "blocked"): _Policy(
@@ -67,6 +72,7 @@ _POLICY = {
     ("source", "broken"): _Policy("dead", stop=Outcome.BROKEN, keep_candidates=False),
     ("item", "done"): _Policy("done", reset_streak=True),
     ("item", "split"): _Policy("split", reset_streak=True),
+    ("item", "capped"): _Policy("blocked"),
     ("item", "retry"): _Policy("ready"),
     ("item", "exhausted"): _Policy("dead", "exhausted", Outcome.BROKEN),
     ("item", "blocked"): _Policy("dead", "blocked", Outcome.BLOCKED),
@@ -104,6 +110,7 @@ class Queue:
         *,
         max_claim_seconds: int,
         task_budgets: Mapping[str, Mapping[str, int]] | None = None,
+        finder_budgets: Mapping[BuiltinFinder, FinderLimits] | None = None,
         backfill_as_of: date | None = None,
         disabled_platforms: frozenset[str] = frozenset(),
         on_source_finished: Callable[[Connection, str], object] | None = None,
@@ -128,18 +135,30 @@ class Queue:
                     "Connector task budgets must be positive PostgreSQL integer seconds"
                 )
         self._task_budgets_json = json.dumps(declared_budgets)
+        self._finder_budgets = dict.fromkeys(BuiltinFinder, FinderLimits())
+        self._finder_budgets[BuiltinFinder.REGISTRY] = FinderLimits(request_limit=0)
+        self._finder_budgets.update(finder_budgets or {})
         self._backfill_as_of = backfill_as_of
         self._disabled_platforms = sorted(disabled_platforms)
         self._on_source_finished = on_source_finished
         self._on_source_verified = on_source_verified
 
     def enqueue(
-        self, source: Source, specs: list[TaskSpec], *, reopen_done: bool = False
+        self,
+        source: Source,
+        specs: list[TaskSpec],
+        *,
+        reopen_done: bool = False,
+        finder_run_id: UUID | None = None,
     ) -> int:
         """Insert root tasks idempotently by source, kind and canonical params hash."""
         with self._connection.transaction():
             return self._insert_tasks(
-                source, specs, parent_id=None, reopen_done=reopen_done
+                source,
+                specs,
+                parent_id=None,
+                reopen_done=reopen_done,
+                finder_run_id=finder_run_id,
             )
 
     def reconcile_candidates(self, *, deferred_only: bool = False) -> int:
@@ -196,6 +215,7 @@ class Queue:
         *,
         reopen_done: bool = False,
         owned_children: bool = False,
+        finder_run_id: UUID | None = None,
     ) -> int:
         if not specs:
             return 0
@@ -216,6 +236,8 @@ class Queue:
             )
         hosts = set()
         rows = []
+        if source.platform in BUILTIN_FINDER_PLATFORMS and finder_run_id is None:
+            finder_run_id = uuid4()
         for spec in specs:
             host = spec.host or source.host
             if not host:
@@ -242,6 +264,7 @@ class Queue:
                     spec.priority,
                     spec.expected_count,
                     spec.scope,
+                    finder_run_id,
                 )
             )
 
@@ -253,19 +276,54 @@ class Queue:
             cur.executemany(
                 """
                 INSERT INTO tasks (source_id, kind, params, params_hash, parent_task_id,
-                                   host, lane, priority, expected_count, scope)
-                VALUES (%s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s)
+                                   host, lane, priority, expected_count, scope, finder_run_id)
+                VALUES (%s, %s, %s::jsonb, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (source_id, kind, params_hash) DO NOTHING
                 """,
                 rows,
             )
             inserted = cur.rowcount
+            if inserted and finder_run_id is not None and not owned_children:
+                self._snapshot_finder_budget(finder_run_id, source.platform)
             if inserted and status == "done":
                 cur.execute(
                     "UPDATE sources SET status='active' WHERE source_id=%s",
                     (source.source_id,),
                 )
             return inserted
+
+    def _snapshot_finder_budget(self, run_id: UUID, platform: str) -> None:
+        limits = self._finder_budgets[BuiltinFinder(platform)]
+        set_finder_budget(
+            self._connection,
+            DiscoveryBudget(
+                run_id, platform, limits.request_limit, limits.dollar_limit
+            ),
+            dollars_per_request=limits.dollars_per_request,
+        )
+
+    def _legacy_finder_run(self, task_id: int) -> UUID:
+        """Recover a pre-migration task's allowance from its same-source ancestry."""
+        root_task_id, run_id = next(
+            self._connection.execute(
+                """
+                WITH RECURSIVE ancestry AS (
+                    SELECT task_id, parent_task_id, source_id, finder_run_id
+                    FROM tasks WHERE task_id=%s
+                    UNION ALL
+                    SELECT p.task_id, p.parent_task_id, p.source_id, p.finder_run_id
+                    FROM tasks p JOIN ancestry a
+                        ON p.task_id=a.parent_task_id AND p.source_id=a.source_id
+                    WHERE a.finder_run_id IS NULL
+                )
+                SELECT task_id, finder_run_id FROM ancestry ORDER BY task_id LIMIT 1
+                """,
+                (task_id,),
+            )
+        )
+        return run_id or uuid5(
+            NAMESPACE_URL, f"urn:permits:legacy-finder-task:{root_task_id}"
+        )
 
     def claim(
         self, lane: Lane, worker_id: str, *, task_id: int | None = None
@@ -314,6 +372,18 @@ class Queue:
                 ),
             )
             row = cur.fetchone()
+            if (
+                row
+                and row["finder_run_id"] is None
+                and row["source"]["platform"] in BUILTIN_FINDER_PLATFORMS
+            ):
+                run_id = self._legacy_finder_run(row["task_id"])
+                self._snapshot_finder_budget(run_id, row["source"]["platform"])
+                cur.execute(
+                    "UPDATE tasks SET finder_run_id=%s WHERE task_id=%s",
+                    (run_id, row["task_id"]),
+                )
+                row["finder_run_id"] = run_id
             return _TASK.validate_python(row) if row is not None else None
 
     def heartbeat(self, task: Task) -> bool:
@@ -522,6 +592,7 @@ class Queue:
                         result.next_tasks,
                         parent_id=task.task_id,
                         owned_children=True,
+                        finder_run_id=task.finder_run_id,
                     )
             if policy.status != "ready":
                 self._check_finished(task.source_id)
@@ -671,7 +742,14 @@ class Queue:
                     host=host,
                     scope="item",
                 )
-                self._insert_tasks(finder, [spec], parent_id=parent_id)
+                self._insert_tasks(
+                    finder,
+                    [spec],
+                    parent_id=parent_id,
+                    finder_run_id=episode
+                    if finder.platform in BUILTIN_FINDER_PLATFORMS
+                    else None,
+                )
         return bool(finders)
 
     def reconcile_rediscovery(self) -> int:

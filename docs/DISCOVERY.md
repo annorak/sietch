@@ -2,7 +2,7 @@
 
 The unit of discovery is a **cell**, identified by `(issuer_id, permit_type)`. Tulsa's building permits and Tulsa County's building permits have separate histories. One registry entry, catalog page or verified source can serve several cells. Each cell advances on its own evidence.
 
-F1 and the four F2 catalog adapters run today. They share the Finder interface described below. The rest of this document specifies the ladder to build. The later finders, attempt ledger, budget and cache policy, unified review queue and audit draws have type signatures. The worker still runs the existing registry and catalog jobs.
+F1 and the four F2 catalog adapters run today. The worker enforces request and fixed-price dollar limits across the tasks of each finder run. The later finders, attempt ledger, validated-response cache, unified review queue and audit draws remain design contracts.
 
 ## Follow one cell
 
@@ -70,7 +70,15 @@ The Chain of Responsibility lives in the coordinator. Finders never call the nex
 
 ## Request limits, spend and raw response reuse
 
-Configure a request limit, a USD limit and a freshness window of N days per finder. Snapshot policy for the run. F1 needs zero requests and dollars. Free catalogs still consume request allowance. F4's per-issuer page cap also applies. F5 shares a finder budget across search and model calls. Use exact decimal amounts and a provider/model price bound before scheduling paid work.
+Set `FINDER_BUDGETS` to a JSON object keyed by finder name in the scheduler and workers. Each F2 adapter defaults to 1,000 physical requests, a USD 0 limit and USD 0 per request. F1 reads local YAML with a zero allowance. For example, `{"finder-data-gov":{"request_limit":80,"dollar_limit":"0","dollars_per_request":"0"}}` limits a data.gov run to 80 sends. Use decimal strings for USD amounts. The queue snapshots the limits when it inserts root tasks. Pagination, issuer fallback and retries share the original allowance. Replaying an existing global plan preserves it. A new issuer episode gets a fresh allowance.
+
+The Fetcher reserves one request and its fixed cost in PostgreSQL before each physical send. Retries, redirects and robots requests each consume a reservation. A crash after a committed reservation retains the charge. If the next send would exceed either cap, the task finishes with status `blocked`, outcome `capped`, and the limiting cap and remaining amounts in `tasks.last_error`. Other finder runs can continue. Inspect spend by joining `tasks.finder_run_id` and the source platform to `finder_budgets(run_id, finder)`.
+
+Reopening a capped task keeps its original allowance. To continue discovery for a particular issuer with new limits, set the policy and run `permits discover issuer <issuer_id>`. The one-time global sweep has no automatic budget refill.
+
+Apply migration `0016_finder_budgets` before deploying the scheduler and workers. Drain old workers before relying on send limits. On their first claim by an upgraded worker, legacy tasks recover a shared run ID from their same-source ancestry. Accounting starts with sends made by upgraded workers. For rollback, drain upgraded processes and keep the budget tables and run IDs for resume.
+
+The planned ladder also needs a freshness window per finder, a per-issuer page cap for F4, and a shared F5 budget across search and model calls with provider-specific price bounds.
 
 The Fetcher first looks for an identical successful request. Include the provider, effective HTTP method, normalized public URL and parameters, response-varying public headers and body digest in the key. Keep distinct tenant contexts and account scopes separate without storing secrets. For classifications include the model, prompt/schema version and input evidence digest. The cache stores a reference to the original committed raw bytes and fetch metadata. An entry is fresh when its age is nonnegative and strictly less than N days. N = 0 disables reuse.
 

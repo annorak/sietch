@@ -30,3 +30,21 @@ Hub rejected sorting by `id` and `properties.id`; the finder uses its documented
 default ordering. A capped global search retains observed candidates and queues
 issuer searches. An issuer query still at the cap fails with task scope, so its
 uncertainty remains visible without stopping the shared finder.
+
+## Labeled finder hits
+
+`matching.psv` describes 64 synthetic permit datasets. Each row has a distinct
+dataset ID, a reviewed registry declaration and catalog metadata. The matching
+check reads the input columns through `asset` to build each provider's native
+response. The Socrata view represents datasets on Socrata. The ArcGIS Online
+view includes feature services, map services and filtered items. Hub and
+data.gov expose the target URL directly. F1 receives a reviewed declaration
+whose service area differs from the publisher.
+
+The columns ending in `_gold` hold independent annotations. `registry_gold` gives
+the F1 publisher/platform pair, and `issuer_gold` identifies the F2 publisher in
+the fixture issuer roster. A dash means no known label. `skip` marks a hit the
+adapter should filter. `target_gold` applies to both Hub and data.gov because
+their fixture responses link to the same target. The publisher can be known to
+the annotator even when catalog text is ambiguous or a city mirrors a county's
+data. Catalogs that leave an identifiable CSV platform unknown lose recall.

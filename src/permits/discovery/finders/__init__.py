@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import final
 
+from permits.core.discovery import FinderBudgetExceeded
 from permits.core.models import (
     Candidate,
     Outcome,
@@ -111,6 +112,8 @@ class Finder(ABC):
                 next_tasks=batch.next_tasks,
                 note=batch.note,
             )
+        except FinderBudgetExceeded as error:
+            return Result(Outcome.CAPPED, note=str(error))
         except BlockedError as error:
             return Result(Outcome.BLOCKED, note=str(error))
         except TemporaryError as error:

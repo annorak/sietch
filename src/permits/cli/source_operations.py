@@ -205,7 +205,11 @@ def set_source_paused(
         status = "paused" if paused else "active"
         if not paused and source.status == "paused" and is_planning_hold(db, source_id):
             settings = settings or load_settings()
-            queue = Queue(db, max_claim_seconds=settings.max_claim_seconds)
+            queue = Queue(
+                db,
+                max_claim_seconds=settings.max_claim_seconds,
+                finder_budgets=settings.finder_budgets,
+            )
             result = plan_source(
                 db, source_id, queue, settings.backfill_as_of, mode="resume"
             )

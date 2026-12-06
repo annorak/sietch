@@ -17,6 +17,8 @@ from permits.cli.planning import plan_source
 from permits.connectors.registry import build_registry, task_budgets
 from permits.core.config import Settings
 from permits.core.models import Lane, Task
+from permits.db.discovery import BUILTIN_FINDER_PLATFORMS
+from permits.db.finder_spend import reserve_finder_send
 from permits.db.hosts import Hosts
 from permits.db.queue import Queue
 from permits.fetch.fetcher import Fetcher, open_fetcher
@@ -59,6 +61,7 @@ def serve(settings: Settings, lane: Lane) -> None:
                 connection,
                 max_claim_seconds=settings.max_claim_seconds,
                 task_budgets=task_budgets(connectors),
+                finder_budgets=settings.finder_budgets,
                 backfill_as_of=settings.backfill_as_of,
                 disabled_platforms=settings.disabled_platforms,
                 on_source_verified=partial(plan_source, mode="initial"),
@@ -108,8 +111,24 @@ def serve(settings: Settings, lane: Lane) -> None:
         def fetcher_for(
             task: Task, version: str, lease_lost: Event
         ) -> AbstractContextManager[Fetcher]:
+            reserve = None
+            if task.source.platform in BUILTIN_FINDER_PLATFORMS:
+                if task.finder_run_id is None:
+                    raise ValueError(f"Finder task {task.task_id} has no budget run")
+                reserve = partial(
+                    reserve_finder_send,
+                    fetch_db,
+                    task.finder_run_id,
+                    task.source.platform,
+                )
             return open_fetcher(
-                task, version, hosts, raw, staging, lease_lost=lease_lost
+                task,
+                version,
+                hosts,
+                raw,
+                staging,
+                lease_lost=lease_lost,
+                reserve_send=reserve,
             )
 
         log.info(

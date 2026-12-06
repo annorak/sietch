@@ -32,6 +32,12 @@ from permits.fetch.validators import check_content_type
 FIXTURES = json.loads(
     (Path(__file__).parent / "fixtures/discovery/catalogs.json").read_text()
 )
+CATALOG_PAGES = {
+    SocrataCatalog.platform: "socrata",
+    ArcGISOnline.platform: "arcgis",
+    ArcGISHub.platform: "hub",
+    DataGov.platform: "data-gov",
+}
 
 
 def issuer(identifier, name, kind="municipality", state="OK", website=None):
@@ -115,6 +121,7 @@ def test_catalog_pages_match_each_result_and_paginate(
     assert fetch.get.call_args.args == (finder.endpoint,)
 
 
+@pytest.mark.finder_fixture(SocrataCatalog.platform)
 def test_socrata_uses_dataset_metadata_url_and_shared_domain_suffix(issuers):
     finder = SocrataCatalog(issuers, ["building", "plumbing"])
     result = finder.run(task(), fetcher(FIXTURES["socrata"]["first"]))
@@ -126,6 +133,7 @@ def test_socrata_uses_dataset_metadata_url_and_shared_domain_suffix(issuers):
     assert candidate.platform_guess == "socrata"
 
 
+@pytest.mark.finder_fixture(DataGov.platform)
 def test_shared_dataset_url_preserves_distinct_publishing_issuers(issuers):
     url = "https://state.example/datasets/building"
     rows = [
@@ -139,6 +147,7 @@ def test_shared_dataset_url_preserves_distinct_publishing_issuers(issuers):
     }
 
 
+@pytest.mark.finder_fixture(SocrataCatalog.platform)
 def test_unmatched_result_is_not_assigned_to_current_issuer(issuers):
     finder = SocrataCatalog(issuers, ["building", "plumbing"])
     result = finder.run(
@@ -151,6 +160,7 @@ def test_unmatched_result_is_not_assigned_to_current_issuer(issuers):
     assert candidate.status == "new"
 
 
+@pytest.mark.finder_fixture(DataGov.platform)
 def test_catalog_response_evidence_removes_credentials_and_queries(issuers):
     result = DataGov(issuers, ["building"]).run(
         task(),
@@ -166,6 +176,7 @@ def test_catalog_response_evidence_removes_credentials_and_queries(issuers):
     )
 
 
+@pytest.mark.finder_fixture(SocrataCatalog.platform)
 def test_catalog_response_url_does_not_supply_publisher_identity(issuers):
     result = SocrataCatalog(issuers, ["building"]).run(
         task(params={"cursor": 2}),
@@ -185,6 +196,7 @@ def test_catalog_response_url_does_not_supply_publisher_identity(issuers):
         ("Unknown place building permits", 0.99, None, None),
     ],
 )
+@pytest.mark.finder_fixture(DataGov.platform)
 def test_record_confidence_can_only_lower_identity_confidence(
     issuers, text, estimate, expected_issuer, expected_confidence
 ):
@@ -212,6 +224,7 @@ def test_record_confidence_can_only_lower_identity_confidence(
     )
 
 
+@pytest.mark.finder_fixture(ArcGISOnline.platform)
 def test_issuer_search_preserves_scope_and_rediscovery_context(issuers):
     finder = ArcGISOnline(issuers, ["building"])
     fetch = fetcher(FIXTURES["arcgis"]["first"])
@@ -312,6 +325,7 @@ def test_invalid_envelope_is_broken_never_done(issuers, key):
         (GoneError("catalog moved"), Outcome.GONE),
     ],
 )
+@pytest.mark.finder_fixture(DataGov.platform)
 def test_fetch_failures_keep_worker_classification(issuers, error, outcome):
     fetch = Mock()
     fetch.get.side_effect = error
@@ -322,6 +336,7 @@ def test_fetch_failures_keep_worker_classification(issuers, error, outcome):
         assert result.retry_after_s == error.retry_after_s
 
 
+@pytest.mark.finder_fixture(ArcGISOnline.platform)
 def test_nonadvancing_cursor_and_search_cap_are_broken(issuers):
     document = copy.deepcopy(FIXTURES["arcgis"]["first"])
     document["nextStart"] = 1
@@ -335,6 +350,10 @@ def test_nonadvancing_cursor_and_search_cap_are_broken(issuers):
         ).outcome
         == Outcome.BROKEN
     )
+
+
+@pytest.mark.finder_fixture(DataGov.platform)
+def test_data_gov_repeated_cursor_is_broken(issuers):
     result = DataGov(issuers, ["building"]).run(
         task(params={"cursor": "fixture-next-page"}),
         fetcher(FIXTURES["data-gov"]["first"]),
@@ -342,12 +361,17 @@ def test_nonadvancing_cursor_and_search_cap_are_broken(issuers):
     assert result.outcome == Outcome.BROKEN
 
 
-def test_premature_empty_pages_are_not_complete(issuers):
+@pytest.mark.finder_fixture(ArcGISOnline.platform)
+def test_arcgis_premature_empty_page_is_not_complete(issuers):
     arcgis = {"total": 10, "start": 1, "num": 0, "nextStart": -1, "results": []}
     assert (
         ArcGISOnline(issuers, ["building"]).run(task(), fetcher(arcgis)).outcome
         == Outcome.BROKEN
     )
+
+
+@pytest.mark.finder_fixture(ArcGISHub.platform)
+def test_hub_premature_empty_page_is_not_complete(issuers):
     hub = copy.deepcopy(FIXTURES["hub"]["first"])
     hub["numberReturned"] = 0
     assert (
@@ -391,6 +415,7 @@ def test_capped_global_search_preserves_candidates_and_falls_back_by_issuer(
     assert not scoped.next_tasks
 
 
+@pytest.mark.finder_fixture(ArcGISHub.platform)
 def test_hub_null_url_item_is_preserved_without_claiming_platform(issuers):
     document = copy.deepcopy(FIXTURES["hub"]["first"])
     document["numberMatched"] = 1
@@ -403,6 +428,7 @@ def test_hub_null_url_item_is_preserved_without_claiming_platform(issuers):
     assert candidate.platform_guess is None
 
 
+@pytest.mark.finder_fixture(ArcGISHub.platform)
 def test_hub_accepts_missing_number_matched_and_real_geojson_media_type(issuers):
     document = copy.deepcopy(FIXTURES["hub"]["first"])
     del document["numberMatched"]

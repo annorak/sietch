@@ -1122,6 +1122,8 @@ Notes on finders:
 
 F1 and the four F2 adapters are implemented. Their shared `Finder.run` Template Method extracts observations and returns candidates to the queue. Reviewed registry entries preserve declared service areas. Other records use the existing issuer and permit-type matcher. F3 through F6 and durable ladder scheduling are design contracts. The following commands operate the existing finders.
 
+Run `uv run --offline --no-sync python tests/verify_finder.py F1` or substitute `F2` or a registered finder name. The [verify-finder skill](.agents/skills/verify-finder/SKILL.md) describes the offline fixtures and per-finder matching metrics. Configure per-run spending with `FINDER_BUDGETS`. The worker records a capped task and its reason when it cannot reserve the next send. [Discovery budget settings and rollout](docs/DISCOVERY.md#request-limits-spend-and-raw-response-reuse)
+
 Load the issuer registry and taxonomy before starting a discovery worker. The worker indexes publisher domains, issuer names, permit types and reviewed source entries at startup. Restart the worker after changing these inputs.
 
 ```sh

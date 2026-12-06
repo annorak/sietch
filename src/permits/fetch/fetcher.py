@@ -5,7 +5,7 @@ import json
 import re
 import socket
 import time
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator
 from concurrent.futures import CancelledError
 from contextlib import (
     AbstractContextManager,
@@ -302,6 +302,7 @@ class _HttpFetcher(Fetcher):
         staging: Staging,
         scope: ExitStack,
         lease_lost: Event | None,
+        reserve_send: Callable[[], None] | None,
     ) -> None:
         self._form_session = False
         self._form_page: httpx.URL | None = None
@@ -313,6 +314,7 @@ class _HttpFetcher(Fetcher):
         self._staging = staging
         self._scope = scope
         self._lease_lost = lease_lost
+        self._reserve_send = reserve_send
         self._claim_deadline: float | None = None
         self._download_deadline: float | None = None
         if task.claim_deadline is not None:
@@ -884,6 +886,9 @@ class _HttpFetcher(Fetcher):
                         else:
                             await asyncio.to_thread(self._lease_lost.wait, wait)
                     _check_deadline(deadline, self._lease_lost)
+                    if self._reserve_send is not None:
+                        self._reserve_send()
+                        _check_deadline(deadline, self._lease_lost)
                     receiving.enter_context(
                         _REQUEST_SECONDS.labels(request.method).time()
                     )
@@ -917,9 +922,17 @@ def open_fetcher(
     staging: Staging,
     *,
     lease_lost: Event | None = None,
+    reserve_send: Callable[[], None] | None = None,
 ) -> Iterator[Fetcher]:
     """Bind task provenance and close response streams when the task scope exits."""
     with ExitStack() as scope:
         yield _HttpFetcher(
-            task, connector_version, hosts, raw, staging, scope, lease_lost
+            task,
+            connector_version,
+            hosts,
+            raw,
+            staging,
+            scope,
+            lease_lost,
+            reserve_send,
         )

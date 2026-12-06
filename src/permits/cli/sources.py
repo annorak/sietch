@@ -41,6 +41,7 @@ def _queue(ctx: typer.Context, db: psycopg.Connection) -> Queue:
     return Queue(
         db,
         max_claim_seconds=ctx.obj.max_claim_seconds,
+        finder_budgets=ctx.obj.finder_budgets,
         backfill_as_of=ctx.obj.backfill_as_of,
     )
 

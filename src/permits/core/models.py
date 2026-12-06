@@ -45,6 +45,7 @@ class Outcome(str, Enum):
     BLOCKED = "blocked"
     GONE = "gone"
     BROKEN = "broken"
+    CAPPED = "capped"
 
 
 @dataclass(frozen=True)
@@ -201,6 +202,7 @@ class Task:
     params: Params
     params_hash: str
     parent_task_id: int | None
+    finder_run_id: UUID | None = None
     host: str
     priority: int
     status: Literal["ready", "running", "done", "dead", "blocked", "split"]

@@ -102,13 +102,14 @@ def _schedule(
         queue = Queue(
             db,
             max_claim_seconds=settings.max_claim_seconds,
+            finder_budgets=settings.finder_budgets,
             backfill_as_of=settings.backfill_as_of,
         )
         sources = _register_sources(db, finders)
         recovered = queue.reconcile_candidates()
         rediscovered = queue.reconcile_rediscovery()
         count = 0
-        episode = str(uuid4()) if issuer_id is not None else None
+        run_id = uuid4()
         for finder in finders:
             if finder_name and finder_name != finder.platform:
                 continue
@@ -119,7 +120,7 @@ def _schedule(
                 else [
                     TaskSpec(
                         "issuer_search",
-                        {"issuer_id": issuer_id, "rediscovery_id": episode},
+                        {"issuer_id": issuer_id, "rediscovery_id": str(run_id)},
                         lane="discovery",
                         host=finder.host,
                         scope="item",
@@ -129,7 +130,7 @@ def _schedule(
                     )
                 ]
             )
-            queue.enqueue(source, specs)
+            queue.enqueue(source, specs, finder_run_id=run_id)
             count += len(specs)
         if issuer_id:
             db.execute(

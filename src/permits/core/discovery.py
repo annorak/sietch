@@ -115,6 +115,10 @@ class DiscoveryBudget:
     dollar_limit: Decimal
 
 
+class FinderBudgetExceeded(Exception):
+    """The run lacks the request allowance or funds for the next physical send."""
+
+
 @dataclass(frozen=True)
 class BudgetReservation:
     reservation_id: UUID
