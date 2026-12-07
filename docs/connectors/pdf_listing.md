@@ -15,7 +15,7 @@ permits sources add \
   --config '{"link_selector":"#reports a[href]","keyword":"Permits Issued","next_selector":"a.next"}'
 ```
 
-The discovery worker checks the page, the issuer shown in its title or heading, and the `%PDF-` signature of one selected report. It plans the first tasks when verification succeeds. Use `permits sources show <source-id>` to see the result.
+The discovery worker checks the page, the issuer shown in its title or heading (falling back to the named publisher or Open Graph site name), and the `%PDF-` signature of one selected report. It plans the first tasks when verification succeeds. Use `permits sources show <source-id>` to see the result.
 
 ## Select reports and pages
 

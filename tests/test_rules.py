@@ -121,9 +121,16 @@ def test_filename_state_and_templates(tmp_path, xx_rules):
         load_rules(tmp_path, {"building", "electrical", "zoning_permit"})
 
 
-def test_existing_taxonomy_has_all_44_codes():
+def test_existing_taxonomy_includes_federal_permit_types():
     taxonomy = load_taxonomy(Path("config/taxonomy.yaml"))
-    assert len(taxonomy.codes) == 44
+    assert len(taxonomy.codes) == 48
+    assert {
+        "liquor_premises",
+        "alcohol_basic_permit",
+        "marine_mammal_incidental_take",
+        "eagle_take_permit",
+        "offshore_development_plan",
+    } <= taxonomy.codes
     assert taxonomy.version == 1
 
 
@@ -218,7 +225,7 @@ def test_offline_validation_command_needs_no_settings_or_db(tmp_path):
 
     result = CliRunner().invoke(cells_app, ["validate", "--rules-dir", str(tmp_path)])
     assert result.exit_code == 0, result.output
-    assert "44 permit types" in result.output
+    assert "48 permit types" in result.output
     (tmp_path / "XX.yaml").write_text("state: [malformed")
     result = CliRunner().invoke(cells_app, ["validate", "--rules-dir", str(tmp_path)])
     assert result.exit_code == 2, result.output

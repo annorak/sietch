@@ -1,4 +1,4 @@
-# Reviewed official catalogs on 2026-12-02. Snapshot files are not historical archives.
+# Federal publication evidence and coverage gaps are documented in docs/federal-permits.md.
 # Load federal inventory and config/agencies/US.yaml, then generate cells first.
 sources:
   # https://echo.epa.gov/tools/data-downloads
@@ -15,11 +15,13 @@ sources:
       bulk_review:
         publisher: EPA
         evidence_url: https://echo.epa.gov/tools/data-downloads/icis-npdes-download-summary
-        scope: ICIS-NPDES national permit, facility and compliance tables, effluent violations, and master general permits. Permit keys include EXTERNAL_PERMIT_NMBR and NPDES_ID.
+        scope: National NPDES permit, facility and compliance tables, effluent violations and master general permit versions. Master records identify EPA-issued construction general permits by permit name, issuing agency and permit number.
         date_coverage: Current permit records; master general permits include current and historical versions. Earliest complete year unverified.
     cells:
       - issuer_id: us-federal-agency-epa
         permit_type: npdes_discharge
+      - issuer_id: us-federal-agency-epa
+        permit_type: stormwater_construction
   # All 14 complete license archives listed by the official directory on review date.
   # Verification probes the paging archive. Download tasks validate every archive.
   # https://data.fcc.gov/download/pub/uls/complete/
@@ -53,8 +55,818 @@ sources:
     cells:
       - issuer_id: us-federal-agency-fcc
         permit_type: wireless_license
-# TODO: Map state NPDES issuers only after validating record-level issuing agency
-# and historical retention. A nationwide publisher does not prove all state cells.
-# TODO: Find official permit-level exports and verify historical ranges for
-# USACE Section 404 permits, FERC hydropower licenses, and FAA obstructions.
-# TODO: Reconcile the remaining publishers with the federal authorization inventory.
+
+  - issuer_id: us-federal-agency-doi-bsee
+    url: https://www.data.bsee.gov/Well/Files/APDRawData.zip
+    platform: bulk_file
+    config:
+      format: zip
+      urls:
+        - https://www.data.bsee.gov/Well/Files/APDRawData.zip
+        - https://www.data.bsee.gov/Well/Files/eWellAPDRawData.zip
+      bulk_review:
+        publisher: 'DOI: BSEE'
+        evidence_url: https://www.data.bsee.gov/main/rawdata.aspx?op=Search
+        scope: BSEE APD and eWell APD tables. The legacy export includes approval dates. The modern export includes
+          application identifiers, wells, permit types and status dates.
+        date_coverage: Observed legacy approval dates span 1977–2026. The two exports overlap.
+        history_gap: Reconcile revisions and missing approvals. Modern status dates alone do not establish issuance.
+    cells:
+      - issuer_id: us-federal-agency-doi-bsee
+        permit_type: oil_gas_drilling
+
+  - issuer_id: us-federal-agency-ttb
+    url: https://www.ttb.gov/system/files/2025-04/FRL_Basic_Permits_Issued_Since_the_Last_Publication.csv
+    platform: bulk_file
+    config:
+      format: csv
+      urls:
+        - https://www.ttb.gov/system/files/2025-04/FRL_Basic_Permits_Issued_Since_the_Last_Publication.csv
+        - https://www.ttb.gov/system/files/2025-04/FRL_Puerto_Rico_Basic_Permit_List.csv
+        - https://www.ttb.gov/system/files/2025-04/FRL_Alcohol_Importer_Permit_List.csv
+        - https://www.ttb.gov/system/files/2025-04/FRL_Alcohol_Wholesaler_Permit_List.csv
+        - https://www.ttb.gov/system/files/2025-04/FRL_Spirits_Producers_and_Bottlers_List.csv
+        - https://www.ttb.gov/system/files/2025-04/FRL_Wine_Producer_and_Blender_Permit_List.csv
+      bulk_review:
+        publisher: TTB
+        evidence_url: https://www.ttb.gov/resources/data-statistics/list-of-permittees
+        scope: Federal Alcohol Administration Act basic permit lists for specified premises. Each CSV includes
+          the permit number, premises address, industry type and new-permit flag. The Puerto Rico and new-permit
+          files can overlap the industry lists.
+        date_coverage: Permittee snapshot published for November 30, 2026. The new-permit flag covers the preceding
+          seven days.
+        history_gap: The files do not contain original issuance dates, prior locations or a complete history
+          of surrendered and revoked permits.
+    cells:
+      - issuer_id: us-federal-agency-ttb
+        permit_type: alcohol_basic_permit
+
+  - issuer_id: us-federal-agency-ferc
+    url: https://www.ferc.gov/sites/default/files/2026-11/LE_Less2Years_11.9.2026.xlsx
+    platform: bulk_file
+    config:
+      url: https://www.ferc.gov/sites/default/files/2026-11/LE_Less2Years_11.9.2026.xlsx
+      format: xlsx
+      bulk_review:
+        publisher: FERC
+        evidence_url: https://www.ferc.gov/sites/default/files/2026-11/LE_Less2Years_11.9.2026.xlsx
+        scope: FERC licenses and 10-megawatt exemptions issued in under two years. Project number, licensee or
+          exemptee, decision type, filed date and issue date identify each action.
+        date_coverage: Selected decisions since 2007 in the November 9, 2026 workbook.
+        history_gap: Longer proceedings and earlier decisions are outside the selection. Distinguish exemptions
+          from licenses.
+    cells:
+      - issuer_id: us-federal-agency-ferc-office-of-energy-projects
+        permit_type: hydropower_license
+
+  - issuer_id: us-federal-agency-ferc
+    url: https://ferc.gov/sites/default/files/2024-05/ActiveLicense_5.8.2024.xlsx
+    platform: bulk_file
+    config:
+      url: https://ferc.gov/sites/default/files/2024-05/ActiveLicense_5.8.2024.xlsx
+      format: xlsx
+      bulk_review:
+        publisher: FERC
+        evidence_url: https://ferc.gov/sites/default/files/2024-05/ActiveLicense_5.8.2024.xlsx
+        scope: FERC project number, licensee, issue and expiration dates, state and waterway for 1,018 active
+          licenses. The workbook includes a total row.
+        date_coverage: Active licenses as of May 8, 2024.
+        history_gap: Later issues, expired projects and earlier versions require other releases.
+    cells:
+      - issuer_id: us-federal-agency-ferc-office-of-energy-projects
+        permit_type: hydropower_license
+
+  - issuer_id: us-federal-agency-fcc
+    url: https://data.fcc.gov/download/pub/uls/complete/r_tower.zip
+    platform: bulk_file
+    config:
+      url: https://data.fcc.gov/download/pub/uls/complete/r_tower.zip
+      format: zip
+      bulk_review:
+        publisher: FCC
+        evidence_url: https://wireless.fcc.gov/uls/documentation/towintro-1.pdf
+        scope: FCC Antenna Structure Registration. The RA table identifies registrations. Registration number
+          and unique system identifier link to coordinates, ownership, history, remarks and special conditions.
+        date_coverage: Weekly complete registration snapshot.
+        history_gap: Retention of cancelled registrations, dismantled structures and superseded versions is unverified.
+    cells:
+      - issuer_id: us-federal-agency-fcc
+        permit_type: antenna_structure
+
+  - issuer_id: us-federal-agency-doe
+    url: https://www.energy.gov/sites/default/files/2026-08/GDO-PP_2026-08-25.csv
+    platform: bulk_file
+    config:
+      url: https://www.energy.gov/sites/default/files/2026-08/GDO-PP_2026-08-25.csv
+      format: csv
+      bulk_review:
+        publisher: DOE
+        evidence_url: https://www.energy.gov/oe/presidential-permit-library
+        scope: Presidential permits for international electric transmission facilities. The library identifies
+          dockets, companies, countries, issue dates, status and amendments.
+        date_coverage: August 2026 publication. Historical completeness and subsequent decisions through the
+          cutoff are unknown.
+    cells:
+      - issuer_id: us-federal-agency-doe
+        permit_type: energy_facility_siting
+
+  - issuer_id: us-federal-agency-us-army-usace
+    url: https://permits.ops.usace.army.mil/orm-public-api/permits/report?da=true&datype=issued&max=25&start=0&q=vtype%3Aissued&bbox=-180%2C-90%2C180%2C90
+    platform: bulk_file
+    config:
+      url: https://permits.ops.usace.army.mil/orm-public-api/permits/report?da=true&datype=issued&max=25&start=0&q=vtype%3Aissued&bbox=-180%2C-90%2C180%2C90
+      format: xlsx
+      bulk_review:
+        publisher: 'US Army: USACE'
+        evidence_url: https://permits.ops.usace.army.mil/orm-public
+        scope: Individual standard permits and letters of permission in the Corps’ final-action report. DA number,
+          district, decision and decision date identify actions. Records include denials and several statutory
+          authorities.
+        date_coverage: Observed decision dates span July 2008 to December 2026 across 39 districts. Future-dated
+          rows remain in raw storage.
+        history_gap: The report omits general-permit verifications and does not identify the statute for each
+          action. Confirm Section 404 attribution from the underlying decision.
+    cells:
+      - issuer_id: us-federal-agency-us-army-usace
+        permit_type: wetlands_404
+
+  - issuer_id: us-federal-agency-doi-blm
+    url: https://hub.arcgis.com/api/download/v1/items/2ba74f2e88934c988b80c3e6772ca099/csv?layers=0
+    platform: bulk_file
+    config:
+      url: https://hub.arcgis.com/api/download/v1/items/2ba74f2e88934c988b80c3e6772ca099/csv?layers=0
+      format: csv
+      bulk_review:
+        publisher: 'DOI: BLM'
+        evidence_url: https://www.blm.gov/programs/energy-and-minerals/mining-and-minerals/locatable-minerals/access-mining-notices-and-plans-operations
+        scope: BLM MLRS locatable plans of operations. Case serial number, product, disposition and disposition
+          date identify plans. The snapshot includes 675 authorized mining plans among 1,135 cases.
+        date_coverage: The Hub CSV is a snapshot. The live layer counted 1,123 cases at review.
+        history_gap: Separate pending, exploration-only and ancillary cases from approved mining plans. Closed
+          plans and unmapped cases require further evidence.
+    cells:
+      - issuer_id: us-federal-agency-doi-blm
+        permit_type: mining
+
+  - issuer_id: us-federal-agency-doi-blm
+    url: https://www.blm.gov/sites/blm.gov/files/B.PROJECT%20LIST%20SOLAR_Dec%202019_0.xlsx
+    platform: bulk_file
+    config:
+      format: xlsx
+      urls:
+        - https://www.blm.gov/sites/blm.gov/files/B.PROJECT%20LIST%20SOLAR_Dec%202019_0.xlsx
+        - https://www.blm.gov/sites/blm.gov/files/A.PROJECT%20LIST%20WIND_Dec%202019_0.xlsx
+      bulk_review:
+        publisher: 'DOI: BLM'
+        evidence_url: https://www.blm.gov/sites/blm.gov/files/B.PROJECT%20LIST%20SOLAR_Dec%202019_0.xlsx
+        scope: BLM authorized solar and wind energy rights-of-way. Each workbook records grant serial, grant
+          month, project and operating status. Supporting facilities can also appear.
+        date_coverage: December 2019 lists with 29 solar projects and 34 wind projects.
+        history_gap: Subsequent approvals, terminated grants and amendments require other releases.
+    cells:
+      - issuer_id: us-federal-agency-doi-blm
+        permit_type: energy_facility_siting
+
+  - issuer_id: us-federal-agency-doi-boem
+    url: https://www.boem.gov/renewable-energy/state-activities/revolution-wind
+    platform: pdf_listing
+    config:
+      url: https://www.boem.gov/renewable-energy/state-activities/revolution-wind
+      link_selector: a[href="/renewable-energy/state-activities/cop-appv-ltrrev-ocs-0486pdf"]
+    cells:
+      - issuer_id: us-federal-agency-doi-boem
+        permit_type: energy_facility_siting
+
+  - issuer_id: us-federal-agency-epa
+    url: https://www.epa.gov/caa-permitting/air-permits-issued-epa-region-10
+    platform: html_table
+    config:
+      url: https://www.epa.gov/caa-permitting/air-permits-issued-epa-region-10
+      table_selector: table#datatable
+      required_headers:
+        - Facility Name
+        - Permit Type
+        - Issue Date
+      next_selector: null
+    cells:
+      - issuer_id: us-federal-agency-epa
+        permit_type: air_construction
+      - issuer_id: us-federal-agency-epa
+        permit_type: air_operating_title_v
+
+  - issuer_id: us-federal-agency-epa
+    url: https://www.epa.gov/tribal-pacific-sw/cwa-water-quality-certifications
+    platform: pdf_listing
+    config:
+      url: https://www.epa.gov/tribal-pacific-sw/cwa-water-quality-certifications
+      link_selector: main a[href="https://www.epa.gov/system/files/documents/2026-07/epa-401-certification-and-conditions-for-2026-nationwide-permits.pdf"],
+        main a[href="https://www.epa.gov/system/files/documents/2026-07/2024-513-cwa-401-certification-rgp-5-san-francisco-usace.pdf"],
+        main a[href="https://www.epa.gov/system/files/documents/2026-07/2024-517-cwa-401-certification-rgp-16-sacramento-usace.pdf"],
+        main a[href="https://www.epa.gov/system/files/documents/2026-07/2025-530-national-energy-emergency-activities-ca-nv-rgp-5.pdf"]
+      next_selector: null
+    cells:
+      - issuer_id: us-federal-agency-epa
+        permit_type: water_quality_401
+
+  - issuer_id: us-federal-agency-epa
+    url: https://s3.amazonaws.com/rcrainfo-ftp/Production/CSV-2026-11-29T03-00-00-0500/PM/PM.zip
+    platform: bulk_file
+    config:
+      url: https://s3.amazonaws.com/rcrainfo-ftp/Production/CSV-2026-11-29T03-00-00-0500/PM/PM.zip
+      format: zip
+      bulk_review:
+        publisher: EPA
+        evidence_url: https://usepa.github.io/hwip/data/downloads-help/
+        scope: National RCRAInfo permitting events, series, units and dictionaries. Join EVENT OWNER and EVENT
+          CODE to the permit-event dictionary. EVENT AGENCY and ACTUAL DATE identify federal final decisions
+          separately from state actions and scheduled events.
+        date_coverage: November 29, 2026 module export with 285,003 events. The archive retains historical and
+          scheduled events.
+        history_gap: Published event history does not establish complete years for each issuing authority.
+    cells:
+      - issuer_id: us-federal-agency-epa
+        permit_type: hazardous_waste_rcra
+
+  - issuer_id: us-federal-agency-nrc
+    url: https://www.nrc.gov/sites/default/files/doc_library/cdn/legacy/reading-rm/doc-collections/datasets/reactors-operating.xlsx
+    platform: bulk_file
+    config:
+      url: https://www.nrc.gov/sites/default/files/doc_library/cdn/legacy/reading-rm/doc-collections/datasets/reactors-operating.xlsx
+      format: xlsx
+      bulk_review:
+        publisher: NRC
+        evidence_url: https://catalog.data.gov/dataset/commercial-nuclear-power-reactors-operating-reactors
+        scope: Operating reactors in the 2022 cohort. Includes docket and license numbers and distinct construction-permit,
+          operating-license and renewal dates. 92 of 93 records have a construction permit date.
+        date_coverage: 2022 reference cohort. Subsequent decisions and prior versions require separate evidence.
+    cells:
+      - issuer_id: us-federal-agency-nrc-office-of-nuclear-reactor-regulation
+        permit_type: energy_facility_siting
+
+  - issuer_id: us-federal-agency-nrc
+    url: https://www.nrc.gov/sites/default/files/doc_library/cdn/legacy/reading-rm/doc-collections/datasets/reactors-applications.xlsx
+    platform: bulk_file
+    config:
+      url: https://www.nrc.gov/sites/default/files/doc_library/cdn/legacy/reading-rm/doc-collections/datasets/reactors-applications.xlsx
+      format: xlsx
+      bulk_review:
+        publisher: NRC
+        evidence_url: https://catalog.data.gov/dataset/new-nuclear-power-plant-licensing-applications
+        scope: New reactor licensing applications by site and docket. Part 52 combined license rows distinguish
+          issued, terminated, suspended, withdrawn and scheduled cases. Design certifications in the same file
+          do not establish site authorization.
+        date_coverage: 2022 reference cohort. Subsequent decisions and prior versions require separate evidence.
+    cells:
+      - issuer_id: us-federal-agency-nrc-office-of-new-reactors
+        permit_type: energy_facility_siting
+
+  - issuer_id: us-federal-agency-epa
+    url: https://permitsearch.epa.gov/epermit-search/api/public/v1/cgp/download/form/2010604/attachment/zip
+    platform: bulk_file
+    config:
+      url: https://permitsearch.epa.gov/epermit-search/api/public/v1/cgp/download/form/2010604/attachment/zip
+      format: zip
+      bulk_review:
+        publisher: EPA
+        evidence_url: https://www.epa.gov/npdes/electronic-reporting-epas-npdes-general-permits
+        scope: One EPA-approved construction stormwater coverage decision, permit 01R10I002, effective April
+          15, 2025. The ZIP includes the copy of record and three attachments.
+        date_coverage: Single site. The NeT public search contains additional coverage decisions.
+    cells:
+      - issuer_id: us-federal-agency-epa
+        permit_type: stormwater_construction
+
+  - issuer_id: us-federal-agency-dot-faa
+    url: https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2025List.gzip
+    platform: bulk_file
+    config:
+      format: csv
+      urls:
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2025List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2026List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2025List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2024List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2023List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2022List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2021List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2020List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2019List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2018List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2017List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2016List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2015List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2014List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2013List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2012List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2011List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2010List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2009List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2008List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2007List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2006List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2005List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2004List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2003List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2002List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2001List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL2000List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL1999List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL1998List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL1997List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL1996List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AAL1995List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2026List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2025List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2024List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2023List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2022List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2021List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2020List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2019List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2018List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2017List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2016List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2015List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2014List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2013List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2012List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2011List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2010List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2009List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2008List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2007List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2006List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2005List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2004List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2003List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2002List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2001List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE2000List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE1999List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE1998List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE1997List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE1996List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE1995List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE1994List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE1989List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ACE1988List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2026List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2025List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2024List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2023List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2022List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2021List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2020List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2019List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2018List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2017List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2016List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2015List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2014List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2013List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2012List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2011List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2010List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2009List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2008List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2007List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2006List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2005List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2004List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2003List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2002List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2001List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA2000List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA1999List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA1998List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA1997List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA1996List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA1995List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA1994List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA1993List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA1992List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA1991List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA1990List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA1989List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA1988List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA1987List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA1986List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA1985List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA1984List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA1981List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AEA1977List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2026List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2025List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2024List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2023List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2022List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2021List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2020List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2019List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2018List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2017List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2016List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2015List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2014List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2013List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2012List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2011List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2010List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2009List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2008List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2007List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2006List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2005List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2004List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2003List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2002List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2001List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL2000List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL1999List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL1998List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL1997List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL1996List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL1995List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL1994List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL1993List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL1992List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL1991List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AGL1990List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2026List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2025List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2024List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2023List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2022List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2021List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2020List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2019List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2018List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2017List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2016List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2015List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2014List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2013List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2012List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2011List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2010List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2009List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2008List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2007List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2006List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2005List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2004List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2003List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2002List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2001List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE2000List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE1999List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE1998List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE1997List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANE1996List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2026List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2025List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2024List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2023List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2022List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2021List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2020List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2019List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2018List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2017List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2016List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2015List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2014List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2013List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2012List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2011List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2010List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2009List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2008List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2007List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2006List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2005List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2004List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2003List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2002List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2001List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM2000List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM1999List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM1998List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM1997List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM1996List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM1995List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM1994List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM1993List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM1992List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM1991List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM1990List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM1989List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ANM1988List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2026List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2025List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2024List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2023List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2022List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2021List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2020List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2019List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2018List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2017List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2016List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2015List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2014List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2013List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2012List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2011List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2010List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2009List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2008List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2007List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2006List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2005List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2004List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2003List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2002List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2001List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO2000List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1999List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1998List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1997List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1996List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1995List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1994List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1993List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1992List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1991List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1990List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1989List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1988List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1987List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1986List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1985List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1984List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1983List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1982List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1981List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1980List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1979List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1978List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1977List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASO1976List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2026List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2024List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2023List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2022List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2021List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2020List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2019List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2018List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2017List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2016List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2015List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2014List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2013List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2012List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2011List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2010List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2009List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2008List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2007List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2006List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2005List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2004List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2003List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2002List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2001List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW2000List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1999List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1998List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1997List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1996List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1995List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1994List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1993List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1992List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1991List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1990List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1989List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1988List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1987List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1986List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1985List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1984List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1983List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1982List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1981List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1980List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1979List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1978List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1977List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1976List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1975List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1974List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1973List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1972List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1971List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1970List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1969List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1968List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1967List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1966List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1965List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77ASW1960List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2026List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2025List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2024List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2023List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2022List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2021List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2020List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2019List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2018List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2017List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2016List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2015List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2014List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2013List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2012List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2011List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2010List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2009List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2008List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2007List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2006List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2005List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2004List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2003List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2002List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2001List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP2000List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP1999List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP1998List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77AWP1997List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTE2026List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTE2025List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTE2024List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTE2023List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTE2022List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTE2021List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTE2020List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTE2019List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTE2018List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTE2017List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTE2016List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTE2015List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTE2014List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTE2013List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTE2012List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTE2011List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTE2010List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTE2009List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTE2008List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTW2026List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTW2025List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTW2024List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTW2023List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTW2022List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTW2021List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTW2020List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTW2019List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTW2018List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTW2017List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTW2016List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTW2015List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTW2014List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTW2013List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTW2012List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTW2011List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTW2010List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTW2009List.gzip
+        - https://oeaaa.faa.gov/oeaaa/oe3a-external-api/downloadArchives.do?fname=Part77WTW2008List.gzip
+      bulk_review:
+        publisher: 'DOT: FAA'
+        evidence_url: https://oeaaa.faa.gov/oeaaa/oe3a/main/#/download
+        scope: OE/AAA published Part 77 region/year case archives. Despite .gzip names, Fetcher returns CSV body
+          bytes accepted by the existing CSV validator. STUDY (ASN) identifies an aeronautical study; STATUS
+          and DETERMINATION report hazard/no-hazard and workflow outcomes, with ENTERED DATE, RECEIVED DATE,
+          COMPLETION DATE, EXPIRATION DATE, structure and location fields. Whole snapshots include pending cases
+          and NRA cases as published; a notice or pending case is not an issued determination.
+        date_coverage: FAA availability advertises 401 Part77 region/year files across 11 regions, spanning 1960
+          through 2026 with regional gaps. Only URLs individually fetched and validated are included. Full historical
+          completeness is unverified.
+        history_gap: 'Archive years identify ASN cohorts, not complete decision-date windows. Region starts vary:
+          AAL 1995, ACE 1988, AEA 1977, AGL 1990, ANE 1996, ANM 1988, ASO 1976, ASW 1960, AWP 1997, WTE/WTW 2008.
+          Missing internal years: ACE 1990-1993; AEA 1978-1980,1982-1983; ASW 1961-1964. Published ACE1988, AEA1981
+          and AEA1977 CSVs contain only header/footer metadata with no study rows. No evidence establishes missing
+          or empty advertised years had zero authorizations. Snapshots include post-cutoff updates, undated/pending
+          cases, blank lines and a Data as of footer; preserve whole files and count parser exclusions. Expired
+          historical decision letters are not guaranteed by this tabular export.'
+    cells:
+      - issuer_id: us-federal-agency-dot-faa
+        permit_type: faa_obstruction
+
+  - issuer_id: us-federal-agency-ferc
+    url: https://services6.arcgis.com/j2rhFudpKDsF5x0m/arcgis/rest/services/Projects_PublicView/FeatureServer/0
+    platform: arcgis
+    config:
+      layer_url: https://services6.arcgis.com/j2rhFudpKDsF5x0m/arcgis/rest/services/Projects_PublicView/FeatureServer/0
+    cells:
+      - issuer_id: us-federal-agency-ferc-office-of-energy-projects
+        permit_type: hydropower_license
+
+  - issuer_id: us-federal-agency-bor-lower-colorado-region
+    url: https://www.usbr.gov/lc/region/g4000/contracts/entitlements.html
+    platform: pdf_listing
+    config:
+      url: https://www.usbr.gov/lc/region/g4000/contracts/entitlements.html
+      link_selector: a[href="entitlements/Entitlements_AZ_Priority_1.pdf"], a[href="entitlements/Entitlements_AZ_Priority_2.pdf"],
+        a[href="entitlements/Entitlements_AZ_Priority_3.pdf"], a[href="entitlements/Entitlements_AZ_Priority_4.pdf"],
+        a[href="entitlements/Entitlements_AZ_Priority_5_and_6.pdf"], a[href="entitlements/20260903_Entitlements_State_of_CA.pdf"],
+        a[href="entitlements/NVentitlements.pdf"]
+      next_selector: null
+    cells:
+      - issuer_id: us-federal-agency-bor
+        permit_type: water_rights
+
+  - issuer_id: us-federal-agency-epa
+    url: https://19january2021snapshot.epa.gov/sites/static/files/2014-04/documents/2012nwp_certification_omahadistrictexceptmontana.pdf
+    platform: bulk_file
+    config:
+      url: https://19january2021snapshot.epa.gov/sites/static/files/2014-04/documents/2012nwp_certification_omahadistrictexceptmontana.pdf
+      format: pdf
+      bulk_review:
+        publisher: EPA
+        evidence_url: https://19january2021snapshot.epa.gov/sites/static/files/2014-04/documents/2012nwp_certification_omahadistrictexceptmontana.pdf
+        scope: EPA Region8 signed programmatic Section401 certification decision for2012 Corps nationwide permits
+          on applicable OmahaDistrict tribal lands exceptMontana. Document includes certifications/conditions,waivers
+          and denials; individual project approvals are separate.
+        date_coverage: Historical2012 decision retained in official January2021 EPA website snapshot. No complete
+          historical interval established.
+        history_gap: Obtain other district/state decisions, individual certifications and subsequent versions
+          through BACKFILL_AS_OF; a programmatic decision is not every project certification.
+    cells:
+      - issuer_id: us-federal-agency-epa
+        permit_type: water_quality_401
+
+  - issuer_id: us-federal-agency-doc-noaa
+    url: https://media.fisheries.noaa.gov/2020-04/incidental_take_raw_data_11_5_2019.xlsx
+    platform: bulk_file
+    config:
+      format: xlsx
+      bulk_review:
+        publisher: 'DOC: NOAA'
+        evidence_url: https://www.fisheries.noaa.gov/resource/map/incidental-take-authorizations-points-map
+        scope: NOAA Fisheries Office of Protected Resources map points for incidental harassment authorizations,
+          letters of authorization and their rules. Applicant, status, year, expiration, category, location and
+          project URL identify cases. One authorization can have several map points.
+        date_coverage: Workbook labeled November 5, 2019. Year_Issued contains ranges and multiple years. The
+          release cannot establish an issuance window.
+        history_gap: The 607 points include 241 marked active, 331 expired and 35 in process. There are only
+          156 distinct project URLs. Preserve pending rows in the snapshot and reconcile grants against the original
+          decisions.
+      url: https://media.fisheries.noaa.gov/2020-04/incidental_take_raw_data_11_5_2019.xlsx
+    cells:
+      - issuer_id: us-federal-agency-doc-noaa
+        permit_type: marine_mammal_incidental_take
+
+  - issuer_id: us-federal-agency-doi-bsee
+    url: https://www.data.bsee.gov/Plans/Files/PlansRawData.zip
+    platform: bulk_file
+    config:
+      url: https://www.data.bsee.gov/Plans/Files/PlansRawData.zip
+      format: zip
+      bulk_review:
+        publisher: 'DOI: BSEE'
+        evidence_url: https://www.data.boem.gov/Main/HtmlPage.aspx?page=planSitesFields
+        scope: BSEE publishes offshore plan tables. Join mv_plancompanies and mv_plansubmittals on PLAN_CTRL_CD
+          and PLAN_CTRL_NUM. For BOEM-issued development decisions, select DOCD or DPP and inspect the final
+          action and date. A means approved, C conditionally approved and V verbally approved. D, M and X record
+          denial, required modification and cancellation.
+        date_coverage: Daily snapshot includes decisions before and after BOEM assumed its role in 2011. The
+          earliest complete year is unknown.
+        history_gap: Attribute predecessor decisions separately. Preserve exploration plans, historical POD records,
+          revisions and pending submittals. Multiple submittals and sites can describe one plan.
+    cells:
+      - issuer_id: us-federal-agency-doi-boem
+        permit_type: offshore_development_plan
+
+  - issuer_id: us-federal-agency-doi-fws
+    url: https://www.fws.gov/sites/default/files/documents/2026-10/gps-issued-2026-october-30.pdf
+    platform: bulk_file
+    config:
+      url: https://www.fws.gov/sites/default/files/documents/2026-10/gps-issued-2026-october-30.pdf
+      format: pdf
+      bulk_review:
+        publisher: 'DOI: FWS'
+        evidence_url: https://www.fws.gov/media/current-eagle-take-general-permits
+        scope: The October 30, 2026 FWS report lists issued general permits for disturbance, nest take, power
+          lines and wind energy. It gives permittee, activity, location and effective and expiry dates.
+        date_coverage: Current general permits as of October 30, 2026. Some terms start in the future.
+        history_gap: The register omits unique permit IDs. Repeated permittees or locations cannot establish
+          unique permit counts. Specific permits, earlier versions and expired permits outside the list need
+          separate evidence.
+    cells:
+      - issuer_id: us-federal-agency-doi-fws
+        permit_type: eagle_take_permit
+
+# Attribute delegated permits to state or tribal cells only after record-level issuer review.

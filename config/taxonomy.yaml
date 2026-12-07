@@ -138,6 +138,18 @@ families:
       - code: hydropower_license
         name: Hydropower license
         description: Construction or operation of a licensed hydroelectric project.
+      - code: offshore_development_plan
+        name: Offshore development and production plan approval
+        description: Approval of a development and production plan or development operations coordination document for a specified offshore oil or gas development.
+  wildlife:
+    typical_issuers: [NOAA Fisheries, U.S. Fish and Wildlife Service]
+    permit_types:
+      - code: marine_mammal_incidental_take
+        name: Marine mammal incidental take authorization
+        description: Authorization under the Marine Mammal Protection Act for incidental take during a specified activity in a defined area.
+      - code: eagle_take_permit
+        name: Eagle take permit
+        description: Authorization for eagle take or disturbance during a specified activity under the Bald and Golden Eagle Protection Act.
   telecom_aviation:
     typical_issuers: [FCC, FAA, city]
     permit_types:
@@ -163,9 +175,20 @@ families:
         name: Film permit
         description: Authorization to film at a specified location.
   alcohol:
-    typical_issuers: [State, city]
+    typical_issuers: [State, city, TTB]
     permit_types:
       - code: liquor_premises
         name: Alcohol premises license
         description: Sale or service of alcoholic beverages at a licensed premises.
-review: []
+      - code: alcohol_basic_permit
+        name: Federal alcohol basic permit
+        description: Federal Alcohol Administration Act permit for producing, bottling, importing or wholesaling beverage alcohol at a specified premises.
+review:
+  - name: Federal navigation and civil works permits
+    proposed_decision: Evaluate separate codes for Section 10 structures, Section 103 ocean disposal, Section 408 alterations, bridge permits and deepwater port licenses.
+  - name: Wildlife and marine sanctuary authorizations
+    proposed_decision: Review remaining wildlife take, refuge-use and sanctuary authorizations separately from eagle permits, marine mammal incidental take and interagency consultations.
+  - name: Federal land use and geothermal development
+    proposed_decision: Review leases, outgrants, compatible uses, geothermal exploration and drilling, and Reclamation power privileges by legal instrument. Retain activity-specific codes where evidence supports them.
+  - name: Offshore spill-response plans
+    proposed_decision: Distinguish spill-response plan approvals from development plans and well-specific drilling permits.

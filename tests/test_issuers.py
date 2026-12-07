@@ -119,6 +119,10 @@ def test_federal_workbook_and_unmapped_review():
         ["Permit/Review", "Responsible Agency", "Responsible Bureau/Department/Office"]
     )
     worksheet.append(["Clean Water Act", "EPA", None])
+    worksheet.append(["Section 404 Clean Water Act", "US Army", "USACE ‐ Regulatory"])
+    worksheet.append(
+        ["Section 404 Clean Water Act", "United States Army Corps of Engineers", None]
+    )
     worksheet.append(["Unknown title", "DOE", None])
     worksheet.append(["Complex authority", "Several federal and state agencies", None])
     body = io.BytesIO()
@@ -126,10 +130,19 @@ def test_federal_workbook_and_unmapped_review():
     parsed = parse_federal(
         body.getvalue(),
         "federal:hash",
-        {"clean water act": ["npdes_discharge"]},
-        {"npdes_discharge"},
+        {
+            "clean water act": ["npdes_discharge"],
+            "Section 404 Clean Water Act": ["wetlands_404"],
+        },
+        {"npdes_discharge", "wetlands_404"},
     )
-    assert len(parsed.issuers) == 2
+    army = next(
+        i for i in parsed.issuers if i.issuer_id == "us-federal-agency-us-army-usace"
+    )
+    assert army.permit_types == ("wetlands_404",)
+    corps = next(i for i in parsed.issuers if i.issuer_id == "us-federal-agency-usace")
+    assert corps.permit_types == ("wetlands_404",)
+    assert len(parsed.issuers) == 4
     assert parsed.issuers[0].permit_types == ("npdes_discharge",)
     assert parsed.unmapped_titles == {"Unknown title"}
     assert parsed.unresolved_authorities == {"Several federal and state agencies"}

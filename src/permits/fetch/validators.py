@@ -193,6 +193,8 @@ def validate_pdf(body: BinaryIO) -> None:
 
 def validate_bulk_file(file_format: str) -> Validator:
     """Check a download's envelope without parsing rows or unpacking archives."""
+    if file_format == "pdf":
+        return validate_pdf
     signatures = {
         "zip": (b"PK\x03\x04", b"PK\x05\x06"),
         "xlsx": (b"PK\x03\x04",),

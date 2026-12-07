@@ -2,10 +2,19 @@
 
 The `published_data` policy covers direct downloads that the publisher documents. Each reviewed source links its own download documentation in `bulk_review.evidence_url`. For example, the EPA documents the files, selection criteria, and columns in its NPDES distribution. [EPA ICIS-NPDES download guide](https://echo.epa.gov/tools/data-downloads/icis-npdes-download-summary)
 
-Version 2 of `bulk_file` archives a fixed CSV, ZIP, XLS or XLSX download as published. Configure
+Version 3 of `bulk_file` adds reviewed direct PDF downloads to the CSV, ZIP, XLS
+and XLSX formats supported by version 2. Configure
 `{"url": "https://files.example.gov/permits.zip"}`. Set `format` for an
 extensionless URL. A source with several files can supply `urls` in place of
 `url`. The planner freezes this list and the worker creates one task per URL.
+
+For a signed permit or certification at a fixed PDF URL, use `format: pdf` with
+the same reviewed publisher, scope and evidence fields described below. The
+existing PDF signature and Fetcher access checks reject HTML error pages,
+logins and CAPTCHA responses before storage. The whole PDF is archived; its
+permit counts and historical completeness remain unknown. PDF URLs are not
+added to the bulk discovery fingerprint. Use `pdf_listing` when collection
+must follow links from an HTML publication page.
 
 The Fetcher checks the file envelope, streams large bodies to disk, and stores
 the decoded HTTP body unchanged. The connector keeps permit counts unknown.

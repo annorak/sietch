@@ -11,10 +11,10 @@ from permits.connectors.listing import (
     PaginatedListingConfig,
     document_base,
     http_url,
+    listing_publisher,
     next_page,
 )
 from permits.core.config import load_settings
-from permits.core.html import publisher_heading
 from permits.core.models import (
     Outcome,
     Params,
@@ -98,9 +98,6 @@ def _probe(config: PdfListingConfig, fetch: Fetcher, *, reviewed: bool) -> Probe
     if reviewed:
         next_page(soup, config.next_selector, final_url)
         fetch.get(urls[0], validate=validate_pdf)
-    issuer = publisher_heading(
-        [heading.get_text(" ", strip=True) for heading in soup.select("title, h1")]
-    )
     return ProbeResult(
         ok=reviewed,
         platform=platform,
@@ -108,7 +105,7 @@ def _probe(config: PdfListingConfig, fetch: Fetcher, *, reviewed: bool) -> Probe
             Params, config.model_copy(update={"url": final_url}).model_dump(mode="json")
         ),
         access="public",
-        issuer_hint=issuer,
+        issuer_hint=listing_publisher(soup),
         earliest_date=None,
         reported_total=None,
         notes=(

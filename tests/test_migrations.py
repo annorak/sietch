@@ -316,7 +316,7 @@ def test_load_taxonomy_upserts_and_preserves_other_codes(database_url, monkeypat
             "Construction or alteration of a building.",
         )
         assert connection.execute("SELECT count(*) FROM permit_types").fetchone() == (
-            45,
+            49,
         )
         assert connection.execute(
             "SELECT name FROM permit_types WHERE code = 'local_code'"

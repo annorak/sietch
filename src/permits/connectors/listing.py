@@ -7,8 +7,21 @@ import soupsieve
 from bs4 import BeautifulSoup
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
+from permits.core.html import publisher_heading
 from permits.core.models import Params, Source, Task, TaskSpec
 from permits.fetch.errors import ShapeError
+
+
+def listing_publisher(soup: BeautifulSoup) -> str | None:
+    heading = publisher_heading(
+        [h.get_text(" ", strip=True) for h in soup.select("title,h1")]
+    )
+    if heading:
+        return heading
+    site = soup.select_one('head meta[name="publisher" i][content]') or soup.select_one(
+        'head meta[property="og:site_name"][content]'
+    )
+    return site.get_attribute_list("content")[0] if site else None
 
 
 def http_url(value: str) -> str:

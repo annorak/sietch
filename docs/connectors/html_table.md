@@ -14,7 +14,7 @@ permits sources add \
   --config '{"url":"https://town.example.test/permits","table_selector":"#issued-permits","required_headers":["Permit","Issued"],"next_selector":"a[rel~=next]"}'
 ```
 
-The discovery worker validates the selected table and compares the page's publisher heading with the issuer. It plans the first tasks when verification succeeds. Check `permits sources show <source-id>` for the result.
+The discovery worker validates the selected table and compares the page’s publisher heading with the issuer. If the page has no identifiable publisher heading, the probe checks its publisher metadata or Open Graph site name. It plans the first tasks when verification succeeds. Check `permits sources show <source-id>` for the result.
 
 | Setting | Behavior |
 | --- | --- |

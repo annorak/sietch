@@ -6,9 +6,13 @@ from typing import BinaryIO
 from bs4 import BeautifulSoup
 from pydantic import Field, field_validator
 
-from permits.connectors.listing import CssSelector, PaginatedListingConfig, next_page
+from permits.connectors.listing import (
+    CssSelector,
+    PaginatedListingConfig,
+    listing_publisher,
+    next_page,
+)
 from permits.core.config import load_settings
-from permits.core.html import publisher_heading
 from permits.core.models import (
     Fetched,
     Outcome,
@@ -108,12 +112,6 @@ def probe_configured(config: HtmlTableConfig, fetch: Fetcher) -> ProbeResult:
     """Probe reviewed selectors; row count describes only the first page."""
     page, (soup, headers, count) = _read(config.url, config, fetch)
     next_page(soup, config.next_selector, page.final_url)
-    issuer = publisher_heading(
-        [
-            heading.get_text(" ", strip=True)
-            for heading in soup.find_all(["h1", "title"])
-        ]
-    )
     normalized = config.model_dump(mode="json")
     normalized["url"] = page.final_url
     normalized["required_headers"] = config.required_headers or headers
@@ -122,7 +120,7 @@ def probe_configured(config: HtmlTableConfig, fetch: Fetcher) -> ProbeResult:
         platform=platform,
         config=normalized,
         access="public",
-        issuer_hint=issuer,
+        issuer_hint=listing_publisher(soup),
         earliest_date=None,
         reported_total=None,
         notes=f"Public table with {count} first-page rows. Review pagination, publisher, and date coverage.",

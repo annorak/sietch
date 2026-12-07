@@ -98,7 +98,8 @@ def test_invalid_source_entry_fails_with_filename(tmp_path, change):
         load_registry_entries(tmp_path)
 
 
-def test_checked_in_bulk_inventory_uses_existing_taxonomy_and_seed_ids():
+def test_checked_in_inventory_uses_existing_taxonomy_seed_ids_and_connector_configs():
+    from permits.connectors.registry import LISTING_CONFIGS, parse_listing_config
     from permits.discovery.issuers import parse_research
 
     entries = load_registry_entries(ROOT / "config/sources")
@@ -120,11 +121,20 @@ def test_checked_in_bulk_inventory_uses_existing_taxonomy_and_seed_ids():
         issuer.issuer_id for issuer in parse_research(ROOT / "config/agencies")
     }
     for entry in entries:
-        assert entry.platform == "bulk_file"
-        assert (
-            entry.issuer_id == "us-federal-agency-epa" or entry.issuer_id in researched
-        )
+        assert entry.issuer_id in researched
         assert all(cell.permit_type in types for cell in entry.cells)
+        if entry.issuer_id.startswith("us-federal-agency-"):
+            assert all(cell.issuer_id in researched for cell in entry.cells)
+        if entry.platform == "arcgis":
+            assert entry.config["layer_url"] == entry.url
+            continue
+        if entry.platform in LISTING_CONFIGS:
+            assert (
+                parse_listing_config(entry.platform, entry.url, entry.config).url
+                == entry.url
+            )
+            continue
+        assert entry.platform == "bulk_file"
         assert entry.url == entry.config.get("url", entry.config.get("urls", [None])[0])
         review = entry.config["bulk_review"]
         assert review["publisher"] and review["scope"] and review["evidence_url"]

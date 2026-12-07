@@ -9,6 +9,12 @@ the ArcGIS date type, the probe prefers an issue or issuance date, then a final
 or approval date, then an application or filing date. Its notes record the
 candidates and the choice. A tie at the highest rank leads to a full snapshot.
 
+For hosted ArcGIS feature layers with no copyright publisher, the probe checks
+the service's item ID against the public item's exact service URL and organization
+ID, then uses that organization's published name. Owner usernames do not establish
+publisher identity. Populated fields labeled Project Number or License Number
+can identify records when the layer metadata establishes a license or permit dataset.
+
 Version 3 starts every slice with `returnCountOnly=true`. On layers that support
 pagination, it requests all fields and geometries with `resultOffset` and
 `resultRecordCount`, ordered by the layer's object-ID field. The connector

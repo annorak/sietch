@@ -328,6 +328,29 @@ def test_configured_probe_and_plan_do_not_guess_record_totals(task, open_portal)
 
 
 @pytest.mark.parametrize(
+    "attribute, publisher",
+    [
+        ('property="og:site_name"', "US EPA"),
+        ('name="publisher"', "Bureau of Reclamation, Lower Colorado Region"),
+    ],
+)
+def test_listing_with_publisher_in_site_metadata(
+    task, open_portal, attribute, publisher
+):
+    body = (
+        page()
+        .replace(b"City of Example", b"Permit decisions")
+        .replace(
+            b"<html>",
+            f'<html><head><meta {attribute} content="{publisher}"></head>'.encode(),
+        )
+    )
+    with open_portal(task, lambda _: response(body)) as (fetch, *_):
+        probe = html_table.probe_configured(html_table.HtmlTableConfig(**CONFIG), fetch)
+    assert probe.issuer_hint == publisher
+
+
+@pytest.mark.parametrize(
     "changes",
     [
         {"max_pages": 0},

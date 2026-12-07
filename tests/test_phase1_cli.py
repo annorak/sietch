@@ -85,10 +85,17 @@ def test_seed_files_to_grouped_report(
     report = permits("report", "cells", "--by", "level", "--by", "state")
     groups = json.loads(report)
     assert {"state": "CA", "level": "local", "count": 4, "status": "expected"} in groups
+    federal_cells = {
+        (row[0], row[1]) for row in before if row[0].startswith("us-federal-agency-")
+    }
+    assert {
+        ("us-federal-agency-ferc-office-of-energy-projects", "hydropower_license"),
+        ("us-federal-agency-fcc", "wireless_license"),
+    } <= federal_cells
     assert {
         "state": "US",
         "level": "federal",
-        "count": 2,  # FERC from the inventory and FCC from the research registry.
+        "count": len(federal_cells),
         "status": "expected",
     } in groups
     assert any(row["level"] == "state" and row["state"] == "CA" for row in groups)

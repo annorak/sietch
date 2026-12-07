@@ -42,6 +42,7 @@ from permits.discovery.fingerprints import (
     load_fingerprints,
     match_platform,
 )
+from permits.discovery.issuers import FEDERAL_AUTHORITIES
 from permits.fetch.errors import BlockedError, GoneError, ShapeError
 from permits.fetch.fetcher import Fetcher
 from permits.fetch.policy import policy_for_platform
@@ -74,6 +75,18 @@ def issuer_match_score(name: str, kind: str, observed: str | None) -> float:
     """Score observed identity after Unicode normalization and government-kind checks."""
     if not observed:
         return 0.0
+    if kind == "federal_agency":
+        bureau = name.rsplit(": ", 1)[-1]
+        aliases = FEDERAL_AUTHORITIES.get(bureau)
+        if aliases:
+            label = re.sub(
+                r"^(?:U\.?S\.?|United States)\s+",
+                "",
+                observed.strip(),
+                flags=re.IGNORECASE,
+            )
+            if label.casefold() in {alias.casefold() for alias in (bureau, *aliases)}:
+                return 1.0
     city = {"city", "town", "village", "borough", "municipality"}
     words = set(re.findall(r"[a-z0-9]+", observed.casefold()))
     if kind == "county" and ("county" not in words or city.intersection(words)):
@@ -90,10 +103,11 @@ def issuer_match_score(name: str, kind: str, observed: str | None) -> float:
 
 def issuer_matches(name: str, kind: str, observed: str | None) -> bool:
     """Reject extra place tokens even when long names have a high similarity score."""
-    return (
+    score = issuer_match_score(name, kind, observed)
+    return score == 1.0 or (
         observed is not None
+        and score >= 0.98
         and len(_identity_words(name)) == len(_identity_words(observed))
-        and issuer_match_score(name, kind, observed) >= 0.98
     )
 
 

@@ -645,10 +645,11 @@ After upgrading the database, run `uv run permits load-taxonomy` from the reposi
 | Environmental: air | `air_construction`, `air_operating_title_v` | State or local air district, EPA |
 | Environmental: waste | `hazardous_waste_rcra`, `solid_waste_facility` | State environmental agency, EPA |
 | Health | `food_establishment`, `septic_onsite`, `private_well`, `public_pool` | County or state health department |
-| Energy and natural resources | `oil_gas_drilling`, `mining`, `water_rights`, `energy_facility_siting`, `hydropower_license` | State agencies, BLM, FERC |
+| Energy and natural resources | `oil_gas_drilling`, `mining`, `water_rights`, `energy_facility_siting`, `hydropower_license`, `offshore_development_plan` | State agencies, BLM, FERC, BOEM |
+| Wildlife | `marine_mammal_incidental_take`, `eagle_take_permit` | NOAA Fisheries, U.S. Fish and Wildlife Service |
 | Telecom and aviation | `antenna_structure`, `wireless_license`, `faa_obstruction`, `small_cell` | FCC, FAA, city |
 | Events and film | `special_event`, `film` | City |
-| Alcohol | `liquor_premises` | State, city |
+| Alcohol | `liquor_premises`, `alcohol_basic_permit` | State, city, TTB |
 
 Anything that doesn't fit goes on the review list in the same file, with a proposed decision. The owner approves taxonomy changes.
 
@@ -679,7 +680,7 @@ A **source** is just a row of config. A **connector** is code for one platform. 
 
 | Connector | Platform | Typical sources |
 |---|---|---|
-| `bulk_file` | Static files (zip, CSV, Excel) at fixed URLs | EPA ECHO downloads, FCC license files, state data dumps |
+| `bulk_file` | Reviewed static files (zip, CSV, Excel, PDF) at fixed URLs | EPA ECHO downloads, FCC license files, signed permit decisions |
 | `socrata` | Socrata (Tyler Data & Insights) open-data portals | Big-city permit datasets |
 | `arcgis` | ArcGIS Feature Services | County and city GIS permit layers |
 | `ckan` | CKAN open-data portals | Some state and city portals |
