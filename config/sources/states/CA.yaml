@@ -100,14 +100,33 @@ sources:
         - https://publish.data.ca.gov/dataset/9ae95238-12f9-47dd-bc62-e6409920607e/resource/151c067a-088b-42a2-b6ad-99d84b48fb36/download/water_rights_list_2025-08-05.csv
         - https://publish.data.ca.gov/dataset/c8fc3fb3-db04-4583-950a-ac7e58be8ff2/resource/31a09470-c1d1-4627-9f1c-0d66911a0e02/download/water-rights-status-history.csv
         - https://publish.data.ca.gov/dataset/21d7fd1d-9f9b-4ab5-81cb-a88a767deb84/resource/1cc571c2-f761-4101-931e-c570578c5a21/download/calwatrs-geospatial.zip
+        - https://opendata.arcgis.com/datasets/c87fc26da2f74c1db4b146b9c259ee4e_0.csv
       bulk_review:
         publisher: California State Water Resources Control Board
         evidence_url: https://publish.data.ca.gov/dataset/water-rights
-        scope: eWRIMS application register and status history, plus the successor CalWATRS mapped water-rights relationships. A status, application, petition or feature link does not itself prove a permit was issued.
-        history_gap: The statewide eWRIMS register covers 1914 to 2025 and stopped updating on June 9, 2025. CalWATRS publishes mapped features, and the Board has not identified a one-to-one replacement for the complete legacy register.
+        scope: eWRIMS application register and status history, successor CalWATRS mapped water-rights relationships, and the CalWATRS Public Full Records Search document-link index. The current public-record index was sampled and its full CSV validated December 6, 2026. A status, application, petition or feature/document link does not itself prove a permit was issued.
+        history_gap: The statewide eWRIMS register covers 1914 to 2025 and stopped updating on June 9, 2025. CalWATRS mapped relationships omit identifiers present in the public-record index, now included as supporting evidence. That index supplies document-search links without issue status; neither successor export establishes a complete replacement permit/license register or all unmapped granted rights.
     cells:
       - {issuer_id: us-ca-agency-swrcb, permit_type: water_rights}
-# TODO: Research remaining California sources and all other states/territories.
-# NJ construction reports are statistical aggregates, not individual permit records:
-# https://www.nj.gov/dca/codes/reporter/building_permits.shtml
-# TODO: Locate a reviewed permit-level NJ export before creating NJ source cells.
+# TODO: SWIS publishes Facility/Site Data Exports and identifies LEAs, regulatory
+# tiers and operating status. Sample the full export and each covered LEA before
+# adding solid-waste cells; facility presence is not proof of an issued permit.
+# https://www2.calrecycle.ca.gov/SolidWaste
+# TODO: CEC's project index and project pages include actual historic decisions,
+# but mix pending, exempt, withdrawn and certified projects. SEGS VIII 88-AFC-01C
+# was certified March 29, 1989 and terminated May 11, 2022. Obtain the complete
+# certification/amendment/termination register and legacy docket-only decisions.
+# https://www.energy.ca.gov/powerplant/solar-thermal/segs-viii-harper-lake
+# TODO: DTSC's Board of Environmental Safety decision reports cover specified
+# delayed decisions and appeals, not every issued hazardous-waste facility permit.
+# Review the statewide historical permit/action register, including closed and
+# post-closure sites; existing M1 records-request drafts 18/19 remain unsent.
+# https://bes.dtsc.ca.gov/dtsc-permit-decision-reports/
+# TODO: OSFM GOVmotus permits require a public export review. The 2026 guide
+# distinguishes Draft/New/Rejected from issued statuses and requires separate
+# building permits. A visible application number is not evidence of issuance.
+# https://osfm.fire.ca.gov/what-we-do/fire-and-life-safety
+# TODO: South Coast AQMD's Title V active-facility list includes initial issue
+# dates since 1998, but its attached PDF is labeled November 2022. Review a
+# supported complete current export, superseded facility permits and renewals.
+# https://www.aqmd.gov/home/permits/title-v/title-v-permit-status

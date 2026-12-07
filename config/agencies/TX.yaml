@@ -1,0 +1,35 @@
+# Reviewed 2026-12-06. No statewide local-government assignments inferred.
+agencies:
+  # State Water Quality Division administers individual wastewater permits.
+  # https://data.texas.gov/dataset/Texas-Commission-on-Environmental-Quality-Water-Qu/7fq8-wig2
+  - id: tceq
+    name: Texas Commission on Environmental Quality
+    website: https://www.tceq.texas.gov/
+    permit_types: [npdes_discharge]
+  # Handbook Oil/Gas and Mining sections list drilling and surface mining.
+  # https://gov.texas.gov/uploads/files/business/Texas_Licenses_Permits_Guide.pdf
+  - id: rrc
+    name: Railroad Commission of Texas
+    website: https://www.rrc.texas.gov/
+    permit_types: [oil_gas_drilling, mining]
+  # Handbook Alcohol Retail Sales entries establish premises licensing.
+  # https://gov.texas.gov/uploads/files/business/Texas_Licenses_Permits_Guide.pdf
+  - id: tabc
+    name: Texas Alcoholic Beverage Commission
+    website: https://www.tabc.texas.gov/
+    permit_types: [liquor_premises]
+  # Handbook Grocery/Restaurant lists state retail food permits and local health
+  # permits separately. This assignment covers the state-administered program.
+  # https://gov.texas.gov/uploads/files/business/Texas_Licenses_Permits_Guide.pdf
+  - id: dshs
+    name: Texas Department of State Health Services
+    website: https://www.dshs.texas.gov/
+    permit_types: [food_establishment]
+  # Highway permit authority reviewed 2026-12-06.
+  # TxDMV issues OS/OW permits and authorized routes for Texas public-road travel.
+  # https://www.txdmv.gov/motor-carriers/oversize-overweight-permits
+  - id: txdmv
+    name: Texas Department of Motor Vehicles
+    website: https://www.txdmv.gov/
+    permit_types: [oversize_overweight]
+# TODO: Research remaining handbook entries and historical delegation changes.

@@ -1,0 +1,11 @@
+# Reviewed 2026-12-06. State assignments are in agencies/AR.yaml.
+state: AR
+rules:
+  - when: {kind: municipality, name_contains: City of Little Rock}
+    expect: [electrical, plumbing, mechanical]
+    note: "Little Rock Building Codes Division administers city permit issuance with electrical, mechanical and plumbing/gas sections. Census seed is CITY OF LITTLE ROCK; North Little Rock is a separate issuer. https://littlerock.gov/government/city-departments/planning-and-development/divisions/"
+not_applicable: []
+# TODO: Establish municipal/county construction/trade and zoning administration,
+# including unincorporated areas; no local delegation follows from DEQ geography.
+# TODO: Research Department of Health local food/pool/onsite issuing offices and
+# local/state highway ROW and access issuers against actual Census identities.

@@ -1,0 +1,19 @@
+# Reviewed 2026-12-06. No sampled supported bulk export confirmed.
+sources: []
+# NHEnviro migration requires separate legacy/current coverage review.
+# The official portal and air guide could not be retrieved in this research run.
+# https://www.des.nh.gov/resource-center/data-and-mapping/nhenviro
+# https://www.des.nh.gov/sites/g/files/ehbemt341/files/documents/2020-01/ard-17.pdf
+# The state rulemaking notice independently documents NHEnviro development:
+# https://gc.nh.gov/rules/register/2026/0806/2026-159%20IP%20Notice%20Env-Wq%201000%20various.pdf
+# TODO: Obtain public NHEnviro/OneStop export contract; sample air and septic
+# permits, retained dates and migration coverage before registering a source.
+# NPDES discharge/construction stormwater issuance remains a federal EPA
+# research question; do not assume state delegation from state air/septic powers.
+
+# TODO: Request NHDOT issued oversize/overweight permits from the system
+# identified in Tra 304, https://www.nhdotpermits.org/, with IDs, issue/expiry
+# dates, routes, class and legacy history. Keep local-road approvals separate;
+# these rules do not establish a public bulk export or all-town authority.
+# https://gc.nh.gov/rules/state_agencies/tra300.html
+# No highway source entry until a public permit-level export is sampled.

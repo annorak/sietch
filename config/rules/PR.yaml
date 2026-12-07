@@ -1,0 +1,13 @@
+state: PR
+# Territorial assignments are in the agency file. San Juan's delegated office
+# issues construction permits. The 2025 Census government seed has no PR municipalities.
+# https://sanjuan.pr/wp-content/uploads/2024/06/MSJ-MANUAL-DE-NEGOCIO-4-FINAL-2.pdf
+rules: []
+not_applicable:
+  - when: {kind: state_agency}
+    permit_types: [npdes_discharge]
+    note: "EPA Region 2 issues every NPDES discharge permit within Puerto Rico. https://www.epa.gov/npdes-permits/puerto-rico-npdes-permits"
+# TODO: Seed San Juan and the other autonomous municipalities from an official list and establish which permit powers and years each delegation covers.
+# TODO: Identify issuance of trade, occupancy, land-use, fire, health and transport permits outside the reviewed OGPe and air programs.
+
+# TODO: Find a current public copy of San Juan's MSJ-MANUAL-DE-NEGOCIO-4-FINAL-2.pdf; the official cached copy confirms construction authority, but live Fetcher returns 404.

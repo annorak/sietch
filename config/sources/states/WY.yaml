@@ -1,0 +1,22 @@
+# Official record inventories and actual well attributes reviewed 2026-12-06.
+sources: []
+# WSGS publishes a WOGCC well-header snapshot, not a permit-action register. Sample
+# plugged Albany County APIs 49-001-05001 and 49-001-05003 have completion/status
+# dates in 1922/1919 and zero receipt-date sentinels, not verified drilling issue
+# dates. No WSGS corrections/QC are applied to the WOGCC header download.
+# https://portal.wsgs.wyo.gov/ags/rest/services/OilGas/SDE_All_WOGCCWells/FeatureServer
+# TODO: Follow WOGCC APD records and distinguish issued drilling permits from well
+# completions, recompletions, plugged wells and current well-header statuses.
+# WYPDES says its electronic issued-permit table covers 2014 and later and directs
+# earlier permits to a records request. Its text also says last five years, so
+# establish actual dates from documents rather than treating that phrase as a
+# rolling or complete coverage guarantee.
+# https://deq.wyoming.gov/water-quality/wypdes/inspection-information/
+# TODO: Review the linked document export/manifest as a supported source; request
+# pre-2014 WYPDES and older superseded permits rather than claiming completeness.
+# SEO e-Permit warns groundwater permits before 184000 lack an updated document;
+# Print Summary is the current detail. Review complete export and history first.
+# https://seo.wyo.gov/home/e-permit-and-instructions
+
+# TODO: Review the WHP online permit system for a public issued-permit export or request the OWL/port-of-entry permit/action register and legacy records. The 2024 rule package changes permit procedures; it is not an earliest complete record year.
+# Authority/records lead: https://www.wyoleg.gov/AgencyRules/ARR24-049.pdf

@@ -1,0 +1,23 @@
+# Reviewed 2026-12-06. State assignments live in agencies/NJ.yaml.
+# https://www.nj.gov/dca/codes/reporter/building_permits.shtml
+# DCA reporting does not establish DCA issuance for municipal construction.
+state: NJ
+rules:
+  # Name and municipality kind checked against the seeded Census issuer table.
+  - when:
+      kind: municipality
+      name_contains: CITY OF NEWARK
+    expect:
+    - building
+    - electrical
+    - plumbing
+    - fire_construction
+    - demolition
+    - certificate_of_occupancy
+    note: Newark UCC administers construction within city neighborhoods and publishes electrical, plumbing,
+      fire-protection subcodes, demolition checklist and occupancy application. https://www.newarknj.gov/543/Building-Division---Office-of-Uniform-Co
+not_applicable: []
+# TODO: Match municipal UCC officials/shared-service offices to Census issuers;
+# establish state-retained UCC jurisdiction rather than assigning all towns.
+# TODO: Research health delegation, fire/hazmat, zoning/subdivision, ROW,
+# small-cell/events; DEP air/waste/land-use, NJDOT and ABC permit programs.

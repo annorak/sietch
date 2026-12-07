@@ -1,0 +1,16 @@
+# Reviewed 2026-12-06. No sampled supported bulk source confirmed.
+sources: []
+# DEQ EDMA solid-waste layer 100 has permit/date schema but live JSON
+# root and query returned ArcGIS error 404 Service not found on 2026-12-06.
+# https://gisdata.deq.virginia.gov/arcgis/rest/services/public/EDMA/MapServer/100
+# TODO: Resolve the replacement service through the DEQ GeoHub and sample rows.
+# VPDES program page advertises a current individual-permit Excel inventory:
+# https://www.deq.virginia.gov/news-info/shortcuts/permits/water/surface-waters-vpdes
+# TODO: Request the public Excel URL or records copy; page returned HTTP 403.
+# Retain current-inventory versus historical-issuance limitations.
+
+# TODO: Request Virginia DMV EZ Haul issued permits and pre-EZ Haul hauling
+# records with permit IDs, issue/expiry dates, statuses and authorized routes.
+# Reconcile separately issued locality approvals and structure exclusions;
+# do not treat the account-based order portal as a public permit inventory.
+# No highway source entry until a public permit-level export is sampled.

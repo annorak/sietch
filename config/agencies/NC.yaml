@@ -1,0 +1,22 @@
+agencies:
+  # DEQ's permitting section issues, renews and modifies air permits, including
+  # Title V and non-Title V, outside three local air programs.
+  # https://www.deq.nc.gov/about/divisions/air-quality/air-quality-permitting
+  # DEQ publishes NCG01/NCG25 construction stormwater certificates of coverage.
+  # https://www.deq.nc.gov/about/divisions/energy-mineral-and-land-resources/stormwater/stormwater-program/maps-permit-data
+  - id: deq
+    name: North Carolina Department of Environmental Quality
+    website: https://www.deq.nc.gov/
+    permit_types: [air_construction, air_operating_title_v, stormwater_construction]
+  # NCDOT Oversize/Overweight Permit Unit issues trucking permits through PIMS; its current page documents the August 1, 2025 end of fax applications, not the beginning of permit history.
+  # https://connect.ncdot.gov/business/trucking/Pages/overpermits.aspx
+  - id: dot
+    name: North Carolina Department of Transportation
+    website: https://www.ncdot.gov/
+    permit_types: [oversize_overweight]
+
+# TODO: Follow DEQ's wastewater, section 401, mining, solid/hazardous waste and
+# water-withdrawal program catalogs to establish assignments and delegation scope.
+# TODO: Research NCDOT state-highway access/encroachment permits, ABC
+# premises authority and DHHS/local health delegation. Preserve historical changes.
+# TODO: Ingest cited catalogs through manual ingest before production seed loading.

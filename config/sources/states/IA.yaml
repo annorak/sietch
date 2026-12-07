@@ -1,0 +1,23 @@
+# Catalog and workbook records sampled 2026-12-06 through project Fetcher.
+sources:
+  - issuer_id: us-ia-agency-dnr
+    url: https://www.iowadnr.gov/media/7591/download?inline=
+    platform: bulk_file
+    config:
+      url: https://www.iowadnr.gov/media/7591/download?inline=
+      format: xlsx
+      bulk_review:
+        publisher: Iowa Department of Natural Resources
+        evidence_url: https://www.iowadnr.gov/environmental-protection/water-quality/wastewater-permitting-npdes/current-permits
+        scope: Statewide individual NPDES and state operation permit listing. Includes permit number, EPA ID, facility location/county, permit type and expiration; distinguish state-only operation permits in parsing.
+        date_coverage: Sample permit 3126122 in Dubuque expires 2030-06-30. Workbook has expiration dates but no issue-date column, so it establishes a current inventory rather than issuance years.
+        history_gap: Excludes all general permit authorizations. WWPIE also excludes expired, closed and revoked permits. Request historical records and general-permit inventories separately.
+    cells:
+      - {issuer_id: us-ia-agency-dnr, permit_type: npdes_discharge}
+# TODO: Resolve separate stormwater GP2 inventory and the air public export.
+
+# TODO: Request Iowa DOT issued OS/OW permits from the linked GotPermits
+# system, with permit IDs, issue/expiry dates, route and class, plus predecessor
+# system records. Confirm public export availability independently of the
+# application portal. https://iowadot.gov/motor-carriers
+# No highway source entry until a public permit-level export is sampled.

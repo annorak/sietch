@@ -1,0 +1,21 @@
+# Reviewed 2026-12-06. Agency assignments live in agencies/VA.yaml only.
+# https://gisdata.deq.virginia.gov/arcgis/rest/services/public/EDMA/MapServer/100
+# DEQ publishes solid-waste permit numbers, issue dates and operating status.
+state: VA
+rules:
+  # Name and municipality kind checked against the seeded Census issuer table.
+  - when:
+      kind: municipality
+      name_contains: CITY OF VIRGINIA BEACH
+    expect:
+    - electrical
+    - plumbing
+    - mechanical
+    note: Virginia Beach Permits and Inspections publishes electrical, plumbing and mechanical trade permit
+      requirements for city properties. https://planning.virginiabeach.gov/permits/trade
+not_applicable: []
+# TODO: Resolve DEQ VPDES and construction stormwater program records, VWP/401
+# authority and DEQ air/waste programs; distinguish locally administered VSMP
+# programs from state permits. Enumerate health-district septic/well authority
+# and municipal/county trades, zoning, fire, small-cell and events.
+# TODO: Reconcile historical delegation dates and ingest cited seed evidence.

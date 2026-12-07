@@ -1,0 +1,21 @@
+# Reviewed 2026-12-06. Agency assignments live in agencies/IA.yaml only.
+# https://www.iowadnr.gov/environmental-protection/water-quality/wastewater-permitting-npdes/current-permits
+state: IA
+rules:
+  # Name and municipality kind checked against the seeded Census issuer table.
+  - when:
+      kind: municipality
+      name_contains: CITY OF DES MOINES
+    expect:
+    - building
+    - electrical
+    - plumbing
+    - mechanical
+    note: Des Moines Ordinance 14981 establishes city construction and trade permitting, including owner-occupant
+      electrical, mechanical and plumbing permits. Current code editions and historic changes require separate
+      review. https://councildocs.dsm.city/Ordinances/14981.pdf
+not_applicable: []
+# TODO: Review county onsite-sewage delegation and municipal/county building,
+# trades, zoning and fire authority independently. Identify DIAL/local food and
+# pools, water-use/mining/401, state siting, events/small-cell and liquor issuers.
+# TODO: Establish historical delegations and ingest cited seed evidence.

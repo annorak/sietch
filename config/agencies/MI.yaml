@@ -1,0 +1,21 @@
+# Reviewed subset, 2026-12-06. Statutory authorities accompany the official table.
+agencies:
+  # MDOT's MiTRIP orders oversize/overweight single-trip and extended permits.
+  # https://www.michigan.gov/mdot/business/permits/oversize-overweight
+  - id: mdot
+    name: Michigan Department of Transportation
+    website: https://www.michigan.gov/mdot
+    permit_types: [oversize_overweight]
+  # NPDES, Rule 201 PTI, Title V ROP, Part 111 hazardous waste, Part 115 solid
+  # waste, Parts 631/632/637 mining, Part 125 pools, Rule 2190 construction water.
+  # https://www.michigan.gov/egle/regulatory-assistance/permits
+  - id: egle
+    name: Michigan Department of Environment, Great Lakes, and Energy
+    website: https://www.michigan.gov/egle
+    permit_types: [npdes_discharge, stormwater_construction, air_construction, air_operating_title_v, hazardous_waste_rcra, solid_waste_facility, mining, public_pool]
+  # Official list covers on/off-premises retailers, manufacturers and wholesalers.
+  # https://www.michigan.gov/lara/bureau-list/lcc/licensing-list
+  - id: mlcc
+    name: Michigan Liquor Control Commission
+    website: https://www.michigan.gov/lara/bureau-list/lcc
+    permit_types: [liquor_premises]

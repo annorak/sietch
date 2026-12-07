@@ -1,0 +1,20 @@
+# Reviewed 2026-12-06. Agency assignments live in agencies/MS.yaml only.
+# https://opc.deq.state.ms.us/ensearchonline
+# enSearch explicitly identifies state NPDES, air construction/Title V, waste and geology mining programs.
+state: MS
+rules:
+  # Name and municipality kind checked against the seeded Census issuer table.
+  - when:
+      kind: municipality
+      name_contains: CITY OF JACKSON
+    expect:
+    - building
+    - electrical
+    - plumbing
+    - certificate_of_occupancy
+    note: Jackson Office of Code Services accepts and issues building/trade permits and certificates of
+      occupancy within the city. https://jacksonms.gov/government/city-departments/planning-and-development/office-of-code-services/building-permits/
+not_applicable: []
+# TODO: Resolve MSDH food/septic/well/pool and local delegation, municipal
+# building/trades/zoning/fire/events, state water rights and liquor premises.
+# TODO: Ingest cited catalogs with manual provenance and review historical delegation.

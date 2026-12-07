@@ -1,0 +1,37 @@
+agencies:
+  # DEQ administers construction air NSR and Title V; final EPA operating-program
+  # approval became effective April 23, 1999, not the start of every air record.
+  # https://deq.wyoming.gov/aqd/new-source-review/
+  # https://deq.wyoming.gov/aqd/title-v-permitting/
+  # https://deq.wyoming.gov/water-quality/wypdes/
+  - id: deq
+    name: Wyoming Department of Environmental Quality
+    website: https://deq.wyoming.gov/
+    permit_types: [air_construction, air_operating_title_v, npdes_discharge, stormwater_construction]
+  # WOGCC requires APDs; state permits are distinct from federal-land approvals.
+  # https://wogcc.wyo.gov/wogcc-information/policy-memos/current-policies
+  # https://wogcc.wyo.gov/public-resources/operators-resources/new-operator-information
+  - id: wogcc
+    name: Wyoming Oil and Gas Conservation Commission
+    website: https://wogcc.wyo.gov/
+    permit_types: [oil_gas_drilling]
+  # SEO requires a grant before well construction and administers water rights.
+  # https://seo.wyo.gov/ground-water/faqs
+  # https://seo.wyo.gov/home/faqs
+  - id: seo
+    name: Wyoming State Engineers Office
+    website: https://seo.wyo.gov/
+    permit_types: [water_rights, private_well]
+  # WYDOT Motor Carrier Section Chapter 5 Section 4 identifies Wyoming Highway Patrol port-of-entry personnel, Overweight Loads Office and troopers as permit-issuing authorities for non-divisible oversize/overweight vehicles. Class A superloads require OWL approval.
+  # https://www.wyoleg.gov/AgencyRules/ARR24-049.pdf
+  - id: highway-patrol
+    name: Wyoming Department of Transportation - Wyoming Highway Patrol
+    website: https://www.whp.dot.state.wy.us/
+    permit_types: [oversize_overweight]
+
+# TODO: Research DEQ mining, waste, section 401 and delegated onsite scope, plus
+# Industrial Siting Council grant authority separately from DEQ staff review.
+# https://deq.wyoming.gov/industrial-siting-2/
+# TODO: Ingest the cited catalogs with manual ingest; track historical changes.
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: whp.dot.state.wy.us/.

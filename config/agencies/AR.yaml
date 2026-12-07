@@ -1,0 +1,24 @@
+agencies:
+  # DEQ's common-permit guide explains its combined construction/operating air
+  # system, Title V, NPDES, construction stormwater and waste facility permits.
+  # https://adeq.state.ar.us/poa/enterprise-services/pdfs/common-environmental-permits.pdf
+  # https://adeq.state.ar.us/water/permits/
+  # https://adeq.state.ar.us/hazwaste/technical/permits/
+  # DEQ issues coal, aggregate quarry, sand and gravel permits statewide.
+  # https://adeq.state.ar.us/mining/
+  - id: deq
+    name: Arkansas Department of Energy and Environment - Division of Environmental Quality
+    website: https://adeq.state.ar.us/
+    permit_types: [air_construction, air_operating_title_v, npdes_discharge, stormwater_construction, solid_waste_facility, hazardous_waste_rcra, mining]
+  # ARDOT states the Highway Commission may issue special permits for non-reducible cargo on highways under its jurisdiction; its director is authorized to provide Multi-State Envelope Permits. Arkansas Highway Police operates the permit office. Preserve Commission issuance and the documented director delegation.
+  # https://www.ardot.gov/divisions/arkansas-highway-police/oversize-and-overweight-permits/
+  - id: highway-commission
+    name: Arkansas State Highway Commission
+    website: https://www.ardot.gov/
+    permit_types: [oversize_overweight]
+
+# TODO: Resolve Natural Resources Division water rights/section 401, Oil and Gas
+# Commission drilling, ARDOT access and ABC premises licenses separately.
+# TODO: Preserve stable DEQ identity across the former Department name and SEEK
+# migration; establish historical authority and records availability independently.
+# TODO: Ingest cited agency guides/catalogs through manual ingest.

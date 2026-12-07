@@ -1,0 +1,20 @@
+# Reviewed 2026-12-06. Agency assignments live in agencies/WI.yaml only.
+# https://dnr.wisconsin.gov/topic/Wastewater/PermitLists.html
+# DNR maintains final individual WPDES permits; construction stormwater is a separate DNR program.
+state: WI
+rules:
+  # Name and municipality kind checked against the seeded Census issuer table.
+  - when:
+      kind: municipality
+      name_contains: CITY OF MILWAUKEE
+    expect:
+    - electrical
+    - plumbing
+    note: Milwaukee municipal permit catalog explicitly requires electrical permits and commercial plumbing
+      permits, with residential plumbing details in DNS guidance. https://city.milwaukee.gov/Information-and-Services/obtainLicensesPermit
+not_applicable: []
+# TODO: Distinguish DSPS commercial-building/plumbing from delegated
+# local inspection, municipal uniform-dwelling code permits and county zoning.
+# Identify DATCP/local-agent food/pool authority and county sanitary permits;
+# review fire, mining, air/waste, water use, siting, events and liquor programs.
+# TODO: Reconcile historical delegation dates and ingest cited seed evidence.

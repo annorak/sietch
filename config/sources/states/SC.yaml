@@ -1,0 +1,17 @@
+# Reviewed 2026-12-06. No sampled supported bulk export confirmed.
+sources: []
+# DES ePermitting provides a public Site Explorer and public-notice search:
+# https://www.des.sc.gov/permits-regulations/permit-central/epermitting
+# https://des.sc.gov/PublicNotices
+# TODO: Inspect the public inventory/export API and sample issued permit status,
+# types, geography and dates before adding a supported connector configuration.
+# Environmental Application Tracker advertises only the last two years and
+# includes withdrawn/cancelled/denied applications; not an issued-permit ledger.
+# https://apps.dhec.sc.gov/Environment/EnvironmentalApplicationTracker/
+# TODO: Request pre-2024 DHEC inventories and reconcile DES successor records.
+
+# TODO: Request SCDOT OSOW Permit Office issued single-trip, annual and
+# superload records with IDs, issue/expiry dates, routes and historical years.
+# The program page supplies office contacts and permit classes; no public bulk
+# authorization export has been sampled. https://www.scdot.org/business/permits-osow.html
+# No highway source entry until a public permit-level export is sampled.

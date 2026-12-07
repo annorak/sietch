@@ -1,0 +1,19 @@
+# Reviewed 2026-12-06. Current authority and historical records are separate.
+agencies:
+  # Official NJDEP layer includes NJPDES permit numbers.
+  # https://mapsdep.nj.gov/arcgis/rest/services/Features/Environmental_NJEMS/MapServer/12
+  # statute: N.J.S.A. 58:10A-4 and 58:10A-6, Water Pollution Control Act.
+  - id: dep
+    name: New Jersey Department of Environmental Protection
+    website: https://dep.nj.gov/
+    permit_types: [npdes_discharge]
+  # Highway permit authority reviewed 2026-12-06.
+  # NJDOT states it now issues OS/OW permits on behalf of NJMVC under N.J.A.C. 13:18, Subchapter 1. Do not create duplicate NJMVC expectations for the same delegated permit function.
+  # https://www.nj.gov/transportation/freight/trucking/oversize.shtm
+  - id: njdot
+    name: New Jersey Department of Transportation
+    website: https://www.nj.gov/transportation/
+    permit_types: [oversize_overweight]
+# TODO: Reconcile other department permit programs and delegation histories.
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: dep.nj.gov/; nj.gov/transportation/.

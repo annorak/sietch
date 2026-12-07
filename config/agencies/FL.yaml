@@ -1,0 +1,24 @@
+# Reviewed subset, 2026-12-06. Current authority is not historical coverage.
+agencies:
+  # State Permit Office issues oversize/overweight permits on state-maintained roads.
+  # https://www.fdot.gov/maintenance/OWODPermits.shtm
+  - id: fdot
+    name: Florida Department of Transportation
+    website: https://www.fdot.gov/
+    permit_types: [oversize_overweight]
+  # DEP publishes the wastewater permitting program and statewide WAFR records.
+  # https://floridadep.gov/water/domestic-wastewater/content/wastewater-facility-information
+  - id: dep
+    name: Florida Department of Environmental Protection
+    website: https://floridadep.gov/
+    permit_types: [npdes_discharge]
+  # DBPR's daily ABT catalog identifies the Division and premises-license extracts.
+  # https://www2.myfloridalicense.com/alcoholic-beverages-and-tobacco/daily-license-status-reporting-data/
+  # statute: Florida Statutes 561.14 and 561.17.
+  - id: dbpr-abt
+    name: Florida Department of Business and Professional Regulation - Division of Alcoholic Beverages and Tobacco
+    website: https://www2.myfloridalicense.com/
+    permit_types: [liquor_premises]
+# TODO: Resolve DEP versus five water management districts and delegated local ERP
+# offices before mapping water-rights or wetland authorizations to issuers.
+# https://floridadep.gov/water/submerged-lands-environmental-resources-coordination/content/finding-erp-permit-dep-internet

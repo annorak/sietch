@@ -1,0 +1,24 @@
+# Reviewed subset, 2026-12-06.
+agencies:
+  # Board Policy 4072 and Idaho Code 49-1004 authorize overlegal state-highway
+  # permits through the Transportation Board/Department.
+  # https://itd.idaho.gov/wp-content/uploads/2025/08/B4072.pdf
+  - id: itd
+    name: Idaho Transportation Department
+    website: https://itd.idaho.gov/
+    permit_types: [oversize_overweight]
+  # Water permits and licenses are distinct stages in the IDWR register.
+  # https://idwr.idaho.gov/water-rights/
+  # https://gis.idwr.idaho.gov/hosting/rest/services/Allocation/AppropriationPermitPods/FeatureServer
+  - id: idwr
+    name: Idaho Department of Water Resources
+    website: https://idwr.idaho.gov/
+    permit_types: [water_rights]
+  # PTC and Tier I/Title V authority.
+  # https://www.deq.idaho.gov/permits/air-quality-permitting/
+  # IPDES and hazardous-waste treatment/storage/disposal permits.
+  # https://www.deq.idaho.gov/information-for-permit-holders/
+  - id: deq
+    name: Idaho Department of Environmental Quality
+    website: https://www.deq.idaho.gov/
+    permit_types: [air_construction, air_operating_title_v, npdes_discharge, hazardous_waste_rcra]

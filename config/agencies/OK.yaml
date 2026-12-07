@@ -1,0 +1,26 @@
+agencies:
+  # DEQ guide describes construction/Title V, OPDES wastewater/OKR10 construction
+  # stormwater, hazardous waste/RCRA and solid-waste facility permitting.
+  # https://oklahoma.gov/content/dam/ok/en/deq/documents/executive-offices/Environmental%20Permit%20Assistance%20Guide.pdf
+  # https://oklahoma.gov/deq/permits.html
+  - id: deq
+    name: Oklahoma Department of Environmental Quality
+    website: https://oklahoma.gov/deq.html
+    permit_types: [air_construction, air_operating_title_v, npdes_discharge, stormwater_construction, hazardous_waste_rcra, solid_waste_facility]
+  # OCC publishes its Intent to Drill master, approval dates and status dictionary.
+  # https://oklahoma.gov/occ/divisions/oil-gas/oil-gas-data.html
+  - id: occ
+    name: Oklahoma Corporation Commission
+    website: https://oklahoma.gov/occ.html
+    permit_types: [oil_gas_drilling]
+  # ODOT Size and Weight Permit Division publishes permit applications and administers OkiePROS. Its records-request form specifically identifies Size and Weight permit copies and permit numbers.
+  # https://oklahoma.gov/odot/about-us/laws-and-rules/size-and-weight-permits.html
+  - id: dot
+    name: Oklahoma Department of Transportation
+    website: https://oklahoma.gov/odot.html
+    permit_types: [oversize_overweight]
+
+# TODO: Research OWRB water-rights, Department of Mines, ODOT and ABLE premises
+# authority, plus agriculture/oil-and-gas environmental jurisdiction exceptions.
+# TODO: Establish DEQ/OWRB/tribal section 401 roles rather than inferring from OPDES.
+# TODO: Ingest cited guide via manual ingest; track historical authority changes.

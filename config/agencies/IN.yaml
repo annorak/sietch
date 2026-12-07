@@ -1,0 +1,17 @@
+# Reviewed subset, 2026-12-06.
+agencies:
+  # DOR Motor Carrier Services administers OSW accounts and vehicle permits.
+  # https://www.in.gov/dor/motor-carrier-services/oversizeoverweight-osw/ordering-an-oversizeoverweight-permit/
+  - id: dor
+    name: Indiana Department of Revenue
+    website: https://www.in.gov/dor/
+    permit_types: [oversize_overweight]
+  # IDEM distinguishes construction and Title V programs in its official overview.
+  # https://www.in.gov/idem/airpermit/air-permit-programs-overview/
+  - id: idem
+    name: Indiana Department of Environmental Management
+    website: https://www.in.gov/idem/
+    permit_types: [air_construction, air_operating_title_v]
+# TODO: Add NPDES, waste and other IDEM assignments only after reviewing the
+# corresponding program scope, rather than mapping every CFO approval to NPDES.
+# https://www.in.gov/idem/cfo/resources/pending-and-issued-cfo-permits/

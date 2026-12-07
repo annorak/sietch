@@ -1,0 +1,21 @@
+# Reviewed 2026-12-06. Agency assignments live in agencies/LA.yaml only.
+# https://www.deq.louisiana.gov/page/solid-waste-permitting
+state: LA
+rules:
+  # Name and municipality kind checked against the seeded Census issuer table.
+  - when:
+      kind: municipality
+      name_contains: CITY OF NEW ORLEANS
+    expect:
+    - building
+    - electrical
+    - mechanical
+    - demolition
+    note: New Orleans Safety and Permits brochure identifies building, electrical, mechanical and demolition
+      permits. Plumbing authority must be researched separately with the Sewerage and Water Board. https://www.nola.gov/nola/media/One-Stop-Shop/Safety%20and%20Permits/SP-Brochure-Guidelines-for-Building-Permits.pdf
+not_applicable: []
+# TODO: Identify parish/municipal zoning and permit offices; LDEQ requires
+# local zoning concurrence but does not issue those local approvals. Research
+# LDH food/septic, State Fire Marshal construction, DENR drilling/mining/water
+# rights, coastal permits, alcohol premises, local trades/events/small-cell.
+# TODO: Establish historical delegations and ingest cited seed evidence.

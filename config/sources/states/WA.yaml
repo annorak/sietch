@@ -1,0 +1,30 @@
+# Reviewed and sampled through Fetcher 2026-12-06.
+# TODO: Obtain WSDOT issued commercial oversize/overweight records from eSNOOPI
+# Pro and prior systems. Self-issue and agent ordering do not establish a public
+# bulk register or the earliest retained year; keep state-highway scope explicit.
+# https://wsdot.wa.gov/CommercialVehicle/default.htm
+sources:
+  - issuer_id: us-wa-agency-lcb
+    url: https://lcb.wa.gov/sites/default/files/2026-12/Off%20Premise12012026_0.xlsx
+    platform: bulk_file
+    config:
+      format: xlsx
+      urls:
+        - https://lcb.wa.gov/sites/default/files/2026-12/Off%20Premise12012026_0.xlsx
+        - https://lcb.wa.gov/sites/default/files/2026-12/On%20Premise12012026.xlsx
+      bulk_review:
+        publisher: Washington State Liquor and Cannabis Board
+        evidence_url: https://lcb.wa.gov/records/frequently-requested-lists
+        scope: Statewide on-premise and off-premise liquor license and privilege snapshots dated 2026-12-01. Samples contain active issued off-premise license 402462 in Kitsap County issued 2026-01-23 and on-premise license 433723 in King County issued 2025-12-18. Pending non-issued applications, privileges and duplicate business rows also occur.
+        date_coverage: Current license and privilege snapshot with issue/expiration and application dates; issue dates can describe renewals rather than original licensure.
+        history_gap: Publisher warns of possible errors from a known data-transfer issue. Pending issued and pending non-issued statuses differ. Snapshot does not certify complete expired/terminated-license retention, and dated filenames require rediscovery when replaced.
+    cells:
+      - {issuer_id: us-wa-agency-lcb, permit_type: liquor_premises}
+# TODO: LCB legacy type lists return ASP reports, not verified binary XLS files.
+# Do not configure as XLS until the response format is checked.
+# https://lcb.wa.gov/taxreporting/licensee-list
+# TODO: Sample PARIS permit register and legacy WPLCS inactive permits separately;
+# its guide identifies a separate archive for permits inactive before early 2010.
+# https://apps.ecology.wa.gov/publications/documents/2510020.pdf
+# TODO: Reject or establish retention of stale 2015 BLS merged dataset before use.
+# https://data.wa.gov/api/views/hw7n-fcif

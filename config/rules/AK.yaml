@@ -1,0 +1,13 @@
+# Reviewed subset, 2026-12-06. Agency assignments are in config/agencies/AK.yaml.
+state: AK
+rules:
+  - when: {kind: municipality, name_contains: Municipality of Anchorage}
+    expect: [building, electrical, plumbing, mechanical, demolition]
+    note: "Anchorage requires building and trade permits within the Building Safety Service Area for construction, demolition and electrical/mechanical/plumbing systems. Municipality boundaries extend beyond that service area, so this expectation is an issuer-level obligation, not universal geographic coverage. Census identifies Anchorage as a municipality. https://www.muni.org/departments/public_works_infrastructure/development_services/permits_inspections/residential_building_permits.php"
+not_applicable: []
+# TODO: Map unified municipalities/boroughs and state fire/building responsibility;
+# do not treat census areas or unorganized borough geography as county issuers.
+# TODO: Reconcile APDES delegation phases and retained federal/tribal permits for
+# historical years. DEC's current authority does not assign every past NPDES permit.
+# https://dec.alaska.gov/water/wastewater/
+# TODO: Research DEC versus Anchorage food permitting and DNR water/mining offices.

@@ -1,0 +1,44 @@
+# WVDEP official catalog -> enterprise services -> actual rows reviewed 2026-12-06.
+sources:
+  - issuer_id: us-wv-agency-wvges
+    url: https://www.wvgs.wvnet.edu/www/datastat/Marcellus/Downloads/WVGES%20Marcellus%20Wells.xlsx
+    platform: bulk_file
+    config:
+      url: https://www.wvgs.wvnet.edu/www/datastat/Marcellus/Downloads/WVGES%20Marcellus%20Wells.xlsx
+      format: xlsx
+      bulk_review:
+        publisher: West Virginia Geological and Economic Survey
+        evidence_url: https://www.wvgs.wvnet.edu/www/datastat/devshales.htm
+        issuer_evidence_url: https://dep.wv.gov/oil-and-gas/Pages/default.aspx
+        scope: WVGES publishes the whole Marcellus Shale workbook, whose README identifies WVDEP Office of Oil and Gas as the regulatory authority assigning well permit numbers. The December 4, 2026 report has 5631 Completed, 936 Permitted and 2086 Cancelled drilling-episode rows, with API Number, County Name, Pmt Number, Suffix, Status and Pmt Issued Date. Preserve every sheet and classify completed, not-yet-drilled and cancelled permits separately. Barbour API 4700103349 has a permitted workover dated October 19, 2018; API 4700102885 has a completed original-location permit dated July 27, 2007; API 4700103029 has a cancelled episode whose original permit date is April 8, 2009. This is a statewide Marcellus subset, not all WV oil and gas permits.
+        date_coverage: Observed permit-issue dates span November 14, 2001 to October 28, 2025 in Completed, December 15, 2004 to November 13, 2026 in Permitted, and April 23, 1999 to July 29, 2025 in Cancelled. These are sampled snapshot bounds, not completeness claims. There are 25 rows without an issue date; retain them with the whole raw workbook.
+        history_gap: The nearly-dynamic workbook retains drilling episodes by API and suffix, not every prior authorization, renewal or amendment. Other formations and omitted/legacy permits require WVDEP registers and original documents. Production sheets and completion dates are not grant events; cancellation does not erase the recorded original issuance. Broader WVGES databases include artificial permit-number series for pre-1929 wells, so a number alone must never establish a grant. The workbook has malformed first-row cell references that openpyxl rejects; schema and samples were read from unchanged XLSX worksheet XML after Fetcher format validation.
+    cells:
+      - {issuer_id: us-wv-agency-dep, permit_type: oil_gas_drilling}
+# TODO: Confirm WVDEP as the publisher in a harvestable DMR mining register.
+# The GIS probe returned no publisher and the Hub CSV returned HTTP 400.
+# The point layer includes released underground-coal permits U502695
+# (issued 1996-05-28) and U502793 (1994-12-29). Completeness for unmapped
+# operations, amendments, renewals and earlier years remains unknown.
+# https://dep.wv.gov/Data/Pages/default.aspx
+# https://tagis.dep.wv.gov/arcgis/rest/services/WVDEP_enterprise/mining_reclamation/MapServer/0
+# The official TAGIS Downloads link now refreshes to /home/gis%20data, which
+# Fetcher rejected for unsupported Content-Encoding: none. The former
+# /site/GISData endpoint returned 404; no direct mining ZIP was established.
+# https://dep.wv.gov/oil-and-gas/databaseinfo/Pages/GIS-Data-Download-and-Information-Link.aspx
+# TODO: The separate Coal NPDES layer was sampled. WV0000213 repeats for distinct
+# inspectable units and has no sampled issue date. Resolve unit/permit cardinality
+# and historical dates before attaching discharge cells to that spatial index.
+# https://tagis.dep.wv.gov/arcgis/rest/services/WVDEP_enterprise/mining_reclamation/MapServer/2
+# TODO: Review ESS public query exports for non-mining air/water/waste permits.
+# The catalog confirms public access without an account, not a fixed bulk export.
+# TODO: Review All DEP Wells layer 7 and separate permitted-well actions from
+# inventories; oil/gas service says its RBDMS system was adopted August 2016.
+# Reconcile the WVGES Marcellus subset with the statewide action register,
+# other formations, undated records and intermediate permit changes.
+# https://tagis.dep.wv.gov/arcgis/rest/services/WVDEP_enterprise/oil_gas/MapServer
+
+# TODO: Seek the Division of Highways issued hauling-permit/action register from its online permit systems and predecessor records. The public ordering page distinguishes approved grants from unactivated/canceled applications; no anonymous bulk register was verified. https://transportation.wv.gov/oversizeoverweight-hauling-permits
+# Authority/records lead: https://transportation.wv.gov/permit-types
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: tagis.dep.wv.gov/arcgis/rest/services/WVDEP_enterprise/mining_reclamation/MapServer/2; tagis.dep.wv.gov/arcgis/rest/services/WVDEP_enterprise/oil_gas/MapServer.

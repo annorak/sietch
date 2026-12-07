@@ -1,0 +1,27 @@
+# Reviewed 2026-12-06. Authority and historical record coverage are separate.
+agencies:
+  # DEC's UPA catalog identifies SPDES, air, mining, waste and water withdrawal
+  # permits and DEC's section 401 certification role throughout New York.
+  # Air construction and Title V are distinct DART permit categories.
+  # https://dec.ny.gov/regulatory/permits-licenses/environmental-permits
+  # https://data.ny.gov/api/views/mbk7-f2r2
+  - id: dec
+    name: New York State Department of Environmental Conservation
+    website: https://dec.ny.gov/
+    permit_types: [npdes_discharge, stormwater_construction, water_quality_401, air_construction, air_operating_title_v, hazardous_waste_rcra, solid_waste_facility, mining, water_rights]
+  # SLA's public query links its active, pending and inactive license registers.
+  # https://sla.ny.gov/public-query
+  - id: sla
+    name: New York State Liquor Authority
+    website: https://sla.ny.gov/
+    permit_types: [liquor_premises]
+  # NYSDOT routes oversize/overweight requests through OSCAR/HOOCS and its regional permit offices. This state-highway assignment does not establish Thruway, bridge-authority or municipal-road issuance.
+  # https://www.dot.ny.gov/nypermits/faqs/application-sites
+  - id: dot
+    name: New York State Department of Transportation
+    website: https://www.dot.ny.gov/
+    permit_types: [oversize_overweight]
+
+# TODO: Research non-UPA oil/gas drilling records independently; DART's two
+# Oil, Gas, & Solution Mining rows do not establish a complete drilling register.
+# TODO: Ingest cited handbooks/catalogs through manual ingest before seed loading.

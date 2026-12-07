@@ -1,0 +1,17 @@
+# Reviewed 2026-12-06. No sampled supported bulk export confirmed.
+sources: []
+# CERIS-ND public Explorer is the state air/NDPDES records route:
+# https://www.deq.nd.gov/ereporting.aspx
+# https://www.deq.nd.gov/openrecords.aspx
+# TODO: Inspect the public inventory export and sample issued permit records.
+# DEQ explicitly warns CERIS-ND is incomplete, with older paper air records still
+# being digitized; records from 2015 onward should be available. Request missing
+# air files and use the dedicated NDPDES request form for discharge history.
+# Solid-waste list is a facility inventory until permit/status/date rows verified:
+# https://www.deq.nd.gov/FOIA/SolidWaste/ActiveSWLandfills.aspx
+
+# TODO: Request Highway Patrol issued OS/OW E-Permits with IDs, issue/expiry
+# dates, routes, class and historical retention; reconcile the newly advertised
+# system with predecessor records. Public travel restrictions are not the issued
+# permit ledger. https://www.nd.gov/ndhp/e-permits
+# No highway source entry until a public permit-level export is sampled.

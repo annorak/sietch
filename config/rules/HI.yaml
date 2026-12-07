@@ -1,0 +1,14 @@
+# Reviewed 2026-12-06. DOH state-program assignments are in agencies/HI.yaml.
+state: HI
+rules:
+  - when: {kind: municipality, name_contains: City and County of Honolulu}
+    expect: [electrical, plumbing]
+    note: "Honolulu DPP issues electrical and plumbing permits under ROH 18-3.1. Census classifies CITY AND COUNTY OF HONOLULU as municipal; do not create duplicate county or department issuers. https://www.honolulupd.org/policy/policy-city-code-violations-and-stop-work-orders/"
+not_applicable: []
+# TODO: Establish each county's building, electrical, plumbing, zoning, grading,
+# fire, highway/ROW and liquor-premises authority using its own permit catalog.
+# Do not assume Census municipalities operate separate issuing governments.
+# TODO: Distinguish county special-event authorization from DOH's event-food
+# permit, which is assigned to food_establishment rather than special_event.
+# https://health.hawaii.gov/san/permit-applications/
+# TODO: Resolve Kalawao and state/federal/tribal exceptions program by program.

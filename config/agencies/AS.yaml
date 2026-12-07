@@ -1,0 +1,28 @@
+agencies:
+  # ASAC 26.0303 and 26.0320 give the Board authority over zoning variances.
+  # https://www.osas.as/_files/ugd/4c56eb_4230571f871d4c7590fbe5ae9b1f771b.pdf
+  - id: zoning-board
+    name: Zoning Board of American Samoa
+    website: https://doc.as.gov/application-center
+    permit_types: [variance]
+  # ASAC 27.0506 and 27.0507 govern Board decisions for licenses at specified premises.
+  # https://www.osas.as/_files/ugd/4c56eb_4230571f871d4c7590fbe5ae9b1f771b.pdf
+  - id: abc-board
+    name: Alcoholic Beverage Control Board
+    website: https://doc.as.gov/application-center
+    permit_types: [liquor_premises]
+  # ASCA 25.0501(a)(1), (a)(3), (b) requires health permits for restaurants
+  # and food sales. ASAC title 25, chapter 1 identifies the Director of Health.
+  # https://www.osas.as/_files/ugd/4c56eb_3621741145404f018d6a1648ec66517f.pdf
+  - id: health
+    name: American Samoa Department of Health
+    website: https://www.americansamoa.gov/cabinet
+    permit_types: [food_establishment]
+  # ASAC 24.0209 assigns section 401 decisions to the Environmental Quality Commission.
+  # https://www.osas.as/_files/ugd/4c56eb_17f2f8713bb24174a74132c34a528dd1.pdf
+  - id: eqc
+    name: American Samoa Environmental Quality Commission
+    website: https://www.asepa.gov/services-2
+    permit_types: [water_quality_401]
+# TODO: Confirm the current final building-permit signatory after Commerce and Public Works review. The 2016 coastal program describes both offices and the current joint application alone cannot resolve their roles.
+# https://coast.noaa.gov/data/czm/enhancement/media/as309-2016.pdf

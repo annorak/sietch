@@ -1,0 +1,22 @@
+# Reviewed 2026-12-06. Agency assignments live in agencies/ND.yaml only.
+# https://www.deq.nd.gov/ereporting.aspx
+# CERIS-ND catalog explicitly identifies state NDPDES, air construction and Title V permitting.
+state: ND
+rules:
+  # Name and municipality kind checked against the seeded Census issuer table.
+  - when:
+      kind: municipality
+      name_contains: CITY OF FARGO
+    expect:
+    - building
+    - plumbing
+    - mechanical
+    - solar_pv
+    - demolition
+    note: Fargo public permit catalog lists building, plumbing, mechanical, solar-system and demolition
+      applications. Electrical self-wire and state electrical jurisdiction require separate review. https://permits.fargond.gov/Apply.aspx
+not_applicable: []
+# TODO: Identify local public-health onsite permits separately from state
+# septic-installer licenses. Research DMR drilling, PSC mining, DWR water rights,
+# local trades/zoning/fire/food/pools, liquor and energy siting issuers.
+# TODO: Ingest cited catalogs with manual provenance and review historical delegation.

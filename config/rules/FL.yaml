@@ -1,0 +1,13 @@
+# Reviewed subset, 2026-12-06. Agency assignments are in config/agencies/FL.yaml.
+state: FL
+rules:
+  - when: {kind: municipality, name_contains: City of Tampa}
+    expect: [electrical, plumbing, mechanical]
+    note: "Tampa Construction Services publishes separate residential electrical, plumbing and mechanical trade-permit requirements. This rule matches the Census City of Tampa only. https://www.tampa.gov/construction-services/residential-permits/electric-plumbing"
+not_applicable: []
+# TODO: Review county/city building and trade authority beyond the national BPS rule.
+# TODO: Map county-specific air programs before assigning DEP air permit coverage.
+# https://floridadep.gov/sec/sec/content/compliance-data-airinfo
+# TODO: Resolve onsite sewage responsibility and historical transfer from DOH to DEP;
+# county counts are aggregates, not permit-level exports.
+# https://floridadep.gov/water/onsite-sewage/content/onsite-sewage-data

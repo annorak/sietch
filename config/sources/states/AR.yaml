@@ -1,0 +1,27 @@
+# Official PDS catalog and full CSV opened through Fetcher 2026-12-06.
+sources:
+  - issuer_id: us-ar-agency-deq
+    url: https://adeq.state.ar.us/downloads/WebDatabases/PDS/AllPermitsWithCodes.csv
+    platform: bulk_file
+    config:
+      url: https://adeq.state.ar.us/downloads/WebDatabases/PDS/AllPermitsWithCodes.csv
+      format: csv
+      bulk_review:
+        publisher: Arkansas Department of Energy and Environment - Division of Environmental Quality
+        evidence_url: https://adeq.state.ar.us/home/pdssql/pds.aspx?desktop_version=n
+        scope: Statewide Permit Data System full permit table with media/type/status descriptions, county, issue/modification/expiry/void/closure dates and history fields. Observed Title V and minor-air, NPDES WN, solid-waste S, hazardous-permit HP and mining MN/MQ/MC records. Example AR0000400 in Woodruff issued December 18, 2021; 0019-AOP-R0 Title V issued September 23, 1999 is voided. Preserve mixed records and classify by media, permit number and status.
+        sample: Reviewed NPDES cooling-water, active solid-waste compost, expired hazardous-permit and released shale-mining rows, with dates from 1999 through 2024. NPDES storm runoff is mixed industrial/construction and needs permit-number classification.
+        history_gap: Publisher warns records with In SEEK status no longer receive updates in PDS. Reconcile SEEK migrations and legacy paper records. Blank subtype fields, no-discharge WS records, registrations and unpermitted facilities are not automatically issued permits.
+    cells:
+      - {issuer_id: us-ar-agency-deq, permit_type: air_construction}
+      - {issuer_id: us-ar-agency-deq, permit_type: air_operating_title_v}
+      - {issuer_id: us-ar-agency-deq, permit_type: npdes_discharge}
+      - {issuer_id: us-ar-agency-deq, permit_type: solid_waste_facility}
+      - {issuer_id: us-ar-agency-deq, permit_type: hazardous_waste_rcra}
+      - {issuer_id: us-ar-agency-deq, permit_type: mining}
+# TODO: Sample an ARR150000 construction COC before attaching construction
+# stormwater cells; Storm Runoff alone cannot distinguish industrial coverage.
+# TODO: Review SEEK public exports for PDS records transferred to that system.
+
+# TODO: Review the Arkansas Highway Police online permit system for a public issued-permit export or request the Commission/ARDOT register, distinguishing Multi-State Envelope permits, canceled applications and legacy history. No supported anonymous records export was verified.
+# Authority/records lead: https://www.ardot.gov/divisions/arkansas-highway-police/oversize-and-overweight-permits/

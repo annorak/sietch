@@ -1,0 +1,29 @@
+# Reviewed and sampled through Fetcher 2026-12-06.
+# TODO: Obtain DOT&PF AKSWOOP issued oversize/overweight register and records from
+# predecessor systems. The official page identifies statewide permit ordering and
+# application forms; no public supported bulk export or retention range is verified.
+# https://dot.alaska.gov/mscvc/pages/permits.shtml
+sources:
+  - issuer_id: us-ak-agency-aogcc
+    url: https://aogcccdnstorage.blob.core.windows.net/dataminerzip/wellhistory.zip
+    platform: bulk_file
+    config:
+      urls:
+        - https://aogcccdnstorage.blob.core.windows.net/dataminerzip/wellhistory.zip
+        - https://aogcccdnstorage.blob.core.windows.net/dataminerzip/wells.zip
+      format: zip
+      bulk_review:
+        publisher: Alaska Oil and Gas Conservation Commission
+        evidence_url: https://www.commerce.alaska.gov/web/aogcc/Data
+        scope: Daily whole Data Miner tables, each ZIP containing an XLSX workbook. The sampled history has 86114 rows including 9934 Dt Well Permit Issued, 10414 Dt Well Permit Approved and 254 Dt Well Permit Re-Issued events. Permit and Api link to 12082 well rows with location, permitted class/status and current status. Permit 226143, API 50029207750500, has issued and approved events dated 2026-12-01, Arctic Slope, Prudhoe Bay. Applications, withdrawals, operational events and non-oil/gas wells require separate classification; preserve both complete snapshots.
+        date_coverage: Sampled issued-event dates span 1959-01-05 through 2026-12-01; reissued-event dates span 2001-12-21 through 2026-09-21. These observed spans do not establish historical completeness. Approval events include early dates such as 1902-01-01 that require document verification.
+        history_gap: Well inventory includes 101 API-prefix-55 federal offshore rows and legacy records that must not automatically become Alaska-issued permits. Permit numbers are assigned on application, so numbers alone do not prove issuance. Obtain source approval documents and reconcile events, jurisdiction, confidentiality and missing historical dates; AOGCC says its source documents remain the official record.
+    cells:
+      - {issuer_id: us-ak-agency-aogcc, permit_type: oil_gas_drilling}
+# TODO: Obtain EDMS issued-permit/authorization export. EDMS replaced OASys for
+# wastewater submissions on 2022-06-06; confirm migration and prior permit years.
+# https://dec.alaska.gov/water/wastewater/
+# TODO: Food Safety's public active list covers seafood and shellfish facilities,
+# uses changed AK identifiers since August 2017, and does not establish a statewide
+# restaurant permit register or a stable supported bulk file.
+# https://dec.alaska.gov/eh/fss/active-permits/

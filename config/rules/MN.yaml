@@ -1,0 +1,13 @@
+# Reviewed subset, 2026-12-06. Agency assignments are in config/agencies/MN.yaml.
+state: MN
+rules:
+  - when: {kind: municipality, name_contains: City of Minneapolis}
+    expect: [building, plumbing, mechanical, demolition]
+    note: "Minneapolis lists building, plumbing, mechanical and wrecking permits. Its page directs electrical permits to Minnesota DLI, so electrical is not assigned to the city. Census identity checked, municipality City of Minneapolis. https://www.minneapolismn.gov/business-services/licenses-permits-inspections/construction-permits/permits-overview/permit-types/"
+not_applicable: []
+# TODO: Review MPCA versus county SSTS and feedlot delegations before assigning
+# permits to counties or multi-county bodies. NPDES and SDS are distinct programs.
+# https://www.pca.state.mn.us/business-with-us/wastewater-permits
+# TODO: Research DLI versus delegated local trade/construction enforcement and
+# local wetlands authority. A DNR water-use permit is not a private-well permit.
+# https://www.dnr.state.mn.us/waters/watermgmt_section/appropriations/permits.html

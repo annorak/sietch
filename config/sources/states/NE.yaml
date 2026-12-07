@@ -1,0 +1,17 @@
+# Reviewed 2026-12-06. No sampled supported bulk export confirmed.
+sources: []
+# Current DWEE NPDES catalog establishes issuer authority, not historical years:
+# https://dwee.nebraska.gov/surface-water/water-quality-permitting/national-pollutant-discharge-elimination-systems-npdes-program
+# https://deq-iis.ne.gov/zs/permit/Search/
+# TODO: Inspect permitted-facility search export contract and new Program
+# Facilities Map; sample authorization IDs, types and dates before adding source.
+# TODO: Recover historic NDEE and natural-resources permit inventories; do not
+# use EPA tribal-land permits as a substitute for DWEE-issued records.
+
+# TODO: Request NDOT Automated Truck Permit System issued OS/OW records,
+# with permit IDs, issue/expiry dates, status, route and pre-system history.
+# Do not substitute State Patrol enforcement records for the NDOT permit ledger.
+# https://dot.nebraska.gov/business-center/permits/truck
+# No highway source entry until a public permit-level export is sampled.
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: deq-iis.ne.gov/zs/permit/Search/.

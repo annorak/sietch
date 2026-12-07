@@ -1,0 +1,17 @@
+# Reviewed 2026-12-06. No sampled supported bulk file registered.
+# TODO: Obtain the TDOT OS/OW Permit Office's issued-permit register and retained
+# historical years. Its application, prices, maps and policy links identify the
+# program but no supported public CSV/XLS/ZIP export has been sampled.
+# https://www.tn.gov/tdot/traffic-operations-division/oversize---overweight-permits.html
+sources: []
+# TODO: Obtain DWR permit-register export from the data viewer. MOR/DMR rows are
+# monitoring records, not issued permits. The state offers XLSX summaries by
+# request; historical permits and MyTDEC submittals use separate document systems.
+# https://www.tn.gov/environment/program-areas/wr-water-resources/netdmr-and-electronic-reporting/access-npdes-records.html
+# https://www.tn.gov/content/dam/tn/environment/water/electronic-reporting/wr_netdmr_how-to-access-public-npdes-records.pdf
+# TODO: TABC publishes wholesaler, direct-shipper and fulfillment license lists as
+# dated PDFs, outside bulk_file's CSV/XLS/XLSX/ZIP contract. Locate a supported
+# issued-premises register export rather than mislabeling those PDFs as spreadsheets.
+# https://www.tn.gov/abc/public-information-and-forms.html
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: tn.gov/.../electronic-reporting/wr_netdmr_how-to-access-public-npdes-records.pdf.

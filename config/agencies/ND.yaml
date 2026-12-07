@@ -1,0 +1,16 @@
+# Reviewed 2026-12-06. Current authority does not establish record years.
+agencies:
+  # https://www.deq.nd.gov/ereporting.aspx
+  # CERIS-ND catalog explicitly identifies state NDPDES, air construction and Title V permitting.
+  - id: deq
+    name: North Dakota Department of Environmental Quality
+    website: https://www.deq.nd.gov/
+    permit_types: [npdes_discharge, air_construction, air_operating_title_v]
+  # Highway permit authority reviewed 2026-12-06.
+  # North Dakota Highway Patrol operates the state OS/OW permit system; NDDOT travel restrictions/maps do not make NDDOT the permit issuer.
+  # https://www.nd.gov/ndhp/e-permits
+  - id: highway-patrol
+    name: North Dakota Highway Patrol
+    website: https://www.statepatrol.nd.gov/
+    permit_types: [oversize_overweight]
+# TODO: Reconcile remaining programs and historical issuer/delegation changes.

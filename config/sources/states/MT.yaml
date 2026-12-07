@@ -1,0 +1,29 @@
+# Reviewed publication paths 2026-12-06; specific unsampled exports stay TODO.
+sources: []
+# DEQ MPDES catalog publishes individual facility permits and a GIS Data Viewer.
+# Fetcher could not retrieve deq.mt.gov robots.txt during review; retry the public
+# catalog under normal policy before adding a state-wide collection candidate.
+# https://www.deq.mt.gov/water/Programs/mpdes
+# https://www.deq.mt.gov/about/public-records
+# DEQ's Opencut Permit Boundaries layer was also sampled through Fetcher. It
+# contains granted boundaries (type 8, examples 3149 and 3201), proposed permit
+# and release boundaries, archive/invalid flags and GIS created_date. That date
+# is not an issue date; do not count every polygon as a separate permit grant.
+# https://gis.mtdeq.us/hosting/rest/services/Hosted/Montana_Opencut_Permit_Boundaries/FeatureServer/0
+# TODO: Join mapped opencut numbers to permit decisions and dates in DEQ's permit
+# repository before asserting historical mining-permit coverage.
+# TODO: Review FACTS GIS permit schema, issue/status dates and full export; retain
+# construction MTR100000 separately from industrial/MS4 general-permit records.
+# State Library publishes DNRC's water-rights file geodatabase ZIP, six spatial
+# classes with public WR_ and most-recent adjudication WR1_ versions. Catalog
+# dates are 1845-12-31 to 2024-02-28; those are not verified permit issue bounds.
+# https://mslservices.mt.gov/geographic_information/data/datalist/datalist_Details.aspx?did=%7B0303D17E-BD0F-4180-A345-359C61E586F0%7D
+# https://ftpgeoinfo.msl.mt.gov/Data/Spatial/NonMSDI/DNRC_WR/
+# TODO: Download/sample MTWaterRights.gdb.zip and compare it with current WRIS
+# before adding its bulk source. Its 2024 snapshot cannot establish current or
+# complete historical grants; pre-1973 claims must stay distinct from permits.
+
+# TODO: Review public eTRIPS issued OS/OW exports or request its permit/action register and predecessor-system history from MDT Motor Carrier Services. The account/order portal is not a verified public bulk register.
+# Authority/records lead: https://www.mdt.mt.gov/business/mcs/permits.aspx
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: gis.mtdeq.us/hosting/rest/services/Hosted/Montana_Opencut_Permit_Boundaries/FeatureServer/0.

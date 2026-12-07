@@ -1,0 +1,25 @@
+# Publication paths and real records reviewed 2026-12-06; no verified supported
+# state bulk permit-action export established from these leads yet.
+sources: []
+# NMED APMAP is public and excludes Bernalillo County/tribal lands. The separate
+# Open Data Portal requires registration; do not automate around that boundary.
+# https://www.env.nm.gov/data/
+# https://rsmt.air.net.env.nm.gov/
+# https://api.env.nm.gov/
+# TODO: Review the public APMAP Download This List contract and permit report
+# links, including historical dates, before adding a supported collection source.
+# NMED's public OCD oil/gas GIS layers were sampled through Fetcher. They contain
+# mapped permitted wells with active/plugged status, but sampled approval/effective
+# dates were null and plug dates included 1900/9999 sentinels. A mapped well is not
+# a full action history. ArcGIS Hub CSV export returned HTTP 400 for this item.
+# https://mercator.env.nm.gov/server/rest/services/emnrd/ocd_wells/MapServer
+# TODO: Obtain the OCD permit-action register and join API IDs to C-101 permits
+# in OCD Imaging; do not register APD counts-by-year as individual permit records.
+# https://ocdimage.emnrd.nm.gov/Imaging/FileStore/Reports/
+# https://ocdimage.emnrd.nm.gov/imaging/Default.aspx
+# TODO: Sample MMD's Export All to Excel including status/approval fields, then
+# distinguish permit grants from registrations and pending/rejected applications.
+# https://wwwapps.emnrd.nm.gov/MMD/MMDWebInfo/Home
+
+# TODO: Request the NM-OPS/DOT issued-permit register and reconcile historical DPS/Motor Transportation Police custody. The June 1, 2022 rule amendment changes agency/portal references; it does not prove earlier years migrated. https://www.dot.nm.gov/business-support/permits/
+# Authority/records lead: https://www.srca.nm.gov/nmac/nmregister/xxxiii/18.19.8amend.pdf

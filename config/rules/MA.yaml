@@ -1,0 +1,24 @@
+# Reviewed 2026-12-06. Agency assignments live in agencies/MA.yaml only.
+# statute: 310 CMR 7.00 Appendix C; M.G.L. c.111, sections 142A-142E.
+# MassDEP is the Title V operating-permit issuer; EPA program evaluation confirms the state program.
+state: MA
+rules:
+  # Name and municipality kind checked against the seeded Census issuer table.
+  - when:
+      kind: municipality
+      name_contains: CITY OF BOSTON
+    expect:
+    - building
+    - electrical
+    - plumbing
+    - roofing
+    - demolition
+    - certificate_of_occupancy
+    note: Boston construction catalog identifies electrical upgrades, plumbing fixtures, roof repair, demolition
+      and occupancy permits. This covers municipal jurisdiction, not state-retained properties. https://www.boston.gov/boston-permitting/construction-and-development
+not_applicable: []
+# TODO: Reconcile Wetlands Protection Act local conservation commissions,
+# MassDEP superseding orders and 401 certifications without treating local
+# wetland orders as federal 404 permits. Research building/trades, local health,
+# zoning/fire, events and ABCC/local liquor licensing with named issuers.
+# TODO: Reconcile historical delegation dates and ingest cited seed evidence.

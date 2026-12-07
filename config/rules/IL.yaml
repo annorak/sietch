@@ -1,0 +1,13 @@
+# Reviewed subset, 2026-12-06. Agency assignments are in config/agencies/IL.yaml.
+state: IL
+rules:
+  - when: {kind: municipality, name_contains: City of Evanston}
+    expect: [building, electrical, plumbing, mechanical]
+    note: "Evanston issues building permits and requires separate trade worksheets and owner affidavits for electrical, plumbing and mechanical work. Census identity checked, municipality City of Evanston. https://www.cityofevanston.org/departments/community_development/building_development_services/building_permits/index.php"
+not_applicable: []
+# TODO: Match each local liquor authority against Census identities. ILCC requires
+# the local license first; the county handles unincorporated premises. This does
+# not establish that every municipality has an issuing office.
+# https://ilcc.illinois.gov/content/dam/soi/en/web/ilcc/sitecollectiondocuments/retailer-application.pdf
+# TODO: Review township/county/city construction authority and health delegation;
+# the national BPS building expectation does not establish trade permit authority.

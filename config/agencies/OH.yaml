@@ -1,0 +1,20 @@
+# Reviewed 2026-12-06. Guide is March 2017; check later delegation changes.
+agencies:
+  # Guide covers air installation/Title V, hazardous/solid waste, 401 and NPDES.
+  # https://dam.assets.ohio.gov/image/upload/epa.ohio.gov/Portals/41/sb/publications/permitguide.pdf
+  # Current individual/construction publication:
+  # https://geo.epa.ohio.gov/arcgis/rest/services/SurfaceWater/NPDES/FeatureServer
+  - id: epa
+    name: Ohio Environmental Protection Agency
+    website: https://epa.ohio.gov/
+    permit_types: [air_construction, air_operating_title_v, hazardous_waste_rcra, solid_waste_facility, water_quality_401, npdes_discharge, stormwater_construction]
+  # Highway permit authority reviewed 2026-12-06.
+  # Ohio Administrative Code 5501:2-1-02 governs director-issued special hauling applications; the obsolete program URL in the FHWA directory returned 404.
+  # https://codes.ohio.gov/ohio-administrative-code/rule-5501%3A2-1-02
+  - id: odot
+    name: Ohio Department of Transportation
+    website: https://www.transportation.ohio.gov/
+    permit_types: [oversize_overweight]
+# TODO: Local air agency and health-board issuing roles require separate review.
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: epa.ohio.gov/; transportation.ohio.gov/.

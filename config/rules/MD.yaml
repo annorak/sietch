@@ -1,0 +1,21 @@
+# Reviewed 2026-12-06. Agency assignments live in agencies/MD.yaml only.
+# https://mde.maryland.gov/programs/Permits/Pages/ApprovalFactSheets.aspx
+# MDE fact sheets identify air construction and mining permit programs.
+state: MD
+rules:
+  # Name and municipality kind checked against the seeded Census issuer table.
+  - when:
+      kind: municipality
+      name_contains: CITY OF BALTIMORE
+    expect:
+    - electrical
+    - plumbing
+    - mechanical
+    note: Baltimore City permit provisions identify electrical, mechanical and plumbing authorization; independent
+      city only, not Baltimore County. https://codes.baltimorecity.gov/us/md/cities/baltimore/code/building-codes/X/105
+not_applicable: []
+# TODO: Enumerate county health-department delegation for food, onsite
+# sewage, wells and pools. Resolve municipal/county trades, zoning, fire,
+# events/small-cell and local liquor boards using Census issuer identities.
+# Review tidal wetland Board of Public Works roles and MDE 401 certification.
+# TODO: Reconcile historical delegation dates and ingest cited seed evidence.

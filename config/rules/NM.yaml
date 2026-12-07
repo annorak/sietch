@@ -1,0 +1,15 @@
+# Reviewed 2026-12-06. CITY OF ALBUQUERQUE is a Census municipal issuer.
+state: NM
+rules:
+  - when: {kind: municipality, name_contains: City of Albuquerque}
+    expect: [air_construction, air_operating_title_v]
+    note: "The City-administered Albuquerque-Bernalillo County Air Quality Program issues stationary-source construction and operating permits throughout Bernalillo County, excluding tribal lands. Do not duplicate it as a county agency. https://www.cabq.gov/airquality/air-quality-permits statute: 20.11.41 NMAC; 20.11.42 NMAC."
+not_applicable: []
+# TODO: Reconcile state Construction Industries Division versus certified local
+# building/trade jurisdictions before assigning local expectations statewide.
+# TODO: Investigate NMED versus Albuquerque/Bernalillo health delegation and local
+# zoning, fire, access/ROW and events. Geography does not identify the issuer.
+# TODO: Confirm the effective EPA delegation date for NMPDES before assigning
+# NPDES/construction stormwater to NMED. Its published state-program page still
+# distinguishes the EPA delegation application from its state-waters program.
+# https://www.env.nm.gov/surface-water-quality/spp/

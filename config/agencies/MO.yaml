@@ -1,0 +1,28 @@
+agencies:
+  # DNR publishes issued construction air permits since Jan 2, 1996 and directs
+  # earlier permits to an archive still being migrated.
+  # https://dnr.mo.gov/air/business-industry/permits/issued
+  # Its water catalog identifies effective/expired wastewater and land-disturbance
+  # stormwater permits. Do not treat drinking-water permits as NPDES records.
+  # https://dnr.mo.gov/water/data-e-services
+  - id: dnr
+    name: Missouri Department of Natural Resources
+    website: https://dnr.mo.gov/
+    permit_types: [air_construction, npdes_discharge, stormwater_construction]
+  # ATC publishes active premises license classes, including retail by drink.
+  # https://atc.dps.mo.gov/reports/
+  - id: atc
+    name: Missouri Department of Public Safety - Division of Alcohol and Tobacco Control
+    website: https://atc.dps.mo.gov/
+    permit_types: [liquor_premises]
+  # MoDOT Motor Carrier Services accepts oversize/overweight applications through MoDOT Carrier Express for Missouri state-highway routes. Its March 31, 2025 rule changes are not a record-coverage start date.
+  # https://www.modot.org/OSOW
+  - id: dot
+    name: Missouri Department of Transportation
+    website: https://www.modot.org/
+    permit_types: [oversize_overweight]
+
+# TODO: Establish DNR Title V, RCRA, solid waste, mining, section 401 and water
+# rights assignments from program-specific authority, including local exceptions.
+# TODO: Research MoDOT permits and DHSS/local onsite/food/pool authority.
+# TODO: Ingest cited catalogs through manual ingest; research historic changes.

@@ -1,0 +1,10 @@
+sources: []
+# TODO: Obtain the underlying DEQ solid-waste register. Appendix C, table 20 of the 2025 comprehensive plan lists permit numbers and dates for Saipan, Tinian and Rota. The single PDF mixes facility permits, haulers and permits by rule; full historical retention is unknown.
+# https://opd.gov.mp/assets/cnmi-ciswmp-20250915.pdf
+# TODO: Locate permit-level exports for DPW construction and occupancy, groundwater wells and Saipan zoning, and establish which islands and years each includes.
+# BECQ's active-well map lists well IDs and uses. The separate DCRM layer has
+# approved coastal decisions (including SSm-2013-X-009); their permit type
+# does not establish well construction, zoning or energy-siting coverage.
+# https://services.arcgis.com/qchgHH9IIeiivY5M/arcgis/rest/services/Active_Water_Wells/FeatureServer/0
+# https://services.arcgis.com/qchgHH9IIeiivY5M/arcgis/rest/services/PermittedSites/FeatureServer/0
+# TODO: Obtain the territory-wide section 401 register. Certification WQC-2025-001 is preserved in the federal Managaha permit package.

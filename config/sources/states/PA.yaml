@@ -1,0 +1,39 @@
+# Reviewed and sampled through Fetcher 2026-12-06.
+sources:
+  - issuer_id: us-pa-agency-dep
+    url: https://www.pasda.psu.edu/download/dep/OilGasLocations_ConventionalUnconventional2026_12.zip
+    platform: bulk_file
+    config:
+      url: https://www.pasda.psu.edu/download/dep/OilGasLocations_ConventionalUnconventional2026_12.zip
+      format: zip
+      bulk_review:
+        publisher: Pennsylvania Department of Environmental Protection
+        evidence_url: https://www.pasda.psu.edu/uci/FullMetadataDisplay.aspx?file=OilGasLocations_ConventionalUnconventional2026_12.xml
+        scope: Whole December 2026 conventional/unconventional well-permit-associated inventory, with DEP named as originator and PASDA as distributor in the bundled metadata. Full DBF sample has 224826 rows across 57 counties with PERMIT_NUM, permit date, well type, current well status and geography. Example gas well permit 115-23264 in Susquehanna County has reported permit date 2026-12-02 and expiry 2027-12-02, Active well status. All permit numbers are populated; 24869 permit dates are blank and 1027 are 1901-01-01. Preserve all records and classify historical, duplicate, undated, proposed/never-materialized and non-oil/gas well rows separately. Well status is not permit issuance status; only supported drilling-authority records belong to the declared cell.
+        date_coverage: December 2026 published snapshot. Populated permit dates span 1901-01-01 through 2026-12-02; the earliest date occurs 1027 times and requires historical/default-date review. SPUD dates include 73164 occurrences of 1800-01-01 and must not be substituted for permit issuance dates. No historical completeness is asserted.
+        history_gap: Catalog includes only wells for which DEP has locational information, and the inventory does not enumerate every authorization or renewal. Reconcile permit-associated records and date semantics against the Permits Issued Detail report and approval documents; obtain missing/non-geocoded records and prior actions. PASDA distributes the data and is not the permit issuer.
+    cells:
+      - {issuer_id: us-pa-agency-dep, permit_type: oil_gas_drilling}
+# DEP publishes downloadable SSRS report results, including Permits Issued Detail.
+# https://www.pa.gov/agencies/dep/data-and-tools/reports/oil-and-gas-reports
+# TODO: Resolve SSRS parameter/export contract; sample permit IDs, counties,
+# issue dates and historical availability before adding bulk_file.
+# The linked detail report could not be sampled on 2026-12-06 because its
+# robots.txt connection timed out through Fetcher; request a statewide CSV
+# of issued authorization events if access remains unavailable.
+# https://cedatareporting.pa.gov/Reportserver/Pages/ReportViewer.aspx?%2FPublic%2FDEP%2FOG%2FSSRS%2FPermits_Issued_Detail=
+# https://www.pa.gov/agencies/dep/programs-and-services/water/clean-water/wastewater-reports
+# TODO: Sample Permitted Facilities and Individual NPDES Permit Documents exports;
+# distinguish facility inventory from individual authorization history.
+# Published final actions sampled in the September 26, 2026 Bulletin include
+# NPDES/WQM and construction actions. HTML is not a bulk_file format.
+# https://www.pacodeandbulletin.gov/secure/pabulletin/data/vol56/56-39/1417b.html
+# Full ZIP is a permit-associated well inventory, not a complete issuance ledger.
+# The official corresponding layer establishes PERMIT_DATE_EXPIRES field meaning:
+# https://gis.dep.pa.gov/depgisprd/rest/services/emappa/eMapPA_External/MapServer/83
+
+# TODO: Resolve PennDOT Automated Permit Routing and Analysis System hauling
+# permit export or request issued records with issue/expiry dates and routes.
+# Keep state-route permits distinct from separately issued municipal permits;
+# establish legacy system coverage before assigning historical years.
+# No highway source entry until a public permit-level export is sampled.

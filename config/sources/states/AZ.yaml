@@ -1,0 +1,49 @@
+# Official ADEQ eMaps -> Experience -> web map -> layers followed and sampled
+# through the project Fetcher on 2026-12-06. Preserve snapshots whole.
+sources:
+  - issuer_id: us-az-agency-adeq
+    url: https://opendata.arcgis.com/datasets/a20cac67d410409d8cd23031652903ea_0.csv
+    platform: bulk_file
+    config:
+      url: https://opendata.arcgis.com/datasets/a20cac67d410409d8cd23031652903ea_0.csv
+      format: csv
+      bulk_review:
+        publisher: Arizona Department of Environmental Quality
+        evidence_url: https://azdeq.gov/emaps
+        scope: Statewide ADEQ individual AZPDES surface-discharge permit register. Layer metadata states it selects active permits and refreshes nightly. Sample AZ0025861 issued October 19, 2022 and AZ0026514 issued December 16, 2021, with permit and factsheet links.
+        history_gap: The active-permit query excludes a complete record of expired and superseded authorizations. Statewide geography does not imply EPA or tribal-issued permit coverage.
+    cells:
+      - {issuer_id: us-az-agency-adeq, permit_type: npdes_discharge}
+  - issuer_id: us-az-agency-adeq
+    url: https://opendata.arcgis.com/datasets/9b41fd88b29f4eec8a935c575485094f_0.csv
+    platform: bulk_file
+    config:
+      url: https://opendata.arcgis.com/datasets/9b41fd88b29f4eec8a935c575485094f_0.csv
+      format: csv
+      bulk_review:
+        publisher: Arizona Department of Environmental Quality
+        evidence_url: https://azdeq.gov/emaps
+        scope: ADEQ legacy AZPDES Construction layer, with approval, cancellation, activity and waiver fields. Sample Tempe AZCON-32857 approved March 6, 2008 and Yuma AZCON-32863 approved April 19, 2008. Parse waivers separately from granted coverage.
+        history_gap: Historical and inactive rows are present, but completeness and migration overlap with myDEQ are unverified. Approval dates establish sample dates, not the earliest statewide year.
+    cells:
+      - {issuer_id: us-az-agency-adeq, permit_type: stormwater_construction}
+  - issuer_id: us-az-agency-adeq
+    url: https://opendata.arcgis.com/datasets/9b41fd88b29f4eec8a935c575485094f_3.csv
+    platform: bulk_file
+    config:
+      url: https://opendata.arcgis.com/datasets/9b41fd88b29f4eec8a935c575485094f_3.csv
+      format: csv
+      bulk_review:
+        publisher: Arizona Department of Environmental Quality
+        evidence_url: https://azdeq.gov/emaps
+        scope: ADEQ myDEQ CGP construction records. Sample Mesa LTF 100000 and Phoenix LTF 100003 approved August 18, 2023, each with later termination dates and activity flags. Retain inactive and waiver rows for parser classification.
+        history_gap: Reconcile legacy layer 0 against myDEQ layer 3 by permit identifiers; publication alone does not establish the migration boundary or complete canceled-coverage history.
+    cells:
+      - {issuer_id: us-az-agency-adeq, permit_type: stormwater_construction}
+# TODO: DLLC License Master CSV is published at the official historical-query
+# page, but Fetcher encountered a Cloudflare challenge. Do not register it as a
+# public verified bulk source or attempt to bypass the challenge.
+# https://www.azliquor.gov/query_historical/query.html
+
+# TODO: Review public ADOT ePRO issued-permit exports or request the grant/action register and legacy records. The public catalog links applications and accounts; no supported anonymous records export was verified.
+# Authority/records lead: https://azdot.gov/mvd/services/enforcement/commercial-vehicle-permits

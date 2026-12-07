@@ -1,0 +1,13 @@
+# Reviewed subset, 2026-12-06. Agency assignments are in config/agencies/DE.yaml.
+state: DE
+rules:
+  - when: {kind: municipality, name_contains: City of Newark}
+    expect: [building, electrical, mechanical]
+    note: "Newark's Code Enforcement office issues permits for buildings, HVAC systems, adding circuits and changing electrical service. Its combined building-permit process includes this trade work; separate standalone permit products are not asserted. Census identity checked, municipality City of Newark. https://newarkde.gov/95/Building-Permits?nid=95"
+not_applicable: []
+# TODO: Research New Castle, Kent and Sussex county construction/trade programs
+# and incorporated-city exceptions before making any countywide expectation.
+# TODO: Separate DNREC well construction permits from allocation permits. A well
+# location does not establish an issued water-allocation authorization.
+# https://dnrec.delaware.gov/water/commercial-government/water-allocation/data/
+# TODO: Research fire-marshal/state health and local building occupancy boundaries.

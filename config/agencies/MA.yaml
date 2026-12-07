@@ -1,0 +1,19 @@
+# Reviewed 2026-12-06. Current authority does not prove records coverage.
+agencies:
+  # statute: 310 CMR 7.00 Appendix C; M.G.L. c.111, sections 142A-142E.
+  # https://www.epa.gov/system/files/documents/2021-10/title-v-program-evaluation-2021-ma.pdf
+  # MassDEP is the Title V operating-permit issuer; EPA program evaluation confirms the state program.
+  - id: massdep
+    name: Massachusetts Department of Environmental Protection
+    website: https://www.mass.gov/orgs/massachusetts-department-of-environmental-protection
+    permit_types: [air_operating_title_v]
+  # Highway permit authority reviewed 2026-12-06.
+  # MassDOT Truck Check links its OASIS application for oversize/overweight permits; Commercial Truck Permits identifies the Highway Division Truck Permit Office.
+  # https://truckcheck.mass.gov/
+  - id: massdot
+    name: Massachusetts Department of Transportation
+    website: https://www.mass.gov/orgs/massachusetts-department-of-transportation
+    permit_types: [oversize_overweight]
+# TODO: Reconcile remaining programs and historic issuing/delegation boundaries.
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: mass.gov/orgs/massachusetts-department-of-environmental-protection; mass.gov/orgs/massachusetts-department-of-transportation.

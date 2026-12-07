@@ -1,0 +1,22 @@
+# Reviewed and sampled through Fetcher 2026-12-06.
+# TODO: Obtain BMV Motor Carrier Services issued overlimit permit register,
+# including historical route-limited permits. Online application service MoveME
+# does not establish public bulk records. Maine Turnpike toll-plaza permits are a
+# separate authority and need their own issuer review and records inquiry.
+# https://www3.maine.gov/sos/bmv/vehicles/commercial-vehicles-motor-carrier-services/overlimit-permits
+sources:
+  - issuer_id: us-me-agency-dep
+    url: https://opendata.arcgis.com/datasets/ae2dc37d385246e18bb3dd3a8c4e9361_0.csv
+    platform: bulk_file
+    config:
+      url: https://opendata.arcgis.com/datasets/ae2dc37d385246e18bb3dd3a8c4e9361_0.csv
+      format: csv
+      bulk_review:
+        publisher: Maine Department of Environmental Protection
+        evidence_url: https://www.arcgis.com/sharing/rest/content/items/ae2dc37d385246e18bb3dd3a8c4e9361/info/metadata/metadata.xml?format=default&output=html
+        scope: Statewide MEPDES facility locations from the official Maine GeoLibrary item, with NEPDES_LICENSE_ID, Maine license ID and status. Full CSV sample includes active Winter Harbor WWTF permit ME0100731 in Hancock County. Facility features are not a complete permit-action ledger.
+        history_gap: Service describes locations collected over two decades, checked in 2018 and updated as necessary. GPS_DATE records location work, not permit issuance. Expired-permit retention and oldest complete year are unverified.
+    cells:
+      - {issuer_id: us-me-agency-dep, permit_type: npdes_discharge}
+# TODO: Establish legacy versus MELS coverage for land and solid-waste permits.
+# https://www11.maine.gov/dep/mels/hub.html

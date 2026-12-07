@@ -1,0 +1,25 @@
+# Reviewed subset, 2026-12-06.
+agencies:
+  # DOGM's history schema identifies its APD approval and rescission dates.
+  # https://oilgas.ogm.utah.gov/pub/database_download_read/2-Well_History_Download_ReadMe.pdf
+  - id: dogm
+    name: Utah Division of Oil, Gas and Mining
+    website: https://ogm.utah.gov/
+    permit_types: [oil_gas_drilling]
+  # UDOT Motor Carrier Services administers size/weight permits and bridge review.
+  # https://www.udot.utah.gov/connect/business/motor-carriers/size-weight-permitting/
+  - id: udot
+    name: Utah Department of Transportation
+    website: https://www.udot.utah.gov/
+    permit_types: [oversize_overweight]
+  # DEQ's DAQ issues NSR Approval Orders and Title V permits.
+  # https://deq.utah.gov/daq/air-quality-permitting
+  # DWQ administers UPDES under UAC R317-8, including construction coverage.
+  # https://deq.utah.gov/dwq/updes-current
+  # https://deq.utah.gov/dwq/updes-ereporting
+  - id: deq
+    name: Utah Department of Environmental Quality
+    website: https://deq.utah.gov/
+    permit_types: [air_construction, air_operating_title_v, npdes_discharge, stormwater_construction]
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: udot.utah.gov/.

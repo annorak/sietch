@@ -1,0 +1,33 @@
+# Full publisher CSV export and samples verified 2026-12-06 through Fetcher.
+sources:
+- issuer_id: us-md-agency-mde
+  url: https://opendata.maryland.gov/api/views/cvuy-zwt6/rows.csv?accessType=DOWNLOAD
+  platform: bulk_file
+  config:
+    url: https://opendata.maryland.gov/api/views/cvuy-zwt6/rows.csv?accessType=DOWNLOAD
+    format: csv
+    bulk_review:
+      publisher: Maryland Department of the Environment
+      evidence_url: https://mde.maryland.gov/Pages/Open-MDE.aspx
+      scope: Discharge permit holders in significant noncompliance only; mixed individual NPDES, general
+        covered facilities and non-NPDES groundwater permits. Parser must distinguish the permit_type
+        categories.
+      date_coverage: Catalog describes ICIS status as of 2025-06-30. Sample MDG491229 is a general-permit
+        covered facility in Allegany County; records contain no permit issue dates.
+      history_gap: This is a noncompliance subset, not all permits or historical issuance. Collect a full
+        undated snapshot and obtain the complete issued-permit inventory separately.
+  cells:
+  - issuer_id: us-md-agency-mde
+    permit_type: npdes_discharge
+
+# TODO: Obtain the complete MDE issued-discharge inventory; this SNC subset
+# cannot establish coverage for compliant permit holders. Review public air,
+# hazardous/solid-waste, mining and drilling exports separately, including
+# terminated permits and earliest retained issuance years.
+# https://mde.maryland.gov/programs/Permits/Pages/ApprovalFactSheets.aspx
+
+# TODO: Request MDOT SHA Hauling Permits issued OS/OW records, including
+# permit IDs, issue/expiry dates, routes, statuses and historical retention.
+# The public motor-carrier FAQ establishes the office, not a bulk permit feed.
+# https://www.roads.maryland.gov/OC/SHA_FAQ_MotorCarrier.pdf
+# No highway source entry until a public permit-level export is sampled.

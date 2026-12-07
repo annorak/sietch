@@ -1,0 +1,16 @@
+# Reviewed subset, 2026-12-06.
+agencies:
+  # TDOT Traffic Operations names its OS/OW Permit Office and application service.
+  # https://www.tn.gov/tdot/traffic-operations-division/oversize---overweight-permits.html
+  - id: tdot
+    name: Tennessee Department of Transportation
+    website: https://www.tn.gov/tdot.html
+    permit_types: [oversize_overweight]
+  # Official permit catalog lists construction/Title V air, waste, mining, oil/gas,
+  # NPDES and subsurface sewage programs; stormwater page names TDEC as authority.
+  # https://www.tn.gov/environment/permits/air.html
+  # https://www.tn.gov/environment/permits/water/npdes-permits1/npdes-stormwater-permitting-program.html
+  - id: tdec
+    name: Tennessee Department of Environment and Conservation
+    website: https://www.tn.gov/environment.html
+    permit_types: [air_construction, air_operating_title_v, npdes_discharge, stormwater_construction, hazardous_waste_rcra, solid_waste_facility, mining, oil_gas_drilling, septic_onsite]

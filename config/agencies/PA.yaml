@@ -1,0 +1,18 @@
+# Reviewed 2026-12-06. Current authority does not establish historical coverage.
+agencies:
+  # NPDES final actions under Clean Streams Law and 25 Pa. Code Chs. 91/92a/102.
+  # https://www.pacodeandbulletin.gov/secure/pabulletin/data/vol56/56-39/1417b.html
+  # https://www.pa.gov/agencies/dep/programs-and-services/water/clean-water/stormwater-management/construction-stormwater
+  # Drilling: https://www.pa.gov/agencies/dep/data-and-tools/reports/oil-and-gas-reports
+  - id: dep
+    name: Pennsylvania Department of Environmental Protection
+    website: https://www.pa.gov/agencies/dep
+    permit_types: [npdes_discharge, stormwater_construction, oil_gas_drilling]
+  # Highway permit authority reviewed 2026-12-06.
+  # PennDOT administers hauling permits for oversize/overweight movements on its network; Philadelphia local special-hauling authority is a separate cell.
+  # https://www.pa.gov/services/penndot/apply-for-a-penndot-hauling-permit
+  - id: penndot
+    name: Pennsylvania Department of Transportation
+    website: https://www.pa.gov/agencies/penndot
+    permit_types: [oversize_overweight]
+# TODO: Ingest cited program catalogs and final-action evidence into raw/.

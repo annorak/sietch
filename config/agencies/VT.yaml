@@ -1,0 +1,16 @@
+# Reviewed subset, 2026-12-06. Issued-permit catalog fetched through Fetcher.
+agencies:
+  # DMV Commissioner issues overweight/dimension permits under 23 V.S.A. 1402.
+  # https://dmv.vermont.gov/CVO/permits
+  # https://legislature.vermont.gov/statutes/section/23/013/01402
+  - id: dmv
+    name: Vermont Department of Motor Vehicles
+    website: https://dmv.vermont.gov/
+    permit_types: [oversize_overweight]
+  # Catalog names issued Title V/major NSR, septic/potable-water, NPDES and
+  # solid-waste permit programs. No taxonomy equivalence inferred for wetlands.
+  # https://dec.vermont.gov/permits/issued-permits
+  - id: dec
+    name: Vermont Department of Environmental Conservation
+    website: https://dec.vermont.gov/
+    permit_types: [air_construction, air_operating_title_v, npdes_discharge, septic_onsite, private_well, solid_waste_facility]

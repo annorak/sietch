@@ -1,0 +1,16 @@
+# Reviewed 2026-12-06. No supported, sampled state bulk export established yet.
+sources: []
+# ADEM eFile is a searchable electronic-document system with media, permit number,
+# county, document-date and document-category filters. It warns that significant
+# volumes remain outside the electronic collection. It is not a fixed CSV/ZIP or
+# a confirmed supported connector; retain this as a discovery lead, not a source.
+# https://app.adem.alabama.gov/efile/Default.aspx
+# TODO: Review AEPACS public permit/enrollment export capabilities for ALR100000
+# construction and individual/general NPDES permits, preserving status history.
+# https://adem.alabama.gov/water/npdes-programs/npdes-permits
+# TODO: Request pre-electronic ADEM permit indexes and identify electronic start
+# years by program; eFile's oldest search result cannot prove full coverage.
+# TODO: Resolve OGB well-permit export and ABC premises-license public export.
+
+# TODO: Review public ALPASS issued single-trip/annual permit exports or request the register and legacy records. The ordering catalog supplies no verified anonymous bulk export or earliest complete issue year.
+# Authority/records lead: https://www.dot.state.al.us/business/permits/osowPermits.html

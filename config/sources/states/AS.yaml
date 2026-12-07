@@ -1,0 +1,9 @@
+sources: []
+# TODO: Obtain PNRS final decisions and historical land-use records from Commerce. The March 2022 public notice lists applications received; it does not record final dispositions. ASAC 26.0228 addresses retention and inspection.
+# https://doc.as.gov/post/pnrs-legal-notice
+# The Commerce GIS catalog also publishes a 2022 intake layer with PermitID,
+# Status and zoning-review fields. Its public service rejected a record query.
+# https://www.arcgis.com/sharing/rest/content/items/1fec88701932497fba403c3e3237c674?f=json
+# TODO: Locate dated, permit-level lists for health permits, premises licenses and zoning decisions. The application center supplies forms for the latter two programs.
+# https://doc.as.gov/application-center
+# TODO: Obtain the EQC section 401 decision register and establish its retained years.

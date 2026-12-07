@@ -1,0 +1,23 @@
+# Reviewed and sampled through Fetcher 2026-12-06. Use current Allocation service.
+# TODO: Obtain ITD issued overlegal state-highway permits and retained years.
+# Board Policy 4072 establishes permit authority and route-designation powers;
+# a route-capacity designation is not evidence of an issued vehicle/load permit.
+# No public supported bulk issued-permit export has been sampled.
+# https://itd.idaho.gov/wp-content/uploads/2025/08/B4072.pdf
+sources:
+  - issuer_id: us-id-agency-idwr
+    url: https://opendata.arcgis.com/datasets/a6d260fd8ef543999d4fd93e9d8734ca_0.csv
+    platform: bulk_file
+    config:
+      url: https://opendata.arcgis.com/datasets/a6d260fd8ef543999d4fd93e9d8734ca_0.csv
+      format: csv
+      bulk_review:
+        publisher: Idaho Department of Water Resources
+        evidence_url: https://idwr.idaho.gov/GIS/
+        scope: Statewide active appropriation-permit points of diversion, published through IDWR's ArcGIS Open Data export for service item a6d260fd8ef543999d4fd93e9d8734ca. Full CSV sample contains active permit 61-7696, basin 61, stockwater use, spring source, permit-report and document links. Multiple diversion features can refer to one water right.
+        history_gap: Active permits only; applications, licensed rights, adjudication claims and decrees are separate layers. PriorityDate is not an issuance date, so preserve whole snapshot without a date filter.
+    cells:
+      - {issuer_id: us-id-agency-idwr, permit_type: water_rights}
+# TODO: Sample licensed rights/decrees separately and establish inactive history.
+# TODO: DEQ issued permits are HTML/document lists; locate a supported bulk register.
+# https://www.deq.idaho.gov/permits/issued-permits-and-water-quality-certifications/

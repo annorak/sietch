@@ -1,0 +1,15 @@
+# Reviewed 2026-12-06. No unsupported all-county/all-city permit assignments.
+state: MO
+rules:
+  - when: {kind: municipality, name_contains: City of Kansas City}
+    expect: [electrical, plumbing, mechanical]
+    note: "Kansas City Planning and Development issues electrical, plumbing and heating/ventilating permits through CompassKC. Narrow city assignment, not North Kansas City or Kansas City, Kansas. Census seed is CITY OF KANSAS CITY. https://www.kcmo.gov/city-hall/departments/city-planning-development/electrical-plumbing-and-mechanical-permits"
+not_applicable: []
+# TODO: Resolve locally issued air permits in St. Louis and other local programs
+# against Census governments before extending DNR source coverage to local cells.
+# TODO: Investigate city/county adoption and administration of building/trade
+# codes, plus local zoning/subdivision, ROW, health and alcohol requirements.
+# DNR's MoCWIS public search covers state-issued water permits only.
+# https://dnr.mo.gov/water/data-e-services
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: kcmo.gov/city-hall/departments/city-planning-development/electrical-plumbing-and-mechanical-permits.

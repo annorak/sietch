@@ -1,0 +1,31 @@
+agencies:
+  # WVDEP catalog identifies 45CSR13/14/19 construction and 45CSR30 Title V,
+  # mining/reclamation, NPDES/stormwater, 401 and solid/hazardous waste permitting.
+  # https://dep.wv.gov/Permits/Pages/default.aspx
+  # Oil and gas permit records are held by DEP's Office of Oil and Gas.
+  # https://dep.wv.gov/Data/Pages/default.aspx
+  # Office of Oil and Gas regulates drilling; the WVGES workbook README
+  # explicitly attributes its well permit numbers to that regulatory office.
+  # https://dep.wv.gov/oil-and-gas/Pages/default.aspx
+  - id: dep
+    name: West Virginia Department of Environmental Protection
+    website: https://dep.wv.gov/
+    permit_types: [air_construction, air_operating_title_v, mining, npdes_discharge, stormwater_construction, water_quality_401, solid_waste_facility, hazardous_waste_rcra, oil_gas_drilling]
+  # The Division of Highways offers OS/OW single-trip and annual blanket authorizations, including route/size analysis and online or walk-in issuance.
+  # https://transportation.wv.gov/permit-types
+  - id: doh
+    name: West Virginia Department of Transportation - Division of Highways
+    website: https://transportation.wv.gov/
+    permit_types: [oversize_overweight]
+  # WVGES publishes its well database and Marcellus episode workbook. It is
+  # the publisher, while WVDEP Office of Oil and Gas is the covered issuer.
+  # https://www.wvgs.wvnet.edu/www/datastat/devshales.htm
+  # https://www.wvgs.wvnet.edu/www/services/servogdt.htm
+  - id: wvges
+    name: West Virginia Geological and Economic Survey
+    website: https://www.wvgs.wvnet.edu/
+    permit_types: []
+
+# TODO: Research Division of Highways, health-board and ABCA premises authority.
+# TODO: Research older agency names, pre-ESS paper records and permit transfers.
+# TODO: Ingest the cited permit catalog through manual ingest before seed loading.

@@ -1,0 +1,23 @@
+agencies:
+  # Citizen guide Part 5 documents air/Title V, NPDES, 401 and waste permits.
+  # https://www.adem.alabama.gov/sites/default/files/2025-03/CitizensGuide.pdf
+  # Current state air jurisdiction excludes Jefferson County and Huntsville.
+  # https://adem.alabama.gov/air
+  # Current ALR100000 construction general-permit program.
+  # https://adem.alabama.gov/water/npdes-programs/npdes-permits
+  - id: adem
+    name: Alabama Department of Environmental Management
+    website: https://adem.alabama.gov/
+    permit_types: [air_construction, air_operating_title_v, npdes_discharge, stormwater_construction, water_quality_401, solid_waste_facility, hazardous_waste_rcra]
+  # ALDOT Vehicle Enforcement Office administers ALPASS single-trip and annual OS/OW permits under Alabama Code Title 32 Chapter 9 and Administrative Code 450-3-1.
+  # https://www.dot.state.al.us/business/permits/osowPermits.html
+  - id: dot
+    name: Alabama Department of Transportation
+    website: https://www.dot.state.al.us/
+    permit_types: [oversize_overweight]
+
+# TODO: Research OGB drilling/mining, ABC premises licensing, ALDOT highway
+# permits and ADPH health permits from their own agency authority pages.
+# TODO: Coastal-use authorizations in ADEM's guide need taxonomy review, not an
+# unsupported mapping to section 404 permits, which are federal authorizations.
+# TODO: Ingest guide/catalog through manual ingest and establish historical scope.

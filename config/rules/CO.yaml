@@ -1,0 +1,13 @@
+# Reviewed subset, 2026-12-06. Agency assignments are in config/agencies/CO.yaml.
+state: CO
+rules:
+  - when: {kind: municipality, name_contains: City and County of Denver}
+    expect: [building, electrical, plumbing, mechanical]
+    note: "Denver's commercial permit guide requires construction permits followed by mechanical, electrical and plumbing trade permits through E-permits. Census classifies the consolidated City and County of Denver as municipal. https://denvergov.org/files/assets/public/v/16/community-planning-and-development/documents/ds/other-forms-and-guides/commercial-permitting-guide.pdf"
+not_applicable: []
+# TODO: Map dual local/state liquor licensing to actual Census governments. State
+# guidance requires local approval first but does not enumerate local issuers.
+# https://tax.colorado.gov/liquor-tax
+# TODO: Research home-rule/local building, fire, septic and land-use jurisdictions.
+# TODO: Reconcile ECMC and local oil/gas siting approvals. A local approval is not
+# the state drilling authorization under CRS 34-60-106(1)(f).

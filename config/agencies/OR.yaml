@@ -1,0 +1,23 @@
+# Reviewed subset, 2026-12-06.
+agencies:
+  # Commerce and Compliance Division issues single-trip/annual over-dimension
+  # permits through ORION; some permits include county roads or Portland streets.
+  # https://www.oregon.gov/odot/MCT/Pages/Over-Dimension-Operations-Oregon.aspx
+  - id: odot
+    name: Oregon Department of Transportation
+    website: https://www.oregon.gov/odot/
+    permit_types: [oversize_overweight]
+  # Air construction ACDP and Title V are separate DEQ permit programs.
+  # https://www.oregon.gov/deq/aq/aqpermits/pages/faq.aspx
+  # State wastewater and construction stormwater programs.
+  # https://www.oregon.gov/deq/wq/wqpermits/Pages/default.aspx
+  - id: deq
+    name: Oregon Department of Environmental Quality
+    website: https://www.oregon.gov/deq/
+    permit_types: [air_construction, air_operating_title_v, npdes_discharge, stormwater_construction]
+  # Official licensing activity page links state liquor business register.
+  # https://www.oregon.gov/olcc/lic/pages/licensing_activity.aspx
+  - id: olcc
+    name: Oregon Liquor and Cannabis Commission
+    website: https://www.oregon.gov/olcc/
+    permit_types: [liquor_premises]

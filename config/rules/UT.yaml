@@ -1,0 +1,14 @@
+# Reviewed subset, 2026-12-06. Agency assignments are in config/agencies/UT.yaml.
+state: UT
+rules:
+  - when: {kind: municipality, name_contains: City of Salt Lake City}
+    expect: [building, electrical, plumbing, mechanical, demolition]
+    note: "Salt Lake City requires permits from its building official for construction, demolition and electrical, plumbing or mechanical installation/alteration. Census identity checked, municipality City of Salt Lake City. https://www.slc.gov/buildingservices/building-permits/"
+not_applicable: []
+# TODO: Match multi-county local health departments before assigning septic,
+# food, well or pool expectations; a county is not necessarily the issuing office.
+# TODO: Verify municipal/county construction-code jurisdiction and local stormwater
+# responsibilities. NeT administrative access is not proof a municipality issues
+# the state construction stormwater authorization.
+# https://deq.utah.gov/dwq/updes-ereporting
+# TODO: Research DOGM drilling/mining, water-rights and alcohol issuers separately.

@@ -25,21 +25,36 @@ rules:
     expect: [conditional_use, variance]
     note: "City of Davis planning application explicitly offers conditional use and variance review. https://www.cityofdavis.org/home/showpublisheddocument/12833/637798223628630000"
   - when: {kind: county, name_contains: County of San Diego}
-    expect: [food_establishment, septic_onsite, private_well, public_pool]
-    note: "County DEHQ programs, not an all-counties rule. Food program includes the county's 18 cities. https://www.sandiegocounty.gov/deh/fhd/food.html https://www.sandiegocounty.gov/content/sdc/deh/lwqd/lu_septic_systems/lu_septic_faqs_page.html https://www.sandiegocounty.gov/content/sdc/deh/lwqd/lu_water_wells.html https://www.sandiegocounty.gov/content/sdc/deh/fhd/pool/poolpublications.html"
+    expect: [food_establishment, septic_onsite, private_well, public_pool, hazmat_storage]
+    note: "County DEHQ programs, not an all-counties rule. Food program includes the county's 18 cities. County HMD is the CUPA and issues Unified Program Facility Permits for reportable hazardous-material storage countywide; this is distinct from DTSC RCRA facility permits. https://www.sandiegocounty.gov/deh/fhd/food.html https://www.sandiegocounty.gov/content/sdc/deh/lwqd/lu_septic_systems/lu_septic_faqs_page.html https://www.sandiegocounty.gov/content/sdc/deh/lwqd/lu_water_wells.html https://www.sandiegocounty.gov/content/sdc/deh/fhd/pool/poolpublications.html https://www.sandiegocounty.gov/deh/hazmat/hmd_permits.html"
+  - when: {kind: municipality, name_contains: City of San Diego}
+    expect: [solid_waste_facility]
+    note: "The City of San Diego LEA administers solid-waste facility permitting within the city. CalRecycle concurs in standardized/full permits, after which the LEA issues them. Census seed CITY OF SAN DIEGO remains distinct from county DEHQ and CalRecycle. https://www.sandiego.gov/lea/about https://www.sandiego.gov/lea/faq https://calrecycle.ca.gov/SWFacilities/Permitting/GeneralInfo/ProcessFlow/"
   - when: {kind: special_district, name_contains: Bay Area Air}
     expect: [air_construction, air_operating_title_v]
     note: "Bay Area Air District, formerly Bay Area Air Quality Management District. Authority to Construct and Title V are documented; ordinary Permit to Operate is not synonymous with Title V. https://www.baaqmd.gov/en/permits/permit-instructions https://www.baaqmd.gov/en/Permits/Major-Facility-Review-title-V"
+  - when: {kind: special_district, name_contains: South Coast Air Quality Management District}
+    expect: [air_construction, air_operating_title_v]
+    note: "South Coast AQMD issues Permits to Construct and Title V facility permits within its district. Census special-district seed is SOUTH COAST AIR QUALITY MANAGEMENT DISTRICT. EPA distinguishes district permits from CARB oversight and tribal permits. https://www.aqmd.gov/home/permits https://www.aqmd.gov/home/permits/title-v/title-v-permit-status https://www.epa.gov/caa-permitting/clean-air-act-permitting-california"
 # Missing research is not proof of no authority. No blanket exclusions.
 not_applicable: []
 # TODO: Research other cities/counties, roof/solar/demolition/occupancy, zoning and
 # subdivision, local ROW/driveways/street cuts/oversize, local film and events.
 # TODO: Check historical names and changes in local issuing authority.
-# TODO: Enumerate other air districts and verify their issuing powers.
-# TODO: Identify fire districts, municipal fire departments, State Fire Marshal,
-# and CUPA/participating-agency delegation before assigning fire/hazmat codes.
-# TODO: Research solid-waste local enforcement agencies and CalRecycle concurrence;
-# do not assume every county or CalRecycle alone issues every facility permit.
+# TODO: Reconcile other air districts against Census legal entities. San Joaquin
+# Valleywide Air Pollution Study Agency in the Census workbook is not an assumed
+# substitute for San Joaquin Valley Unified Air Pollution Control District.
+# https://www.valleyair.org/permitting
+# TODO: Identify remaining fire districts, municipal fire departments and CUPA/
+# participating-agency delegation. OSFM construction/special-event authority is
+# assigned separately in agencies/CA.yaml; its building review alone does not
+# establish separate fire-system construction or operational permit categories.
+# San Diego County's CUPA storage assignment does not establish RCRA TSDF scope.
+# https://cersapps.calepa.ca.gov/Public/Directory
+# TODO: Reconcile remaining solid-waste LEAs using the SWIS LEA Directory. The
+# city San Diego example and residual CalRecycle authority do not establish other
+# county/district jurisdictions or historical delegation start/end dates.
+# https://www2.calrecycle.ca.gov/SolidWaste
 # TODO: Verify health delegation outside San Diego, including OWTS LAMPs.
 # TODO: Research mining lead agencies, local oil/gas approval, telecom/small-cell,
 # federal permits, tribal authorities, and state-building permitting exceptions.

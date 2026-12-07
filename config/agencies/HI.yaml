@@ -1,0 +1,27 @@
+agencies:
+  # DOH administers NPDES and Appendix C construction stormwater coverage.
+  # https://health.hawaii.gov/cwb/
+  # https://health.hawaii.gov/cwb/npdes-permits-and-how-to-apply/
+  # DOH section 401 is distinct from the Corps' section 404 authorization.
+  # https://health.hawaii.gov/cwb/section-401-wqc/
+  # EPA documents DOH minor/major NSR and Title V authority.
+  # https://www.epa.gov/caa-permitting/clean-air-act-permitting-hawaii-and-pacific-islands
+  # https://health.hawaii.gov/cab/permit-application-forms/
+  # DOH issues food-establishment/public-pool and solid-waste facility permits.
+  # https://health.hawaii.gov/san/permit-applications/
+  # https://health.hawaii.gov/shwb/solid-waste/permitting-and-deposit-beverage-container-redemption-center-certification/sw-permits/
+  - id: doh
+    name: Hawaii Department of Health
+    website: https://health.hawaii.gov/
+    permit_types: [npdes_discharge, stormwater_construction, water_quality_401, air_construction, air_operating_title_v, food_establishment, public_pool, solid_waste_facility]
+  # HDOT identifies oversize/overweight permits for vehicles operating on State routes. Its July 8, 2026 fee waiver changes fees, not the issuance authority or record-coverage dates.
+  # https://hidot.hawaii.gov/trucking/
+  - id: dot
+    name: Hawaii Department of Transportation
+    website: https://hidot.hawaii.gov/
+    permit_types: [oversize_overweight]
+
+# TODO: Research DOH/EPA split for RCRA facility permits and DOH onsite authority.
+# TODO: Research DLNR Commission on Water Resource Management rights/wells,
+# DLNR mining/conservation approvals and DOT highway permits independently.
+# TODO: Ingest cited catalogs with manual ingest and establish historical scope.

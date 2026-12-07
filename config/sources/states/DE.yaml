@@ -1,0 +1,33 @@
+# Reviewed and sampled through Fetcher 2026-12-06.
+# TODO: Obtain DelDOT issued OSOW hauling permit register and retained years,
+# including effective routes and permit status. Policy 2405 establishes the program
+# but is not permit-level data; local-authority permits are separately authorized.
+# https://deldot.gov/CLF4Apps/osow/pdfs/policy.pdf
+sources:
+  - issuer_id: us-de-agency-dnrec
+    url: https://data.delaware.gov/api/views/2655-qn8j/rows.csv?accessType=DOWNLOAD
+    platform: bulk_file
+    config:
+      url: https://data.delaware.gov/api/views/2655-qn8j/rows.csv?accessType=DOWNLOAD
+      format: csv
+      bulk_review:
+        publisher: Delaware Department of Natural Resources and Environmental Control
+        evidence_url: https://dnrec.delaware.gov/water/commercial-government/water-allocation/data/
+        scope: Statewide past, present and pending well permits. Sample includes permit 208108 in Sussex County approved 2005-01-07, with construction/completion and abandonment fields. Mixed well types include records outside the private-well taxonomy.
+        history_gap: Publisher describes records since the program began but does not certify a complete issuance-year range. Pending applications and missing approval dates require separate classification.
+    cells:
+      - {issuer_id: us-de-agency-dnrec, permit_type: private_well}
+  - issuer_id: us-de-agency-dnrec
+    url: https://data.delaware.gov/api/views/mv7j-tx3u/rows.csv?accessType=DOWNLOAD
+    platform: bulk_file
+    config:
+      url: https://data.delaware.gov/api/views/mv7j-tx3u/rows.csv?accessType=DOWNLOAD
+      format: csv
+      bulk_review:
+        publisher: Delaware Department of Natural Resources and Environmental Control
+        evidence_url: https://dnrec.delaware.gov/dnrec-open-data/
+        scope: Statewide small and large permitted septic systems. Sample includes Sussex County permit 0310-90S approved 1990-07-16 with completion report received 1990-09-17, plus expired permits. Status and approval fields distinguish the lifecycle.
+        history_gap: Mixed current/historical snapshot includes denied, withdrawn and undated records; no complete historical year range is certified.
+    cells:
+      - {issuer_id: us-de-agency-dnrec, permit_type: septic_onsite}
+# TODO: Sample separate water-allocation register; well records do not prove it.

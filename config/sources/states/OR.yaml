@@ -1,0 +1,22 @@
+# Reviewed and sampled through Fetcher 2026-12-06.
+# TODO: Obtain ODOT ORION single-trip/annual over-dimension records and reconcile
+# legacy-mainframe permits. ORION guidance explicitly distinguishes legacy permits
+# absent from its renewal list; preserve included county/Portland authorizations.
+# https://www.oregon.gov/odot/MCT/Pages/Over-Dimension-Operations-Oregon.aspx
+sources:
+  - issuer_id: us-or-agency-olcc
+    url: https://data.oregon.gov/api/views/srxe-qkm2/rows.csv?accessType=DOWNLOAD
+    platform: bulk_file
+    config:
+      url: https://data.oregon.gov/api/views/srxe-qkm2/rows.csv?accessType=DOWNLOAD
+      format: csv
+      bulk_review:
+        publisher: Oregon Liquor and Cannabis Commission
+        evidence_url: https://www.oregon.gov/olcc/lic/pages/licensing_activity.aspx
+        scope: State liquor business licenses and endorsements. Sample includes license 106745, limited on-premises sales in Marion County, effective 2008-04-01 and expired 2008-06-20, plus additional-location records with blank license numbers and a parent-license field.
+        history_gap: Snapshot contains some expired licenses but does not establish complete historical retention. Additional-location records and endorsements must not be counted as independent issued licenses without their parent relationship.
+    cells:
+      - {issuer_id: us-or-agency-olcc, permit_type: liquor_premises}
+# TODO: Sample DEQ air archives before November 2024 separately from Your DEQ
+# Online successor records; an air-record migration does not prove history complete.
+# https://www.oregon.gov/deq/aq/aqpermits/pages/faq.aspx

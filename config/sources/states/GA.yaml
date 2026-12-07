@@ -1,0 +1,32 @@
+# Reviewed and sampled through Fetcher 2026-12-06. Catalog says XLS, bytes are XLSX.
+# TODO: Obtain GAPROS issued oversize/overweight register and pre-GAPROS history
+# from Georgia DPS Oversize Permit Unit. GDOT publishes the guidance and supplies
+# engineering review, but explicitly names DPS as permit-unit owner.
+# https://www.dot.ga.gov/GDOT/pages/oversizepermits.aspx
+sources:
+  - issuer_id: us-ga-agency-epd
+    url: https://epd.georgia.gov/media/138611/download
+    platform: bulk_file
+    config:
+      url: https://epd.georgia.gov/media/138611/download
+      format: xlsx
+      bulk_review:
+        publisher: Georgia Department of Natural Resources - Environmental Protection Division
+        evidence_url: https://epd.georgia.gov/watershed-protection-branch-lists
+        scope: Statewide wastewater permits in effect, catalog revision May 2025. Sample contains GA0000094 in Fannin County issued 2025-01-24 and explicit NPDES permit-type rows. Mixed workbook also includes LAS, pretreatment and other authorizations.
+        history_gap: In-effect snapshot excludes an unquantified set of expired or terminated permits; publication date is not the beginning of record coverage.
+    cells:
+      - {issuer_id: us-ga-agency-epd, permit_type: npdes_discharge}
+  - issuer_id: us-ga-agency-epd
+    url: https://epd.georgia.gov/media/148276/download
+    platform: bulk_file
+    config:
+      url: https://epd.georgia.gov/media/148276/download
+      format: xlsx
+      bulk_review:
+        publisher: Georgia Department of Natural Resources - Environmental Protection Division
+        evidence_url: https://epd.georgia.gov/about-us/land-protection-branch/solid-waste/regulated-solid-waste-facilities
+        scope: Statewide regulated solid-waste facilities, catalog revision April 2026. Sample includes landfill and transfer-station interests, permit numbers and operating status. Collection and other non-facility interests are also present; not every row is a facility permit.
+        history_gap: Workbook has no issuance-date column. Operating and closed records do not establish a complete historical permit register.
+    cells:
+      - {issuer_id: us-ga-agency-epd, permit_type: solid_waste_facility}

@@ -1,0 +1,13 @@
+# Reviewed subset, 2026-12-06. Agency assignments are in config/agencies/VT.yaml.
+state: VT
+rules:
+  - when: {kind: municipality, name_contains: City of Burlington}
+    expect: [building, electrical, plumbing, mechanical, demolition]
+    note: "Burlington Building and Trades issues building/demolition and mechanical, electrical and plumbing permits, including owner-occupied homes under its city charter. Census identity checked, municipality City of Burlington. https://burlingtonvt.gov/438/Building-Trades-Division"
+not_applicable: []
+# TODO: Review state fire-safety jurisdiction and exempt owner-occupied residential
+# buildings, municipal zoning/construction permits and delegated electrical offices.
+# TODO: Verify wastewater/potable-water permit delegation and historical local
+# approvals before interpreting the state's archive as state-issued throughout.
+# https://dec.vermont.gov/permits/issued-permits
+# TODO: Distinguish Act 250 land-use permits from local zoning and subdivision.

@@ -1,0 +1,23 @@
+# Reviewed 2026-12-06. DOB municipal permits reuse the Census Washington DC issuer.
+agencies:
+  # OCTO operates DC GIS/Open Data publication, not construction issuance.
+  # https://oca.dc.gov/page/map-data
+  # https://octo.dc.gov/page/open-data-and-gis-standards
+  - id: octo
+    name: District of Columbia Office of the Chief Technology Officer
+    website: https://octo.dc.gov/
+  # DOEE issues District preconstruction and Title V air permits.
+  # https://doee.dc.gov/service/apply-air-pollutant-permit
+  - id: doee
+    name: District of Columbia Department of Energy and Environment
+    website: https://doee.dc.gov/
+    permit_types: [air_construction, air_operating_title_v]
+  # Highway permit authority reviewed 2026-12-06.
+  # DDOT Public Space Permit Office administers oversize/overweight vehicle permits through TOPS under District size/weight limits; this is separate from DOB construction permitting.
+  # https://ddot.dc.gov/sites/default/files/dc/sites/ddot/publication/attachments/OSOWFAQ_2023.pdf
+  - id: ddot
+    name: District Department of Transportation
+    website: https://ddot.dc.gov/
+    permit_types: [oversize_overweight]
+# TODO: Reconcile DOEE 401, DC Health, ABCA, DDOT, FEMS, zoning commission
+# and film/event authorities without creating duplicate municipal permit cells.

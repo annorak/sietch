@@ -1,0 +1,12 @@
+# Reviewed subset, 2026-12-06. Agency assignments are in config/agencies/KS.yaml.
+state: KS
+rules:
+  - when: {kind: municipality, name_contains: City of Wichita}
+    expect: [building, electrical, plumbing, mechanical]
+    note: "Wichita's building and trade authority is administered jointly by MABCD under the Wichita-Sedgwick County Unified Building and Trade Code, Article 1 D/E and Article 2 section 4 R105.1. City and county jurisdictions remain distinct; this predicate matches only the Census City of Wichita. https://www.sedgwickcounty.org/media/60477/wichita-sedgwick-county-unified-building-trade-code-ubtc-current-12-29-21-complete-ubtc.pdf https://mabcdportal.sedgwickcounty.org/Views/PortalMain.aspx"
+not_applicable: []
+# TODO: Match local environmental protection programs to their actual city,
+# county or district issuers before assigning septic/private-well expectations.
+# https://www.kdhe.ks.gov/1143/Environmental-Service-Guide
+# TODO: Research local construction/trade and zoning authority, KDA water-right
+# appropriation versus KDHE discharge permitting, and local/state alcohol licensing.
