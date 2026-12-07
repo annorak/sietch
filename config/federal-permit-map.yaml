@@ -3,6 +3,17 @@
 # https://www.permits.performance.gov/sites/permits.dot.gov/files/2023-03/Environmental%20Review%20and%20Authorization%20Inventory%20%283.27.23%29.pdf
 # Hyphen variants below occur in the published inventory and milestone sheets.
 Section 404 Clean Water Act: [wetlands_404]
+Bald and Golden Eagle Protection Permit: [eagle_take_permit]
+Development and Production Plan: [offshore_development_plan]
+Marine Mammal Protection Act (MMPA) Incidental Take Authorization: [marine_mammal_incidental_take]
+Notice of Proposed Construction ‐ Form 7460: [faa_obstruction]
+Authorization for Liquefied Natural Gas Terminal Facilities, Onshore or in State Waters: [energy_facility_siting]
+Certificate of Public Convenience and Necessity for Interstate Natural Gas Pipelines: [energy_facility_siting]
+Construction and Operations Plan: [energy_facility_siting]
+Geothermal Project Utilization Plan, Facility Construction Permit, and Site License: [energy_facility_siting]
+Nuclear Power Plant – Combined (construction and operating) License: [energy_facility_siting]
+Nuclear Power Plant – Construction Permit: [energy_facility_siting]
+Outer Continental Shelf (OCS) Air Permit: [air_construction]
 Non-Federal Hydropower Licenses: [hydropower_license]
 Non‐Federal Hydropower Licenses: [hydropower_license]
 Clean Water Act Section 402 Permit, National Pollutant Discharge Elimination System (EPA): [npdes_discharge]

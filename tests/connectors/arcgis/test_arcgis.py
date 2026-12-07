@@ -377,6 +377,86 @@ def test_probe_to_plan_and_run(task, open_portal, pagination):
         assert split.outcome is Outcome.SPLIT and split.expected_count == 5
 
 
+@pytest.mark.parametrize(
+    "mismatch",
+    [
+        None,
+        "malformed_id",
+        "item_id",
+        "item_type",
+        "service_url",
+        "organization",
+        "portal_id",
+        "private",
+        "name",
+    ],
+)
+def test_hosted_license_publisher_requires_item_organization_relationship(
+    task, open_portal, mismatch
+):
+    service = "https://services6.arcgis.com/FixtureOrg123456/arcgis/rest/services/Hydro/FeatureServer"
+    endpoint = service + "/0"
+    item_id = "a" * 32
+    layer = copy.deepcopy(WIRE["layer"])
+    layer.update(name="Project Licenses", copyrightText="")
+    layer["fields"][1] = {
+        "name": "PNum",
+        "alias": "Project Number",
+        "type": "esriFieldTypeInteger",
+    }
+    item = {
+        "id": item_id,
+        "type": "Feature Service",
+        "url": service,
+        "orgId": "FixtureOrg123456",
+        "access": "public",
+        "owner": "MisleadingOwnerName",
+    }
+    organization = {"id": "FixtureOrg123456", "name": "Fixture Energy Commission"}
+    if mismatch == "item_id":
+        item["id"] = "b" * 32
+    elif mismatch == "item_type":
+        item["type"] = "Web Map"
+    elif mismatch == "service_url":
+        item["url"] = service.replace("Hydro", "Other")
+    elif mismatch == "organization":
+        item["orgId"] = "OtherOrg"
+    elif mismatch == "portal_id":
+        organization["id"] = "OtherOrg"
+    elif mismatch == "private":
+        item["access"] = "private"
+    elif mismatch == "name":
+        organization["name"] = ""
+
+    def handle(request):
+        url = str(request.url.copy_with(query=None))
+        if url == endpoint:
+            data = layer
+        elif url == service:
+            data = {
+                "serviceItemId": "invalid" if mismatch == "malformed_id" else item_id
+            }
+        elif "/content/items/" in url:
+            data = item
+        elif "/portals/" in url:
+            data = organization
+        elif request.url.params.get("returnCountOnly") == "true":
+            data = {"count": 1}
+        else:
+            data = {"features": [{"attributes": {"FID": 1, "PNum": 5}}]}
+        return httpx.Response(200, json=data)
+
+    with open_portal(task, handle) as (fetch, *_):
+        if mismatch:
+            with pytest.raises(ShapeError, match="ArcGIS hosted"):
+                arcgis.probe(endpoint, fetch)
+        else:
+            result = arcgis.probe(endpoint, fetch)
+            assert result.ok
+            assert result.issuer_hint == "Fixture Energy Commission"
+            assert result.reported_total == 1
+
+
 def test_snapshot_plan_and_cutoff_windows(task, monkeypatch):
     specs = arcgis.plan(replace(task.source, date_from=None))
     assert specs[0].kind == "snapshot" and specs[0].params == {"as_of": "2020-01-31"}

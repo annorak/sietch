@@ -459,6 +459,8 @@ FEDERAL_AUTHORITIES = {
 
 
 def federal_authority(value: str) -> str | None:
+    if value.casefold() in {"us army", "united states army"}:
+        return "US Army"
     matches = [
         key
         for key, names in FEDERAL_AUTHORITIES.items()

@@ -23,8 +23,8 @@ def _file(url: object, file_format: object) -> TaskSpec:
         raise ValueError("Expected a public HTTP or HTTPS file URL")
     if file_format is None:
         file_format = parsed.path.rsplit(".", 1)[-1].lower()
-    if file_format not in ("csv", "xls", "xlsx", "zip"):
-        raise ValueError("Bulk files require a csv, xls, xlsx or zip format")
+    if file_format not in ("csv", "xls", "xlsx", "zip", "pdf"):
+        raise ValueError("Bulk files require a csv, xls, xlsx, zip or pdf format")
     assert isinstance(file_format, str)
     return TaskSpec(
         kind="file", params={"url": url, "format": file_format}, host=parsed.hostname

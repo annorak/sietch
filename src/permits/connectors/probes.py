@@ -255,6 +255,48 @@ def probe_socrata(url: str, fetch: Fetcher) -> ProbeResult:
     return result
 
 
+def _arcgis_hosted_publisher(endpoint: str, fetch: Fetcher) -> str | None:
+    parsed = urlsplit(endpoint)
+    match = re.fullmatch(
+        r"/([A-Za-z0-9]{16})/arcgis/rest/services/.+/FeatureServer/\d+",
+        parsed.path,
+    )
+    if (
+        parsed.scheme != "https"
+        or re.fullmatch(r"services\d*\.arcgis\.com", parsed.netloc) is None
+        or match is None
+    ):
+        return None
+    service_url = endpoint.rsplit("/", 1)[0]
+    _, service = read_json(fetch, service_url, {"f": "json"}, allow_text=True)
+    item_id = _string(service, "serviceItemId")
+    if item_id is None or re.fullmatch(r"[a-f0-9]{32}", item_id) is None:
+        raise ShapeError("ArcGIS hosted service requires a valid item ID")
+    _, item = read_json(
+        fetch,
+        f"https://www.arcgis.com/sharing/rest/content/items/{item_id}",
+        {"f": "json"},
+    )
+    organization_id = match[1]
+    if (
+        item.get("id") != item_id
+        or item.get("type") != "Feature Service"
+        or item.get("url") != service_url
+        or item.get("orgId") != organization_id
+        or item.get("access") != "public"
+    ):
+        raise ShapeError("ArcGIS hosted item does not corroborate service ownership")
+    _, organization = read_json(
+        fetch,
+        f"https://www.arcgis.com/sharing/rest/portals/{organization_id}",
+        {"f": "json"},
+    )
+    publisher = _string(organization, "name")
+    if organization.get("id") != organization_id or publisher is None:
+        raise ShapeError("ArcGIS hosted organization requires matching ID and name")
+    return publisher
+
+
 def probe_arcgis(url: str, fetch: Fetcher) -> ProbeResult:
     parsed = urlsplit(url)
     path = parsed.path.rstrip("/")
@@ -318,14 +360,33 @@ def probe_arcgis(url: str, fetch: Fetcher) -> ProbeResult:
         for row in features
     ):
         raise ShapeError("ArcGIS query requires feature attributes")
+    attributes = (
+        cast(Params, cast(Params, features[0])["attributes"]) if features else {}
+    )
+    license_keys = [
+        str(field["name"])
+        for field in fields
+        if isinstance(field.get("name"), str)
+        and re.fullmatch(
+            r"(?:project|licen[cs]e)\s*(?:number|id)",
+            str(field.get("alias", "")),
+            re.IGNORECASE,
+        )
+    ]
+    has_record = _has_record(attributes, fields) or any(
+        attributes.get(key) is not None and attributes.get(key) != ""
+        for key in license_keys
+    )
+    publisher = _string(data, "copyrightText") or _arcgis_hosted_publisher(
+        endpoint, fetch
+    )
     result = _result(
         "arcgis",
         page,
         {"layer_url": endpoint, "permit_type_evidence": _string(data, "name")},
-        _string(data, "copyrightText"),
+        publisher,
         text,
-        bool(features)
-        and _has_record(cast(Params, cast(Params, features[0])["attributes"]), fields),
+        bool(features) and has_record,
     )
     _choose_date(
         result,

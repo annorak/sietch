@@ -103,6 +103,59 @@ def test_large_download_is_spooled_and_hashed_in_chunks(task, open_portal):
     assert record.sha256 == sha256(chunk * parts).hexdigest()
 
 
+@pytest.mark.connector_check("done")
+@pytest.mark.connector_check("counts")
+@pytest.mark.parametrize("path", ["/decision.pdf", "/download"])
+def test_declared_pdf_saves_whole_document(task, open_portal, path):
+    url = "https://files.example.test" + path
+    source = replace(task.source, config={"url": url, "format": "pdf"})
+    (spec,) = bulk_file.plan(source)
+    payload = b"%PDF-1.7\nSigned certification\n%%EOF"
+    with open_portal(task, lambda request: httpx.Response(200, content=payload)) as (
+        fetch,
+        _,
+        staging,
+        _,
+    ):
+        result = bulk_file.run(
+            replace(task, source=source, params=spec.params, host=spec.host), fetch
+        )
+    assert result.outcome is Outcome.DONE
+    assert result.saved_count is result.expected_count is None
+    record = staging.insert.call_args.args[0]
+    assert record.bytes == len(payload)
+    assert record.sha256 == sha256(payload).hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("payload", "error"),
+    [
+        (b"<html><title>Download unavailable</title></html>", ShapeError),
+        (b'<form><input type="password"></form>', BlockedError),
+        (
+            b'<script src="https://www.google.com/recaptcha/api.js"></script>',
+            BlockedError,
+        ),
+    ],
+    ids=["html", "login", "captcha"],
+)
+def test_declared_pdf_rejects_html_and_access_barriers(
+    task, open_portal, payload, error
+):
+    url = URL.replace(".csv", ".pdf")
+    task = replace(task, params={"url": url, "format": "pdf"})
+    with open_portal(
+        task,
+        lambda request: httpx.Response(
+            200, content=payload, headers={"Content-Type": "application/pdf"}
+        ),
+    ) as (fetch, raw, staging, _):
+        with pytest.raises(error):
+            bulk_file.run(task, fetch)
+        raw.put.assert_not_called()
+        staging.insert.assert_not_called()
+
+
 @pytest.mark.parametrize(
     ("etag", "modified"), [('"saved"', MODIFIED), (None, MODIFIED), ('"saved"', None)]
 )

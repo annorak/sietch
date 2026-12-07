@@ -1,8 +1,83 @@
-# Supplemental federal agency assignment; canonical FCC ID matches federal seed.
-# https://wireless.fcc.gov/uls/documentation/pa_intro24.pdf
+# Agency and bureau names match the inventory loader. See docs/federal-permits.md.
 agencies:
+  - id: bor
+    name: BOR
+    website: https://www.usbr.gov/
+    permit_types: [film, special_event, water_rights]
+  - id: bor-lower-colorado-region
+    name: Bureau of Reclamation, Lower Colorado Region
+    permit_types: []
+  - id: doc-noaa
+    name: "DOC: NOAA"
+    permit_types: [marine_mammal_incidental_take]
+  - id: doe
+    name: DOE
+    website: https://www.energy.gov/
+    permit_types: [energy_facility_siting]
+  - id: doi-bia
+    name: "DOI: BIA"
+    website: https://www.bia.gov/
+    permit_types: [oil_gas_drilling]
+  - id: doi-blm
+    name: "DOI: BLM"
+    website: https://www.blm.gov/
+    permit_types: [oil_gas_drilling, mining, energy_facility_siting, film, special_event]
+  - id: doi-boem
+    name: "DOI: BOEM"
+    website: https://www.boem.gov/
+    permit_types: [energy_facility_siting, offshore_development_plan]
+  - id: doi-bsee
+    name: "DOI: BSEE"
+    website: https://www.bsee.gov/
+    permit_types: [oil_gas_drilling]
+  - id: doi-fws
+    name: "DOI: FWS"
+    website: https://www.fws.gov/
+    permit_types: [film, special_event, oil_gas_drilling, eagle_take_permit]
+  - id: doi-nps
+    name: "DOI: NPS"
+    website: https://www.nps.gov/
+    permit_types: [film, special_event]
+  - id: dot-faa
+    name: "DOT: FAA"
+    website: https://oeaaa.faa.gov/oeaaa/oe3a/main/
+    permit_types: [faa_obstruction]
+  - id: epa
+    name: EPA
+    website: https://www.epa.gov/
+    permit_types: [npdes_discharge, stormwater_construction, water_quality_401, air_construction, air_operating_title_v, hazardous_waste_rcra]
   - id: fcc
     name: FCC
-    website: https://www.fcc.gov/
-    permit_types: [wireless_license]
-# TODO: Research remaining federal agencies missing from the federal inventory.
+    website: https://data.fcc.gov/download/pub/uls/complete/
+    permit_types: [wireless_license, antenna_structure]
+  - id: ferc
+    name: FERC
+    website: https://data.ferc.gov/active-hydropower-projects/active-licenses/
+    permit_types: [energy_facility_siting]
+  - id: ferc-office-of-energy-projects
+    name: "FERC: Office of Energy Projects"
+    permit_types: [hydropower_license]
+  - id: nrc
+    name: NRC
+    permit_types: []
+  - id: nrc-office-of-new-reactors
+    name: "NRC: Office of New Reactors"
+    permit_types: [energy_facility_siting]
+  - id: nrc-office-of-nuclear-reactor-regulation
+    name: "NRC: Office of Nuclear Reactor Regulation"
+    permit_types: [energy_facility_siting]
+  - id: osmre
+    name: OSMRE
+    website: https://www.osmre.gov/
+    permit_types: [mining]
+  - id: ttb
+    name: TTB
+    website: https://www.ttb.gov/
+    permit_types: [alcohol_basic_permit]
+  - id: us-army-usace
+    name: "US Army: USACE"
+    permit_types: [wetlands_404]
+  - id: usda-fs
+    name: "USDA: FS"
+    website: https://www.fs.usda.gov/
+    permit_types: [film, mining, special_event]

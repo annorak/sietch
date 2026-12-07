@@ -506,6 +506,10 @@ def test_vendor_table_requires_actual_record_rows(records, expected, monkeypatch
         ("County of Lake", "Lake County", "county", True),
         ("City of San José", "San Jose City", "municipality", True),
         ("City of Example", "Example County", "municipality", False),
+        ("EPA", "US EPA", "federal_agency", True),
+        ("DOI: BOEM", "Bureau of Ocean Energy Management", "federal_agency", True),
+        ("DOI: BOEM", "Department of the Interior", "federal_agency", False),
+        ("EPA", "Illinois EPA", "federal_agency", False),
     ],
 )
 def test_scored_normalized_identity_avoids_prefix_and_kind_collisions(
@@ -940,6 +944,25 @@ def test_reviewed_bulk_validates_one_file_and_preserves_full_inventory(finder):
     assert result.verification.earliest_date is None
     assert fetch.calls == [(url, None)]
     assert fetch.request_policies == ["published_data"]
+
+
+@pytest.mark.parametrize("reviewed", [True, False])
+def test_direct_pdf_requires_reviewed_publisher_and_scope(reviewed):
+    declaration = bulk_task(
+        finder="operator-declaration" if reviewed else "finder-socrata-catalog"
+    )
+    url = BASE + "/signed-decision.pdf"
+    declaration.params["url"] = url
+    declaration.params["config"].update(format="pdf", urls=[url])
+    fetch = FixtureFetcher(
+        {url: fetched(url, b"%PDF-1.7\nSigned certification\n%%EOF", "application/pdf")}
+    )
+    result = VerifyConnector().run(declaration, fetch)
+    assert result.verification.status == ("verified" if reviewed else "needs_review")
+    assert fetch.calls == ([(url, None)] if reviewed else [])
+    if reviewed:
+        assert result.verification.earliest_date is None
+        assert fetch.request_policies == ["published_data"]
 
 
 @pytest.mark.parametrize(

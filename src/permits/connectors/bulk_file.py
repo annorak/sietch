@@ -19,7 +19,7 @@ from permits.fetch.fetcher import Fetcher
 from permits.fetch.validators import validate_bulk_file
 
 platform = "bulk_file"
-version = "2"
+version = "3"
 task_budgets = {"file": 6 * 60 * 60}
 
 
