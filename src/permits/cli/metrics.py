@@ -9,6 +9,7 @@ from prometheus_client import CollectorRegistry, make_wsgi_app
 from prometheus_client.core import GaugeMetricFamily
 from psycopg.types.json import Jsonb
 
+from permits.connectors.registry import disabled_platforms
 from permits.core.config import Settings
 from permits.iceberg.reconcile import Reconciliation
 
@@ -45,7 +46,7 @@ class OperationsCollector:
     def collect(self) -> Iterator[GaugeMetricFamily]:
         from permits.db.queue import CLAIMABLE_TASK_SQL
 
-        disabled = sorted(self.settings.disabled_platforms)
+        disabled = sorted(disabled_platforms(self.settings))
         with psycopg.connect(
             self.settings.database_url.get_secret_value(),
             connect_timeout=3,

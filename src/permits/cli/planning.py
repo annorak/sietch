@@ -8,7 +8,7 @@ from psycopg import Connection
 from psycopg.rows import class_row
 
 from permits.checks.tier1 import refresh_cells
-from permits.connectors.registry import build_registry
+from permits.connectors.registry import build_registry, disabled_platforms
 from permits.core.config import load_settings
 from permits.core.models import Source
 from permits.db.discovery import PLAN_FAILURE_PREFIX, PLANNING_HOLD_SQL
@@ -91,7 +91,7 @@ def plan_source(
         if source.issuer_id is None:
             raise ValueError(f"Use discovery scheduling for {source_id}")
         connector = build_registry().get(source.platform)
-        if connector is None and source.platform in load_settings().disabled_platforms:
+        if connector is None and source.platform in disabled_platforms(load_settings()):
             if mode == "initial":
                 return PlanResult()
             raise ValueError(f"Unsupported platform {source.platform}")

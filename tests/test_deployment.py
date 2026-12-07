@@ -30,7 +30,19 @@ def test_kustomize_workload_capacity(environment):
         capture_output=True,
         text=True,
     ).stdout
-    workloads = list(yaml.safe_load_all(rendered))
+    resources = list(yaml.safe_load_all(rendered))
+    config_maps = [
+        resource for resource in resources if resource["kind"] == "ConfigMap"
+    ]
+    assert len(config_maps) == 1
+    registry = config_maps[0]
+    registry_name = registry["metadata"]["name"]
+    assert re.fullmatch(r"permits-platforms-[a-z0-9]{10}", registry_name)
+    assert registry["metadata"]["namespace"] == f"permits-{environment}"
+    assert registry["data"] == {
+        "platforms.yaml": (ROOT / "config/platforms.yaml").read_text()
+    }
+    workloads = [resource for resource in resources if resource["kind"] != "ConfigMap"]
     assert len(workloads) == 8
     for workload in workloads:
         assert workload["metadata"]["namespace"] == f"permits-{environment}"
@@ -40,6 +52,15 @@ def test_kustomize_workload_capacity(environment):
             pod = spec["jobTemplate"]["spec"]["template"]["spec"]
         else:
             pod = spec["template"]["spec"]
+            assert {"name": "platforms", "configMap": {"name": registry_name}} in pod[
+                "volumes"
+            ]
+            assert {
+                "name": "platforms",
+                "mountPath": "/app/config/platforms.yaml",
+                "subPath": "platforms.yaml",
+                "readOnly": True,
+            } in pod["containers"][0]["volumeMounts"]
         assert {"name": "rds-ca", "configMap": {"name": "permits-rds-ca"}} in pod[
             "volumes"
         ]

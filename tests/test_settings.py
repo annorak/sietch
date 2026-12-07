@@ -4,10 +4,13 @@ from datetime import date
 from importlib import import_module
 
 import pytest
+import yaml
 from pydantic import ValidationError
 from typer.testing import CliRunner
 
 from permits.cli import app
+from permits.connectors.mock import MockConnector
+from permits.connectors.registry import build_registry, disabled_platforms
 from permits.core.config import Settings, load_settings
 
 
@@ -23,7 +26,7 @@ def test_local_defaults(monkeypatch):
     monkeypatch.setenv("ENVIRONMENT", "prod")
     settings = load_settings()
     assert settings.environment == "local"
-    assert not settings.disabled_platforms
+    assert not disabled_platforms(settings)
     assert settings.database_url.get_secret_value() == (
         "postgresql://permits:permits@127.0.0.1:5432/permits"
     )
@@ -100,6 +103,31 @@ def deployment_environment(monkeypatch):
 
 
 @pytest.mark.parametrize("environment", ["staging", "prod"])
+def test_new_vendor_without_receipts_runs_only_in_staging(
+    deployment_environment, monkeypatch, tmp_path, environment
+):
+    class NewVendor(MockConnector):
+        platform = "new_vendor"
+
+    monkeypatch.setenv("PERMITS_ENV", environment)
+    config = tmp_path / "config"
+    config.mkdir()
+    (config / "platforms.yaml").write_text(
+        yaml.safe_dump(
+            {
+                "new_vendor": {
+                    "kind": "vendor",
+                    "terms": {"status": "reviewed", "note": "Public search approved"},
+                    "receipts": [],
+                }
+            }
+        )
+    )
+    platforms = set(build_registry([NewVendor()]))
+    assert platforms == ({"new_vendor"} if environment == "staging" else set())
+
+
+@pytest.mark.parametrize("environment", ["staging", "prod"])
 def test_deployment_has_no_local_s3_endpoint(
     deployment_environment, monkeypatch, environment
 ):
@@ -107,9 +135,6 @@ def test_deployment_has_no_local_s3_endpoint(
     settings = load_settings()
     assert settings.environment == environment
     assert settings.s3_endpoint is None
-    assert settings.disabled_platforms == (
-        {"accela", "energov", "opengov"} if environment == "prod" else set()
-    )
     assert settings.iceberg_catalog == "glue"
     assert "secret" not in repr(settings)
 

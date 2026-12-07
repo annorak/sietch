@@ -665,7 +665,7 @@ Hand-written configuration lives in `config/` and changes only through reviewed 
 | `config/agencies/<CODE>.yaml` | Agencies found by research: one file per state, DC and territory, plus `US.yaml` for federal agencies the inventory misses (10.2) | Researchers |
 | `config/sources/federal.yaml` and `config/sources/states/<STATE>.yaml` | Sources we already know about, with the cells each covers. This is the F1 aggregation registry (10.4). | Engineers |
 | `config/fingerprints.yaml` | URL patterns and page markers for each platform (10.5) | Connector authors |
-| `config/platform_terms.yaml` | Each platform's terms of use, as reviewed (Appendix B.1) | Owner, with counsel |
+| `config/platforms.yaml` | Platform terms reviews and production acceptance evidence (Appendix B.1) | Connector authors and owner, with counsel for terms |
 | `config/records_laws.yaml` | Each state's public records law: deadlines, appeals, residency rules, fees (13.4) | Records coordinator |
 
 For F1, copy the [example source entry](config/sources/states/TEMPLATE.yaml.example) into the applicable federal or state file. Each file has a `sources` list. An entry requires a publishing `issuer_id`, a public `url`, a `platform`, a connector `config` mapping, and a nonempty list of `cells`. Each cell names its own `issuer_id` and `permit_type`. Put every reviewed service area for a publisher and URL in the same entry. Generate the referenced cells before scheduling discovery. The loader ignores files ending in `.example`.
@@ -1371,9 +1371,10 @@ Follow the [Phase 1 runbook](docs/phase1-notes.md) to ingest the seed files, val
 
 **Goal:** download everything from vendor permitting portals: Accela, EnerGov and OpenGov first, then the next platforms by source count from the discovery report.
 
-The three connectors are enabled in local and staging environments. Production
-collection is held until each connector saves a nonempty window on three distinct
-staging portals and all nine saved counts match the counts reported by the portals.
+Vendor connectors run in local and staging environments. Production enables each
+vendor once its registry entry records a completed terms review and three fresh
+staging smoke receipts for its connector version. Each receipt must reconcile a
+nonempty window on a distinct portal. [Recording staging receipts](docs/connectors/vendor-arena.md#staging-acceptance)
 
 **Extra steps for this wave**
 
@@ -1806,7 +1807,7 @@ This section is reviewed by counsel before we crawl at scale. It is not legal ad
 3. **Respect robots.txt** when crawling web pages, and follow the published terms of any API we use.
 4. **Never get around a barrier.** No CAPTCHA-solving services, no logins we aren't entitled to, no rotating IPs or residential proxies to dodge blocks, no fake user agents.
 5. **Stop when asked.** Pause immediately and reply within one business day.
-6. **Track terms of use.** Record the review status of each platform's terms in `config/platform_terms.yaml`. Counsel decides gray areas.
+6. **Track terms of use.** Record the review status of each platform's terms in `config/platforms.yaml`. Counsel decides gray areas.
 7. **Treat raw data as sensitive.** Permit records contain names, addresses and phone numbers. Access to the bucket is restricted, raw files are never published, and any future product applies a personal-data policy.
 8. **No plan sets by default.** Architectural drawings are only downloaded where approved, and never where copying is restricted (for example, California requires consent from the designer and the owner).
 9. **Never try to obtain confidential records.**
@@ -2074,7 +2075,7 @@ Thank you,
 - [ ] Passes the `verify-connector` suite against the mock portal.
 - [ ] Its fingerprint rule is added to `config/fingerprints.yaml`.
 - [ ] Live smoke test passed on 3 real sources in staging at the default rate.
-- [ ] Platform terms reviewed and recorded in `config/platform_terms.yaml`.
+- [ ] Platform terms reviewed and recorded in `config/platforms.yaml`. For a vendor, attach the three fresh staging receipts to its entry.
 - [ ] Code reviewed, `version` bumped, changelog updated.
 
 ### B.2 Source sign-off

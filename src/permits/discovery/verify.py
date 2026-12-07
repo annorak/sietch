@@ -9,21 +9,14 @@ from pathlib import Path
 from typing import ClassVar
 from urllib.parse import urlsplit
 
-from permits.connectors import (
-    accela,
-    arcgis,
-    bulk_file,
-    ckan,
-    directory_index,
-    energov,
-    html_table,
-    opengov,
-    pdf_listing,
-    socrata,
-)
+from permits.connectors import bulk_file, directory_index, html_table, pdf_listing
 from permits.connectors.base import Connector
-from permits.connectors.mock import MockConnector
-from permits.connectors.registry import LISTING_CONFIGS, parse_listing_config
+from permits.connectors.registry import (
+    COLLECTION_CONNECTORS,
+    LISTING_CONFIGS,
+    disabled_platforms,
+    parse_listing_config,
+)
 from permits.core.config import load_settings
 from permits.core.models import (
     Candidate,
@@ -152,7 +145,7 @@ def verify(
     candidate: Candidate, issuer: Issuer, connector: Connector, fetch: Fetcher
 ) -> ProbeResult:
     """Probe public access and independently compare the publisher identity."""
-    if connector.platform in load_settings().disabled_platforms:
+    if connector.platform in disabled_platforms(load_settings(), (connector,)):
         return ProbeResult(
             False,
             connector.platform,
@@ -189,19 +182,7 @@ class VerifyConnector:
         self._connectors: Mapping[str, Connector] = (
             connectors
             if connectors is not None
-            else {
-                "mock": MockConnector(),
-                "socrata": socrata,
-                "arcgis": arcgis,
-                "ckan": ckan,
-                "opengov": opengov,
-                "energov": energov,
-                "accela": accela,
-                "pdf_listing": pdf_listing,
-                "html_table": html_table,
-                "directory_index": directory_index,
-                "bulk_file": bulk_file,
-            }
+            else {connector.platform: connector for connector in COLLECTION_CONNECTORS}
         )
 
     def _disabled_platform(self, url: str, disabled: frozenset[str]) -> str | None:
@@ -342,7 +323,7 @@ class VerifyConnector:
             or parsed.password
         ):
             return self._decision("rejected", "Candidate is not a public HTTP URL")
-        disabled = load_settings().disabled_platforms
+        disabled = disabled_platforms(load_settings(), self._connectors.values())
         guess = task.params.get("platform_guess")
         unavailable = (
             guess

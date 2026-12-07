@@ -12,7 +12,7 @@ from permits.cli.planning import (
     plan_source,
     set_event_reason,
 )
-from permits.connectors.registry import build_registry
+from permits.connectors.registry import build_registry, disabled_platforms
 from permits.core.config import Settings, load_settings
 from permits.core.source_registry import RegistryEntry
 from permits.db.discovery import insert_candidates, verification_task, verifier_source
@@ -30,7 +30,7 @@ def plan_unplanned_sources(
         "AND s.platform <> ALL(%s::text[]) "
         "AND NOT EXISTS (SELECT 1 FROM tasks t WHERE t.source_id=s.source_id) "
         "ORDER BY s.source_id",
-        (sorted(settings.disabled_platforms),),
+        (sorted(disabled_platforms(settings)),),
     ) as sources:
         for platform, source_id in sources:
             result = plan_source(

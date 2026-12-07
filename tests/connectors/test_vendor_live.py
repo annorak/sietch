@@ -6,6 +6,7 @@ from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from functools import partial
+from pathlib import Path
 from threading import Event
 from urllib.parse import unquote, urlsplit
 from uuid import uuid4
@@ -21,6 +22,7 @@ from permits.connectors.registry import build_registry
 from permits.core import OPENGOV_PORTAL_SUFFIXES
 from permits.core.config import load_settings
 from permits.core.models import Outcome, Task
+from permits.core.platforms import VendorPlatform, load_platforms
 from permits.db.hosts import Hosts
 from permits.db.queue import Queue
 from permits.fetch.fetcher import open_fetcher
@@ -271,6 +273,7 @@ def _verify_archived_window(task, connector, records, read_body):
     assert evidence, "Replayed window read no archived portal data"
     return {
         "source_id": task.source_id,
+        "portal_identity": _portal_identity(task.source.platform, task.source.config),
         "connector_version": connector.version,
         "archived_connector_versions": sorted(
             {
@@ -290,7 +293,16 @@ def _verify_archived_window(task, connector, records, read_body):
 
 
 @pytest.mark.live
-@pytest.mark.parametrize("platform", ["accela", "energov", "opengov"])
+@pytest.mark.parametrize(
+    "platform",
+    [
+        platform
+        for platform, entry in load_platforms(
+            Path(__file__).resolve().parents[2] / "config/platforms.yaml"
+        ).items()
+        if isinstance(entry, VendorPlatform)
+    ],
+)
 @pytest.mark.parametrize("slot", [1, 2, 3])
 def test_saved_vendor_window(platform, slot, vendor_smoke_selection):
     requested = _task_ids(platform, os.environ)

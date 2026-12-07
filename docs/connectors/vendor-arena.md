@@ -63,15 +63,45 @@ remaining positive-recording requirement.
 
 ## Staging acceptance
 
-All three platforms passed the offline Appendix B checks. Run
-`uv run --locked python tests/verify_connector.py PLATFORM` to reproduce
-them. Staging acceptance is pending for all three. Each platform needs a
-persisted nonempty window on three distinct portals, with the saved count
-equal to the publisher's count. [Staging smoke tests](../../tests/README.md)
+Production admits each vendor independently. While a vendor awaits acceptance,
+its queued windows and detail tasks stay available. Local and staging workers
+can run the connector to collect evidence. The registry holds the current
+terms status and receipts for each platform. [Platform registry](../../config/platforms.yaml)
 
-Production holds Accela, EnerGov, and OpenGov behind the application’s
-release policy. Production workers leave queued vendor windows and detail
-tasks available for a later release. Local and staging workers can run the
-same connector versions now. Keep all three on the production hold until
-the nine fresh staging receipts are available, then remove the hold in a
-reviewed change.
+1. Run the staging gate for the connector version you intend to deploy. Set
+   `PERMITS_ENV=staging` and use the staging database, bucket, catalog and
+   crawler settings. Leave the vendor's task-ID overrides unset to select ready
+   work on three distinct agency portals. This command selects Accela.
+
+   ```sh
+   uv run --locked pytest -m live -q -s -rs tests/connectors/test_vendor_live.py -k accela
+   ```
+
+   Require three passing slots. Each must save a nonempty window with a count
+   matching the publisher's. [Gate setup and task selection](../../tests/README.md#phase-5-vendor-smoke-tests-in-staging)
+
+2. Copy each complete JSON receipt printed by that run into the vendor's
+   `receipts` list in `config/platforms.yaml`. Replace `receipts: []` with
+   `receipts:` and paste each JSON object on its own indented line, prefixed
+   with `- `. JSON objects are valid YAML. Use the three objects with
+   `"mode": "fresh_live"` and `"fresh_live_acceptance": true`. Each identifies
+   a distinct source and portal. Preserve the window, counts, versions,
+   timestamp and fetch IDs exactly as printed. When the connector version
+   changes, clear its previous receipts and collect three for the new version.
+
+3. Complete the platform terms review. Set `terms.status` to `reviewed` and
+   record the reviewed terms and any access restrictions in `terms.note`.
+   Validate the registry before submitting the config change for review.
+
+   ```sh
+   uv run --locked pytest -q tests/test_platforms.py
+   ```
+
+4. Deploy the reviewed registry with the production overlay and the current
+   image digests. Review the rendered diff, apply it, and wait for all worker
+   lanes to roll over to the new ConfigMap. To withdraw acceptance, clear the
+   vendor's receipts and roll out that registry change the same way.
+   [Worker deployment procedure](../RUNBOOK.md#deploy-the-collection-workers)
+
+All three original vendors passed the offline Appendix B checks. Reproduce
+them with `uv run --locked python tests/verify_connector.py PLATFORM`.

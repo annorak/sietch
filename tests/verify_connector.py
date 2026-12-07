@@ -8,9 +8,9 @@ from collections import defaultdict
 from pathlib import Path
 
 import pytest
-import yaml
 from test_import_rules import violations
 
+from permits.core.platforms import load_platforms
 from permits.discovery.fingerprints import load_fingerprints
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -30,7 +30,7 @@ CHECKS = {
     "interface": "Registered interface",
     "imports": "Connector imports",
     "fingerprints.yaml": "Fingerprint rule",
-    "platform_terms.yaml": "Platform terms entry",
+    "platforms.yaml": "Platform terms entry",
 }
 
 
@@ -63,12 +63,10 @@ def test_platform_fingerprint(connector_platform):
     assert connector_platform in load_fingerprints(ROOT / "config/fingerprints.yaml")
 
 
-@pytest.mark.connector_check("platform_terms.yaml")
+@pytest.mark.connector_check("platforms.yaml")
 def test_platform_terms(connector_platform):
-    with (ROOT / "config/platform_terms.yaml").open(encoding="utf-8") as stream:
-        entries = yaml.safe_load(stream)
-    status = entries[connector_platform]["status"]
-    assert isinstance(status, str) and status.strip()
+    entry = load_platforms(ROOT / "config/platforms.yaml")[connector_platform]
+    assert entry.terms is not None, "Record the platform's terms review status"
 
 
 class FixtureReport:

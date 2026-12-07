@@ -15,7 +15,7 @@ from prometheus_client import start_http_server
 from permits.checks.tier1 import run_tier1
 from permits.cli.discover import discovery_finders
 from permits.cli.planning import plan_source
-from permits.connectors.registry import build_registry, task_budgets
+from permits.connectors.registry import build_registry, disabled_platforms, task_budgets
 from permits.core.config import Settings
 from permits.core.models import Lane, Task
 from permits.db.discovery import BUILTIN_FINDER_PLATFORMS
@@ -46,6 +46,7 @@ def serve(settings: Settings, lane: Lane) -> None:
     log = structlog.get_logger()
     worker_id = f"{settings.worker_id}/{uuid4()}"
     connectors = build_registry()
+    disabled = disabled_platforms(settings)
     connect = partial(
         psycopg.connect,
         settings.database_url.get_secret_value(),
@@ -64,7 +65,7 @@ def serve(settings: Settings, lane: Lane) -> None:
                 task_budgets=task_budgets(connectors),
                 finder_budgets=settings.finder_budgets,
                 backfill_as_of=settings.backfill_as_of,
-                disabled_platforms=settings.disabled_platforms,
+                disabled_platforms=disabled,
                 on_source_verified=partial(plan_source, mode="initial"),
                 on_source_finished=partial(
                     run_tier1,
@@ -143,7 +144,7 @@ def serve(settings: Settings, lane: Lane) -> None:
             lane=lane,
             worker_id=worker_id,
             metrics_port=server.server_port,
-            disabled_platforms=sorted(settings.disabled_platforms),
+            disabled_platforms=sorted(disabled),
         )
         run_worker(
             lane,

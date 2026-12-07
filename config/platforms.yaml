@@ -1,0 +1,66 @@
+mock:
+  kind: mock
+  terms:
+    status: not_applicable
+    note: Synthetic in-process portal used for connector tests.
+  evidence: tests/mockportal/test_connector.py exercises the in-process permit search and export.
+bulk_file:
+  kind: file
+  terms:
+    status: pending_review
+    note: Review the publisher's download terms for each source before staging.
+  evidence: .audit/federal-source-downloads.csv records the EPA NPDES ZIP downloads and their fetch IDs.
+socrata:
+  kind: api
+  terms:
+    status: pending_review
+    note: Review the issuing portal's API terms and dataset license.
+  evidence: docs/connectors/socrata.md cites the SODA endpoints and paging rules exercised in tests/connectors/socrata/test_socrata.py.
+arcgis:
+  kind: api
+  terms:
+    status: pending_review
+    note: Review the layer's terms of use and attribution.
+  evidence: .audit/federal-source-downloads.csv records the FERC Projects_PublicView layer queries and their fetch IDs.
+ckan:
+  kind: api
+  terms:
+    status: pending_review
+    note: Review the package license and each resource publisher's terms.
+  evidence: docs/connectors/ckan.md cites the Action and DataStore APIs exercised in tests/connectors/ckan/test_connector.py.
+accela:
+  kind: vendor
+  terms:
+    status: pending_review
+    note: Check each agency's public Citizen Access search and download terms.
+  receipts: []
+energov:
+  kind: vendor
+  terms:
+    status: pending_review
+    note: Check the issuer's Citizen Self Service terms for anonymous search and export.
+  receipts: []
+opengov:
+  kind: vendor
+  terms:
+    status: pending_review
+    note: Respect the citizen portal's robots policy. The official Permitting and Licensing API requires a key and Record Read permission.
+  receipts: []
+pdf_listing:
+  kind: file
+  terms:
+    status: pending_review
+    note: Review the issuer's listing and linked report download terms.
+  evidence: .audit/federal-source-downloads.csv records EPA's water quality certification listing and the selected PDF downloads.
+html_table:
+  kind: file
+  terms:
+    status: pending_review
+    note: Review the issuer's terms for public table access and pagination.
+  evidence: .audit/federal-source-downloads.csv records EPA Region 10's issued air permit table.
+directory_index:
+  kind: file
+  terms:
+    status: pending_review
+    note: Review the archive publisher's access and file reuse terms.
+  evidence: tests/connectors/directory_index/test_directory_index.py verifies file coverage across generated directory trees.

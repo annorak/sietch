@@ -18,8 +18,23 @@ from permits.connectors import (
 from permits.connectors.base import Connector
 from permits.connectors.listing import ListingConfig, http_url
 from permits.connectors.mock import MockConnector
-from permits.core.config import load_settings
-from permits.core.models import Params
+from permits.core.config import Settings, load_settings
+from permits.core.models import BuiltinFinder, Params
+from permits.core.platforms import VendorPlatform, load_platforms
+
+COLLECTION_CONNECTORS: tuple[Connector, ...] = (
+    MockConnector(),
+    bulk_file,
+    socrata,
+    arcgis,
+    ckan,
+    accela,
+    energov,
+    opengov,
+    pdf_listing,
+    html_table,
+    directory_index,
+)
 
 LISTING_CONFIGS: dict[str, type[ListingConfig]] = {
     pdf_listing.platform: pdf_listing.PdfListingConfig,
@@ -45,31 +60,40 @@ def parse_listing_config(platform: str, url: str, params: Params) -> ListingConf
     return config
 
 
+def disabled_platforms(
+    settings: Settings, connectors: Iterable[Connector] = COLLECTION_CONNECTORS
+) -> frozenset[str]:
+    """Hold collection unless this image and its registry both accept the platform."""
+    if settings.environment != "prod":
+        return frozenset()
+    entries = load_platforms()
+    disabled = set(entries)
+    for connector in connectors:
+        name = connector.platform
+        if name in BuiltinFinder:
+            continue
+        entry = entries.get(name)
+        if (
+            entry is None
+            or isinstance(entry, VendorPlatform)
+            and not entry.accepts(connector.version)
+        ):
+            disabled.add(name)
+        else:
+            disabled.discard(name)
+    return frozenset(disabled)
+
+
 def build_registry(
     connectors: Iterable[Connector] | None = None,
 ) -> dict[str, Connector]:
     """Index supplied connectors and reject duplicate platform names at startup."""
     registry: dict[str, Connector] = {}
-    if connectors is None:
-        connectors = (
-            MockConnector(),
-            bulk_file,
-            socrata,
-            arcgis,
-            ckan,
-            accela,
-            energov,
-            opengov,
-            pdf_listing,
-            html_table,
-            directory_index,
-        )
-    disabled = load_settings().disabled_platforms
-    seen: set[str] = set()
-    for connector in connectors:
-        if connector.platform in seen:
+    for connector in COLLECTION_CONNECTORS if connectors is None else connectors:
+        if connector.platform in registry:
             raise ValueError(f"Duplicate connector platform: {connector.platform}")
-        seen.add(connector.platform)
-        if connector.platform not in disabled:
-            registry[connector.platform] = connector
-    return registry
+        registry[connector.platform] = connector
+    disabled = disabled_platforms(load_settings(), registry.values())
+    return {
+        name: connector for name, connector in registry.items() if name not in disabled
+    }

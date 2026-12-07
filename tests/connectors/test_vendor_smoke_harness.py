@@ -18,6 +18,8 @@ import pytest
 import test_vendor_live as smoke
 
 from permits.core.models import Outcome, Result
+from permits.core.platforms import VendorPlatform, load_platforms
+from permits.core.smoke_receipt import SmokeReceipt, validate_receipts
 from permits.db.queue import Queue
 from permits.fetch.errors import BrowserRequired, HostBusyError, RateLimitedError
 
@@ -120,7 +122,10 @@ def test_selection_rejects_same_source_and_wrong_vendor(make_task):
 def archived_window(make_task, open_portal):
     task = make_task(
         "energov",
-        {"url": "https://synthetic.example.gov/"},
+        {
+            "url": "https://synthetic.example.gov/",
+            "tenant_headers": {"Tyler-TenantUrl": "City"},
+        },
         kind="window",
         params={"from": "2020-01-01", "to": "2020-01-31", "module": "permit"},
         host="synthetic.example.gov",
@@ -171,9 +176,95 @@ def test_completed_window_evidence_replays_repeatedly_without_new_portal_request
     for _ in range(2):
         read = Mock(return_value=payload)
         evidence = smoke._verify_archived_window(task, connector, [record], read)
+        assert evidence.get("portal_identity") == ("synthetic.example.gov", "city")
         assert evidence["saved_count"] == evidence["expected_count"] == 2
         assert evidence["fetch_ids"] == [str(record.fetch_id)]
         read.assert_called_once_with(record.sha256)
+
+
+@pytest.fixture
+def fresh_receipt(archived_window):
+    task, connector, record, payload = archived_window
+    evidence = smoke._verify_archived_window(
+        task, connector, [record], lambda _: payload
+    )
+    return json.loads(
+        json.dumps(
+            {
+                "platform": task.source.platform,
+                "mode": "fresh_live",
+                "fresh_live_acceptance": True,
+                **evidence,
+            }
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"mode": "archive_recheck"},
+        {"fresh_live_acceptance": False},
+        {"fresh_live_acceptance": "true"},
+        {"window_task_id": True},
+        {"source_id": ""},
+        {"portal_identity": []},
+        {"portal_identity": ["synthetic.example.gov", "CITY"]},
+        {"portal_identity": ["synthetic.example.gov", ""]},
+        {"platform": "opengov", "portal_identity": ["opengov", ""]},
+        {"platform": "opengov", "portal_identity": ["other", "city"]},
+        {"saved_count": 0, "expected_count": 0},
+        {"expected_count": 1},
+        {"archived_connector_versions": ["previous-version"]},
+        {"window": {"to": "2020-01-01"}},
+        {"window": {"from": "2020-01-02", "to": "2020-01-01"}},
+        {"window": {"from": 0, "to": 0}},
+        {"fetch_ids": []},
+        {"fetch_ids": ["invalid"]},
+        {"latest_fetch_at": "2020-01-01T00:00:00"},
+        {"latest_fetch_at": 0},
+        {"pending_detail_specs": -1},
+    ],
+)
+def test_rejects_malformed_fresh_receipt(fresh_receipt, change):
+    with pytest.raises(ValueError):
+        SmokeReceipt.model_validate(fresh_receipt | change)
+
+
+def test_new_vendor_can_record_a_portal_on_its_own_domain(fresh_receipt):
+    platform = "new_vendor"
+    identity = smoke._portal_identity(platform, {"url": "https://agency.example.gov"})
+    receipt = SmokeReceipt.model_validate(
+        fresh_receipt | {"platform": platform, "portal_identity": identity}
+    )
+    assert receipt.portal_identity == ("agency.example.gov", "")
+    validate_receipts(platform, [receipt])
+
+
+@pytest.mark.parametrize(
+    "repeated", ["source_id", "portal_identity", "window_task_id", "fetch_ids"]
+)
+def test_receipts_must_identify_distinct_portals_tasks_and_fetches(
+    fresh_receipt, repeated
+):
+    second = fresh_receipt | {
+        "source_id": "another-source",
+        "portal_identity": ["another.example.gov", "county"],
+        "window_task_id": fresh_receipt["window_task_id"] + 1,
+        "fetch_ids": [str(uuid4())],
+    }
+    first = SmokeReceipt.model_validate(fresh_receipt)
+    validate_receipts(first.platform, [first, SmokeReceipt.model_validate(second)])
+    with pytest.raises(ValueError, match="distinct|duplicate"):
+        validate_receipts(
+            first.platform,
+            [
+                first,
+                SmokeReceipt.model_validate(
+                    second | {repeated: fresh_receipt[repeated]}
+                ),
+            ],
+        )
 
 
 @pytest.mark.parametrize(
@@ -324,7 +415,11 @@ def test_default_marker_deselects_live_vendor_gate():
         timeout=30,
     )
     assert result.returncode == 5
-    assert "9 deselected" in result.stdout
+    entries = load_platforms(
+        Path(smoke.__file__).resolve().parents[2] / "config/platforms.yaml"
+    )
+    vendors = sum(isinstance(entry, VendorPlatform) for entry in entries.values())
+    assert f"{3 * vendors} deselected" in result.stdout
 
 
 def test_no_ids_requests_automatic_staging_selection():

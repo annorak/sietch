@@ -1110,15 +1110,15 @@ def disabled_vendors(monkeypatch):
     """Exercise the shared policy without requiring production infrastructure."""
     from importlib import import_module
 
-    from permits.core.config import load_settings
-
-    settings = load_settings()
     policy = SimpleNamespace(
         disabled_platforms=frozenset({"accela", "energov", "opengov"}),
-        backfill_as_of=settings.backfill_as_of,
     )
+
+    def disabled(settings, connectors):
+        return policy.disabled_platforms.intersection(c.platform for c in connectors)
+
     for module in ("permits.discovery.verify", "permits.connectors.registry"):
-        monkeypatch.setattr(import_module(module), "load_settings", lambda: policy)
+        monkeypatch.setattr(import_module(module), "disabled_platforms", disabled)
     return policy
 
 

@@ -26,13 +26,16 @@ xdist, and keep selected ready windows available to this runner.
 Every positive result is verified by replaying this connector version against
 its ordinary fetch ledger and immutable raw objects. The reader checks SHA-256
 and byte length. Replay must reproduce the persisted positive saved, reported,
-and monthly counts. Output lists the source and window, filter bounds, counts,
+and monthly counts. Output lists the source, portal identity, window bounds, counts,
 evidence fetch IDs, capture time, and connector version. Freshly fetched evidence
 prints `mode=fresh_live` and `fresh_live_acceptance=true`. The fresh receipt uses
 only fetch IDs acknowledged by staging during that claim, selected again from
 the durable ledger. Earlier attempts cannot supply its response bodies. A replay,
 checksum, provenance, or count failure fails that slot immediately and is never
 hidden by trying a different candidate.
+
+After the three fresh runs pass for one vendor, record its receipts in the
+platform registry. [Recording staging receipts](../docs/connectors/vendor-arena.md#staging-acceptance)
 
 Explicit IDs may also select completed positive windows for a repeatable,
 read-only archive recheck without portal requests, queue resets, new tasks, or raw
