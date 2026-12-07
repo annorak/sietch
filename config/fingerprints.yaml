@@ -1,5 +1,12 @@
 mock:
   url_pattern: '^https?://portal\.test(?:[/:]|$)'
+etrakit:
+  # Verified anonymous permit searches at the default crawl rate.
+  # https://balh-trk.aspgov.com/eTRAKiT/Search/permit.aspx
+  # https://pine-trk.aspgov.com/eTRAKiT/Search/permit.aspx
+  # https://etrakit.clermontfl.org/ETRAKIT3/Search/permit.aspx
+  url_pattern: '^https?://[^/?#]+/etrakit3?(?:[/#?]|$)'
+  page_markers: ['App_Themes/Custom/Grid.TRAKiT.css']
 bulk_file:
   url_pattern: '^https?://[^/?#]+/[^?#]*\.(?:zip|csv|xlsx?)(?:[?#]|$)'
 opengov:

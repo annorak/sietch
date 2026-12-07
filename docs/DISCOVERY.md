@@ -35,7 +35,7 @@ Run `permits recall import recall.csv` to record findings. Use `permits recall e
 
 | Finder | Input and result |
 | --- | --- |
-| `finder-certificate-transparency` (F3a) | Queries crt.sh for the exact hostname of a reviewed OpenGov or EnerGov publication. It retains matching certificate IDs and the raw fetch. The run report records that wildcard certificates can hide a tenant. Shared Accela hosts cannot corroborate an agency path. |
+| `finder-certificate-transparency` (F3a) | Queries crt.sh for the exact hostname of a reviewed OpenGov, EnerGov or eTRAKiT publication. It retains matching certificate IDs and the raw fetch. A certificate corroborates the host only. Verification checks the permit search on that host. Wildcard certificates can hide a tenant. Shared Accela hosts cannot corroborate an agency path. |
 | `finder-common-crawl` (F3b) | Searches the two latest eligible Common Crawl collections under a reviewed publication URL. It freezes collection IDs in queued tasks and validates captured URLs against the reviewed tenant and path. Archive timestamps date the capture. Current access and permit coverage still require verification. |
 | `finder-website-crawl` (F4) | Starts at each registered issuer website and follows relevant links through depth two, with 50 pages per issuer crawl including the homepage. Each task saves its page evidence and the remaining frontier. External portal links, PDF listings and HTML permit tables enter ordinary verification. |
 

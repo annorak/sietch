@@ -19,7 +19,7 @@ completed tasks for a fresh automatic live run. Selection reads at most three
 candidates per source and 300 candidates per vendor. Each
 slot may inspect at most 32 candidates and split children before failing.
 
-Use `-k accela`, `-k energov`, or `-k opengov` to select one vendor. The ordinary
+Use `-k accela`, `-k energov`, `-k etrakit`, or `-k opengov` to select one vendor. The ordinary
 `-m 'not live'` suite deselects these tests. Run the staging gate serially, without
 xdist, and keep selected ready windows available to this runner.
 
@@ -65,6 +65,7 @@ not public tenant evidence.
 | --- | --- |
 | Accela | `PERMITS_LIVE_ACCELA_TASK_1`, `PERMITS_LIVE_ACCELA_TASK_2`, `PERMITS_LIVE_ACCELA_TASK_3` |
 | EnerGov | `PERMITS_LIVE_ENERGOV_TASK_1`, `PERMITS_LIVE_ENERGOV_TASK_2`, `PERMITS_LIVE_ENERGOV_TASK_3` |
+| eTRAKiT | `PERMITS_LIVE_ETRAKIT_TASK_1`, `PERMITS_LIVE_ETRAKIT_TASK_2`, `PERMITS_LIVE_ETRAKIT_TASK_3` |
 | OpenGov | `PERMITS_LIVE_OPENGOV_TASK_1`, `PERMITS_LIVE_OPENGOV_TASK_2`, `PERMITS_LIVE_OPENGOV_TASK_3` |
 
 Verification plans reviewed sources automatically. For existing active sources
@@ -78,7 +79,7 @@ SELECT s.platform, s.source_id, t.task_id, t.params, t.lane
 FROM tasks t
 JOIN sources s USING (source_id)
 JOIN hosts h ON h.host = t.host
-WHERE s.platform IN ('accela', 'energov', 'opengov')
+WHERE s.platform IN ('accela', 'energov', 'etrakit', 'opengov')
   AND s.status = 'active' AND t.status = 'ready' AND t.kind = 'window'
   AND t.attempts < t.max_attempts AND t.next_attempt_at <= now()
   AND NOT h.manual_hold

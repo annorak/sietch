@@ -193,7 +193,7 @@ class ArchiveFinder(PublicPermitIndex):
     platform = "finder-common-crawl"
     host = "index.commoncrawl.org"
     endpoint = "https://index.commoncrawl.org/collinfo.json"
-    version = "1"
+    version = "2"
     platforms = frozenset(
         {
             "accela",
@@ -202,6 +202,7 @@ class ArchiveFinder(PublicPermitIndex):
             "ckan",
             "directory_index",
             "energov",
+            "etrakit",
             "html_table",
             "opengov",
             "pdf_listing",

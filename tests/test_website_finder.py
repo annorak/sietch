@@ -16,6 +16,7 @@ from permits.core.discovery import FinderBudgetExceeded
 from permits.core.models import Fetched, Outcome, Params, Source, Task
 from permits.db.queue import Queue
 from permits.discovery.finders.website import MAX_PAGES, WebsiteCrawlFinder
+from permits.discovery.fingerprints import load_fingerprints
 from permits.discovery.issuers import Issuer
 from permits.fetch.errors import BlockedError, GoneError, ShapeError, TemporaryError
 from permits.fetch.fetcher import open_fetcher
@@ -178,6 +179,20 @@ def test_national_plan_retains_invalid_supplied_homepage_for_local_validation(we
     assert result.outcome is Outcome.BROKEN
     assert "homepage is not a public HTTP URL" in result.note
     fetch.get.assert_not_called()
+
+
+def test_official_link_discovers_etrakit():
+    portal = "https://pine-trk.aspgov.com/eTRAKiT/Search/permit.aspx"
+    worker = WebsiteCrawlFinder([issuer()], ["building"], load_fingerprints())
+    fetch = fetcher(
+        {
+            HOMEPAGE: f'<h1>Building permits</h1><a href="{portal}">Search building permits</a>'
+        }
+    )
+    result = worker.run(task(), fetch)
+    assert [(item.url, item.platform_guess) for item in result.candidates] == [
+        (portal, "etrakit")
+    ]
 
 
 def test_official_two_level_link_retains_exact_portal_and_page_provenance():

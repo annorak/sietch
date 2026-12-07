@@ -13,6 +13,7 @@ _POLICIES: dict[str, FetchPolicy] = {
     "ckan": "published_data",
     "directory_index": "crawl",
     "energov": "crawl",
+    "etrakit": "crawl",
     "html_table": "crawl",
     "mock": "crawl",
     "opengov": "crawl",

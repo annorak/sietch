@@ -79,8 +79,8 @@ def read_certificates(body: BinaryIO, hostname: str) -> CertificatePage:
 
 class CertificateFinder(PublicPermitIndex):
     platform = "finder-certificate-transparency"
-    platforms = frozenset({"opengov", "energov"})
-    version = "1"
+    platforms = frozenset({"opengov", "energov", "etrakit"})
+    version = "2"
     host = "crt.sh"
     endpoint = "https://crt.sh/"
     content_type = "application/json"

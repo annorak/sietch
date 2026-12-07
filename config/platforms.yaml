@@ -40,6 +40,18 @@ energov:
     status: pending_review
     note: Check the issuer's Citizen Self Service terms for anonymous search and export.
   receipts: []
+etrakit:
+  kind: vendor
+  terms:
+    status: reviewed
+    note: >-
+      Reviewed 2026-12-07. Bal Harbour Village (https://balh-trk.aspgov.com/eTRAKiT/)
+      and the Village of Pinecrest (https://pine-trk.aspgov.com/eTRAKiT/) disclaim
+      warranties on published data. Neither posted notice prohibits automated access
+      or charges for anonymous permit search and export. CentralSquare's corporate
+      website terms (https://www.centralsquare.com/terms-of-use) govern materials
+      on that site. Review the publishing agency's terms for each additional portal.
+  receipts: []
 opengov:
   kind: vendor
   terms:

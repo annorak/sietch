@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html><head><title>
+	eTRAKiT
+</title><link href="../App_Themes/Custom/Grid.TRAKiT.css" rel="stylesheet" type="text/css"/></head><body><form action="./permit.aspx" id="form1" method="post"><input id="__VIEWSTATE" name="__VIEWSTATE" type="hidden" value="fixture-result-VIEWSTATE"/><input id="__VIEWSTATEGENERATOR" name="__VIEWSTATEGENERATOR" type="hidden" value="fixture-result-VIEWSTATEGENERATOR"/><input id="ctl00_cplMain_rgSearchRslts_ClientState" name="ctl00_cplMain_rgSearchRslts_ClientState" type="hidden" value=""/><a href="permit.aspx" id="hlPermitSearch" title="Click here to Search Permits">Search Permit</a><h1>
+<span id="cplMain_lblSearchType"></span> Permit Search</h1><select class="appdd fleft" id="cplMain_ddSearchBy" name="ctl00$cplMain$ddSearchBy" title="Search Field">
+<option value="Permit_Main.PERMIT_NO">PERMIT NUMBER</option>
+<option value="Permit_Main.SITE_ADDR">ADDRESS</option>
+<option value="Permit_Main.STATUS">STATUS</option>
+<option selected="selected" value="Permit_Main.ISSUED">ISSUED DATE</option>
+<option value="Permit_Main.PERMITTYPE">TYPE</option>
+<option value="Permit_Main.PERMITSUBTYPE">SUBTYPE</option>
+<option value="Permit_Main.CONTRACTOR_NAME">CONTRACTOR</option>
+<option value="Permit_Main.SITE_APN">FOLIO</option>
+</select><select class="appdd fleft" id="cplMain_ddSearchOper" name="ctl00$cplMain$ddSearchOper" title="Search Operator">
+<option value="BEGINS WITH">Begins With</option>
+<option value="CONTAINS">Contains</option>
+<option selected="selected" value="EQUALS">Equals</option>
+<option value="AT LEAST">At Least</option>
+<option value="AT MOST">At Most</option>
+</select><input class="apptxt_140 fleft plain" id="cplMain_txtSearchString" name="ctl00$cplMain$txtSearchString" title="Search value" type="text" value="11/17/2025"/><input class="appbuttonalt marl5" id="ctl00_cplMain_btnSearch" name="ctl00$cplMain$btnSearch" onclick="javascript:__doPostBack('ctl00$cplMain$btnSearch','')" type="button" value="Search"/><span class="applabel_180_nomar_nofloat" id="cplMain_lblMoreResults" role="alert">Your search returned 19 total record(s).</span><input class="appbuttonalt marl5" id="cplMain_btnExportToExcel" name="ctl00$cplMain$btnExportToExcel" onclick="javascript:__doPostBack('ctl00$cplMain$btnExportToExcel','')" type="button" value="Export To Excel"/><div class="RadGrid RadGrid_TRAKiT_Grid greygradient padb30" id="ctl00_cplMain_rgSearchRslts" style="border-style:None;height:559px;width:720px;"><table align="Left" bgcolor="Transparent" cellpadding="2" cellspacing="1" class="rgMasterTable" id="ctl00_cplMain_rgSearchRslts_ctl00" style="table-layout:auto;empty-cells:show;" width="100%">
+<colgroup>
+<col/>
+<col/>
+<col/>
+<col/>
+<col/>
+<col/>
+<col/>
+<col/>
+<col style="display:none;"/>
+</colgroup>
+<thead>
+<tr>
+<th class="rgHeader appGridHeader" nowrap="nowrap" scope="col" style="text-align:left;" title="Sort by PERMIT NUMBER"><a href="javascript:__doPostBack('ctl00$cplMain$rgSearchRslts$ctl00$ctl02$ctl01$ctl00','')" onclick="Telerik.Web.UI.Grid.Sort($find('ctl00_cplMain_rgSearchRslts_ctl00'), 'PERMIT_NO'); return false;" title="Sort by PERMIT NUMBER">PERMIT NUMBER</a></th><th class="rgHeader appGridHeader" nowrap="nowrap" scope="col" style="text-align:left;" title="Sort by ISSUED DATE"><a href="javascript:__doPostBack('ctl00$cplMain$rgSearchRslts$ctl00$ctl02$ctl01$ctl01','')" onclick="Telerik.Web.UI.Grid.Sort($find('ctl00_cplMain_rgSearchRslts_ctl00'), 'ISSUED'); return false;" title="Sort by ISSUED DATE">ISSUED DATE</a></th><th class="rgHeader appGridHeader" nowrap="nowrap" scope="col" style="text-align:left;" title="Sort by Permit Type"><a href="javascript:__doPostBack('ctl00$cplMain$rgSearchRslts$ctl00$ctl02$ctl01$ctl02','')" onclick="Telerik.Web.UI.Grid.Sort($find('ctl00_cplMain_rgSearchRslts_ctl00'), 'PermitType'); return false;" title="Sort by Permit Type">Permit Type</a></th><th class="rgHeader appGridHeader" nowrap="nowrap" scope="col" style="text-align:left;" title="Sort by Permit Sub Type"><a href="javascript:__doPostBack('ctl00$cplMain$rgSearchRslts$ctl00$ctl02$ctl01$ctl03','')" onclick="Telerik.Web.UI.Grid.Sort($find('ctl00_cplMain_rgSearchRslts_ctl00'), 'PermitSubType'); return false;" title="Sort by Permit Sub Type">Permit Sub Type</a></th><th class="rgHeader appGridHeader" nowrap="nowrap" scope="col" style="text-align:left;" title="Sort by STATUS"><a href="javascript:__doPostBack('ctl00$cplMain$rgSearchRslts$ctl00$ctl02$ctl01$ctl04','')" onclick="Telerik.Web.UI.Grid.Sort($find('ctl00_cplMain_rgSearchRslts_ctl00'), 'STATUS'); return false;" title="Sort by STATUS">STATUS</a></th><th class="rgHeader appGridHeader" nowrap="nowrap" scope="col" style="text-align:left;" title="Sort by FOLIO"><a href="javascript:__doPostBack('ctl00$cplMain$rgSearchRslts$ctl00$ctl02$ctl01$ctl05','')" onclick="Telerik.Web.UI.Grid.Sort($find('ctl00_cplMain_rgSearchRslts_ctl00'), 'SITE_APN'); return false;" title="Sort by FOLIO">FOLIO</a></th><th class="rgHeader appGridHeader" nowrap="nowrap" scope="col" style="text-align:left;" title="Sort by ADDRESS"><a href="javascript:__doPostBack('ctl00$cplMain$rgSearchRslts$ctl00$ctl02$ctl01$ctl06','')" onclick="Telerik.Web.UI.Grid.Sort($find('ctl00_cplMain_rgSearchRslts_ctl00'), 'SITE_ADDR'); return false;" title="Sort by ADDRESS">ADDRESS</a></th><th class="rgHeader appGridHeader" nowrap="nowrap" scope="col" style="text-align:left;" title="Sort by CONTRACTOR"><a href="javascript:__doPostBack('ctl00$cplMain$rgSearchRslts$ctl00$ctl02$ctl01$ctl07','')" onclick="Telerik.Web.UI.Grid.Sort($find('ctl00_cplMain_rgSearchRslts_ctl00'), 'CONTRACTOR_NAME'); return false;" title="Sort by CONTRACTOR">CONTRACTOR</a></th><th class="rgHeader appGridHeader" nowrap="nowrap" scope="col" style="display:none;text-align:left;" title="Sort by RECORDID"><a href="javascript:__doPostBack('ctl00$cplMain$rgSearchRslts$ctl00$ctl02$ctl01$ctl08','')" onclick="Telerik.Web.UI.Grid.Sort($find('ctl00_cplMain_rgSearchRslts_ctl00'), 'RECORDID'); return false;" title="Sort by RECORDID">RECORDID</a></th>
+</tr>
+</thead><tbody>
+<tr class="rgRow" id="ctl00_cplMain_rgSearchRslts_ctl00__0" style="text-align:left;">
+<td>TEST-0001</td><td>11/17/2025</td><td>E_TENNIS COURT</td><td></td><td>FINALED</td><td>EXAMPLE-0001</td><td>1 Example Street</td><td>Example Builder 1</td><td style="display:none;">90001</td>
+</tr><tr class="rgAltRow" id="ctl00_cplMain_rgSearchRslts_ctl00__1" style="text-align:left;">
+<td>TEST-0002</td><td>11/17/2025</td><td>E_SWIMMING POOL</td><td>RESIDENTIAL</td><td>ACTIVE</td><td>EXAMPLE-0002</td><td>2 Example Street</td><td>Example Builder 2</td><td style="display:none;">90002</td>
+</tr><tr class="rgRow" id="ctl00_cplMain_rgSearchRslts_ctl00__2" style="text-align:left;">
+<td>TEST-0003</td><td>11/17/2025</td><td>E_FENCE</td><td>OTHER</td><td>FINALED</td><td>EXAMPLE-0003</td><td>3 Example Street</td><td>Example Builder 3</td><td style="display:none;">90003</td>
+</tr><tr class="rgAltRow" id="ctl00_cplMain_rgSearchRslts_ctl00__3" style="text-align:left;">
+<td>TEST-0004</td><td>11/17/2025</td><td>E_WINDOWSDOORS</td><td>RESIDENTIAL</td><td>FINALED</td><td>EXAMPLE-0004</td><td>4 Example Street</td><td>Example Builder 4</td><td style="display:none;">90004</td>
+</tr><tr class="rgRow" id="ctl00_cplMain_rgSearchRslts_ctl00__4" style="text-align:left;">
+<td>TEST-0005</td><td>11/17/2025</td><td>E_WINDOWSDOORS</td><td>RESIDENTIAL</td><td>FINALED</td><td>EXAMPLE-0005</td><td>5 Example Street</td><td>Example Builder 5</td><td style="display:none;">90005</td>
+</tr><tr class="rgAltRow" id="ctl00_cplMain_rgSearchRslts_ctl00__5" style="text-align:left;">
+<td>TEST-0006</td><td>11/17/2025</td><td>E_WINDOWSDOORS</td><td>RESIDENTIAL</td><td>FINALED</td><td>EXAMPLE-0006</td><td>6 Example Street</td><td>Example Builder 6</td><td style="display:none;">90006</td>
+</tr><tr class="rgRow" id="ctl00_cplMain_rgSearchRslts_ctl00__6" style="text-align:left;">
+<td>TEST-0007</td><td>11/17/2025</td><td>E_FENCE</td><td>OTHER</td><td>FINALED</td><td>EXAMPLE-0007</td><td>7 Example Street</td><td>Example Builder 7</td><td style="display:none;">90007</td>
+</tr><tr class="rgAltRow" id="ctl00_cplMain_rgSearchRslts_ctl00__7" style="text-align:left;">
+<td>TEST-0008</td><td>11/17/2025</td><td>E_ROOF</td><td>RESIDENTIAL</td><td>FINALED</td><td>EXAMPLE-0008</td><td>8 Example Street</td><td>Example Builder 8</td><td style="display:none;">90008</td>
+</tr><tr class="rgRow" id="ctl00_cplMain_rgSearchRslts_ctl00__8" style="text-align:left;">
+<td>TEST-0009</td><td>11/17/2025</td><td>E_WINDOWSDOORS</td><td>RESIDENTIAL</td><td>FINALED</td><td>EXAMPLE-0009</td><td>9 Example Street</td><td>Example Builder 9</td><td style="display:none;">90009</td>
+</tr><tr class="rgAltRow" id="ctl00_cplMain_rgSearchRslts_ctl00__9" style="text-align:left;">
+<td>TEST-0010</td><td>11/17/2025</td><td>E_SWIMMING POOL</td><td>RESIDENTIAL</td><td>FINALED</td><td>EXAMPLE-0010</td><td>10 Example Street</td><td>Example Builder 10</td><td style="display:none;">90010</td>
+</tr><tr class="rgRow" id="ctl00_cplMain_rgSearchRslts_ctl00__10" style="text-align:left;">
+<td>TEST-0011</td><td>11/17/2025</td><td>E_WINDOWSDOORS</td><td>RESIDENTIAL</td><td>FINALED</td><td>EXAMPLE-0011</td><td>11 Example Street</td><td>Example Builder 11</td><td style="display:none;">90011</td>
+</tr><tr class="rgAltRow" id="ctl00_cplMain_rgSearchRslts_ctl00__11" style="text-align:left;">
+<td>TEST-0012</td><td>11/17/2025</td><td>E_ROOF</td><td>RESIDENTIAL</td><td>FINALED</td><td>EXAMPLE-0012</td><td>12 Example Street</td><td>Example Builder 12</td><td style="display:none;">90012</td>
+</tr><tr class="rgRow" id="ctl00_cplMain_rgSearchRslts_ctl00__12" style="text-align:left;">
+<td>TEST-0013</td><td>11/17/2025</td><td>E_DEMOLITION</td><td>RESIDENTIAL</td><td>FINALED</td><td>EXAMPLE-0013</td><td>13 Example Street</td><td>Example Builder 13</td><td style="display:none;">90013</td>
+</tr><tr class="rgAltRow" id="ctl00_cplMain_rgSearchRslts_ctl00__13" style="text-align:left;">
+<td>TEST-0014</td><td>11/17/2025</td><td>E_ROOF</td><td>RESIDENTIAL</td><td>FINALED</td><td>EXAMPLE-0014</td><td>14 Example Street</td><td>Example Builder 14</td><td style="display:none;">90014</td>
+</tr><tr class="rgRow" id="ctl00_cplMain_rgSearchRslts_ctl00__14" style="text-align:left;">
+<td>TEST-0015</td><td>11/17/2025</td><td>E_ROOF</td><td>RESIDENTIAL</td><td>FINALED</td><td>EXAMPLE-0015</td><td>15 Example Street</td><td>Example Builder 15</td><td style="display:none;">90015</td>
+</tr><tr class="rgAltRow" id="ctl00_cplMain_rgSearchRslts_ctl00__15" style="text-align:left;">
+<td>TEST-0016</td><td>11/17/2025</td><td>E_ELECTRICAL</td><td>OTHER MISC ELEC</td><td>FINALED</td><td>EXAMPLE-0016</td><td>16 Example Street</td><td>Example Builder 16</td><td style="display:none;">90016</td>
+</tr><tr class="rgRow" id="ctl00_cplMain_rgSearchRslts_ctl00__16" style="text-align:left;">
+<td>TEST-0017</td><td>11/17/2025</td><td>E_ELECTRICAL</td><td>SWIMMING POOL SFR</td><td>ACTIVE</td><td>EXAMPLE-0017</td><td>17 Example Street</td><td>Example Builder 17</td><td style="display:none;">90017</td>
+</tr><tr class="rgAltRow" id="ctl00_cplMain_rgSearchRslts_ctl00__17" style="text-align:left;">
+<td>TEST-0018</td><td>11/17/2025</td><td>E_ELECTRICAL</td><td>TEMP POWER FOR CONST</td><td>FINALED</td><td>EXAMPLE-0018</td><td>18 Example Street</td><td>Example Builder 18</td><td style="display:none;">90018</td>
+</tr><tr class="rgRow" id="ctl00_cplMain_rgSearchRslts_ctl00__18" style="text-align:left;">
+<td>TEST-0019</td><td>11/17/2025</td><td>ALTERATION</td><td>RESIDENTIAL</td><td>FINALED</td><td>EXAMPLE-0019</td><td>19 Example Street</td><td>Example Builder 19</td><td style="display:none;">90019</td>
+</tr>
+</tbody>
+</table></div><span id="lblDisclaimerFooter"><div style="text-align: center;"><span style="font-size: x-small;">The Village of Pinecrest, Florida makes every effort to produce and publish the most current and accurate information possible. No warranties, expressed or implied, are provided for the data herein, its use, or its interpretation. Utilization of this website indicates understanding and acceptance of this statement.</span></div></span><a class="crwbadge" href="https://centralsquare.com/">Powered by CentralSquare Technologies</a></form></body></html>

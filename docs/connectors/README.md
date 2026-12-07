@@ -12,6 +12,7 @@ Set scope when creating a task. A source task answers for the whole publication.
 | `socrata` | Initial `window` over the source's configured date range | Split `window` children and the counted `export` child |
 | `arcgis` | Initial `snapshot` or `window` over the configured layer | Each `snapshot` or `window` child with an object-ID range |
 | `accela`, `energov`, `opengov` | None in the collection plan | Each module's monthly `window`, each smaller split `window`, and each `detail` record |
+| [`etrakit`](etrakit.md) | None in the collection plan | Each daily issue-date `window`, permit `detail`, and attachment `file` |
 | `mock` | Initial `window` over the configured range | Each split `window` |
 | `finder-socrata-catalog`, `finder-arcgis-online`, `finder-arcgis-hub`, `finder-data-gov` | None | Initial `catalog_search`, narrowed `issuer_search`, and all cursor continuations of either kind |
 | `finder-registry` | None | Each `registry_entry` and `issuer_search` |

@@ -13,7 +13,9 @@ import pytest
 from permits.core.discovery import FinderBudgetExceeded
 from permits.core.models import Outcome, Source, Task
 from permits.core.source_registry import RegistryEntry
+from permits.discovery.finders.archive import ArchiveFinder
 from permits.discovery.finders.certificates import CertificateFinder
+from permits.discovery.fingerprints import load_fingerprints
 from permits.fetch.errors import BlockedError, RateLimitedError
 from permits.fetch.validators import check_content_type
 
@@ -85,6 +87,17 @@ def fixture_fetch(document=CRT_RESPONSE, *, content_type="application/json"):
 
     fetch.get.side_effect = get
     return fetch
+
+
+@pytest.mark.parametrize("finder_class", [CertificateFinder, ArchiveFinder])
+def test_index_plans_reviewed_etrakit_publication(finder_class):
+    entry = reviewed_entry(
+        platform="etrakit", url="https://balh-trk.aspgov.com/eTRAKiT/"
+    )
+    finder = finder_class([entry], load_fingerprints())
+    (spec,) = finder.plan(Mock(spec=Source))
+    assert spec.kind == "index_publication"
+    assert spec.params["publication"]["url"] == entry.url
 
 
 def run(document=CRT_RESPONSE, **fetch_options):
