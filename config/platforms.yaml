@@ -52,6 +52,45 @@ etrakit:
       website terms (https://www.centralsquare.com/terms-of-use) govern materials
       on that site. Review the publishing agency's terms for each additional portal.
   receipts: []
+iworq:
+  kind: vendor_review
+  terms:
+    status: pending_review
+    note: >-
+      Checked 2026-12-07. Fort Myers Beach and Panama City Beach link to public permit
+      searches that presented a bot challenge. Washington County's entry returned HTTP
+      202 with no search form. The vendor describes public lookup but the applicable
+      portal terms and an anonymous export remain unverified. See docs/connectors/iworq.md
+      and https://iworq.com/portal-home/.
+citizenserve:
+  kind: vendor_review
+  terms:
+    status: pending_review
+    note: >-
+      Checked 2026-12-07. The September 9, 2026 terms require written authorization
+      for automated access to the public website and subscription services. They refer
+      portal users to separate terms. Authorization for portal collection remains unresolved.
+      Cocoa and Baldwin County returned verification pages. See docs/connectors/citizenserve.md
+      and https://www3.citizenserve.com/Portal/TermsofUse.pdf.
+mygovernmentonline:
+  kind: vendor_review
+  terms:
+    status: pending_review
+    note: >-
+      Checked 2026-12-07. Rockville and San Marcos require accounts for permit reporting.
+      Indian River County's linked report did not initialize in the crawl browser.
+      Its anonymous access and applicable portal terms remain unverified. See
+      docs/connectors/mygovernmentonline.md and https://sanmarcostx.gov/1311/Reports.
+bsaonline:
+  kind: vendor_review
+  terms:
+    status: reviewed
+    note: >-
+      Reviewed 2026-12-07. BS&A expressly prohibits scraping records made available
+      by or through bsaonline.com using bots, scripts or other automated processes.
+      This prohibition also applies to municipality-funded public lookups. Stop
+      automated collection from this service. See docs/connectors/bsaonline.md
+      and https://bsaonline.com/TermsOfUse.
 opengov:
   kind: vendor
   terms:

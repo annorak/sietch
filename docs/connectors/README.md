@@ -22,3 +22,7 @@ Set scope when creating a task. A source task answers for the whole publication.
 Socrata keeps the root count as the expected total. A paginated export can split into two nonoverlapping date windows. For an indivisible day or an exactly full page, one export item retains the count and validates the entire ordered response, including the final short or empty page. ArcGIS splits multi-page layer reads into disjoint object-ID ranges using the layer's validated ID inventory. Tier 1 compares the children's counts with the original count. Each vendor module window validates its pages and count together inside its item task.
 
 A dead item retains its original failure for coverage review. Ten consecutive terminal item failures of the same kind stop the source. See [project §9.3](../../PROJECT.md#93-what-the-framework-does-with-each-outcome) for the queue policy.
+
+## Platforms awaiting a collection path
+
+The platform registry uses `kind: vendor_review` to record access findings for platforms without a runnable connector. These entries have no staging receipts. Agency links can still identify a discovery candidate for review. [iWorQ](iworq.md) · [Citizenserve](citizenserve.md) · [MyGovernmentOnline](mygovernmentonline.md) · [BS&A Online](bsaonline.md)

@@ -39,6 +39,13 @@ class VendorPlatform(BaseModel):
         )
 
 
+class VendorAccessReview(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["vendor_review"]
+    terms: TermsReview
+
+
 class EstablishedPlatform(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -48,7 +55,8 @@ class EstablishedPlatform(BaseModel):
 
 
 PlatformEntry = Annotated[
-    VendorPlatform | EstablishedPlatform, Field(discriminator="kind")
+    VendorPlatform | VendorAccessReview | EstablishedPlatform,
+    Field(discriminator="kind"),
 ]
 _PLATFORMS = TypeAdapter(dict[PlatformName, PlatformEntry])
 

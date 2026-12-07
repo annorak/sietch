@@ -7,6 +7,26 @@ etrakit:
   # https://etrakit.clermontfl.org/ETRAKIT3/Search/permit.aspx
   url_pattern: '^https?://[^/?#]+/etrakit3?(?:[/#?]|$)'
   page_markers: ['App_Themes/Custom/Grid.TRAKiT.css']
+iworq:
+  # Reviewed public portal path family; identify the tenant link without visiting it.
+  # https://portal.iworq.net/FORTMYERSBEACH/permits/600
+  # https://panamacitybeach.portal.iworq.net/PANAMACITYBEACH/permits/602
+  url_pattern: '^https?://(?:[a-z0-9-]+\.)?portal\.iworq\.net/[a-z0-9_-]+/permits/[0-9]+/?(?:[?#]|$)'
+citizenserve:
+  # Public portal controller routes; installation IDs and actions are required.
+  # https://www6.citizenserve.com/Portal/PortalController?Action=showHomePage&ctzPagePrefix=Portal_&installationID=331
+  # https://www.citizenserve.com/Portal/PortalController?Action=showPortalReports&installationID=363
+  url_pattern: '^https?://www[0-9]*\.citizenserve\.com/Portal/PortalController\?(?=(?:[^#]*&)?installationID=[0-9]+(?:&|#|$))(?=(?:[^#]*&)?Action=(?:showHomePage|showPortalReports)(?:&|#|$))[^#]+(?:#[^\s]*)?$'
+mygovernmentonline:
+  # Issuer-linked reporting routes carry a jurisdiction ID in the path or query.
+  # https://www.mgoconnect.org/cp/advanced-reporting/228/178?report=General+Permit+Search
+  # https://www.mgoconnect.org/cp/custom-reports?JID=43
+  url_pattern: '^https?://www\.mgoconnect\.org/cp/(?:advanced-reporting/[0-9]+/[0-9]+(?:\?[^#]*)?|custom-reports\?JID=[0-9]+)(?:#[^\s]*)?$'
+bsaonline:
+  # Public municipality home route; a numeric municipality UID is required.
+  # https://bsaonline.com/Home/MunicipalityHome?uid=728
+  # https://bsaonline.com/Home/MunicipalityHome?uid=804
+  url_pattern: '^https?://bsaonline\.com/Home/MunicipalityHome\?(?=(?:[^#]*&)?uid=[0-9]+(?:&|#|$))[^#]+(?:#[^\s]*)?$'
 bulk_file:
   url_pattern: '^https?://[^/?#]+/[^?#]*\.(?:zip|csv|xlsx?)(?:[?#]|$)'
 opengov:

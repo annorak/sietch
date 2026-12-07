@@ -35,6 +35,14 @@ DOCUMENT_TYPES = {
     ".xlsx": {"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"},
     ".zip": {"application/zip", "application/x-zip-compressed"},
 }
+EXACT_URL_PLATFORMS = frozenset(
+    {
+        "iworq",
+        "citizenserve",
+        "mygovernmentonline",
+        "bsaonline",
+    }
+)
 
 
 def _integer(value: object, minimum: int = 0) -> int:
@@ -193,7 +201,7 @@ class ArchiveFinder(PublicPermitIndex):
     platform = "finder-common-crawl"
     host = "index.commoncrawl.org"
     endpoint = "https://index.commoncrawl.org/collinfo.json"
-    version = "2"
+    version = "3"
     platforms = frozenset(
         {
             "accela",
@@ -207,6 +215,7 @@ class ArchiveFinder(PublicPermitIndex):
             "opengov",
             "pdf_listing",
             "socrata",
+            *EXACT_URL_PLATFORMS,
         }
     )
 
@@ -245,9 +254,12 @@ class ArchiveFinder(PublicPermitIndex):
         if not isinstance(collection, str) or not COLLECTION_ID.fullmatch(collection):
             raise ShapeError("Invalid Common Crawl continuation collection")
         endpoint = f"https://{self.host}/{collection}-index"
+        publication_url = entry.url.split("#", 1)[0]
+        exact_url = entry.platform in EXACT_URL_PLATFORMS
+        reviewed_capture_url = publication_url if exact_url else entry.url
         query: Params = {
-            "url": entry.url.split("#", 1)[0],
-            "matchType": "prefix",
+            "url": publication_url,
+            "matchType": "exact" if exact_url else "prefix",
             "output": "json",
             "pageSize": 1,
         }
@@ -283,11 +295,13 @@ class ArchiveFinder(PublicPermitIndex):
                 counts["non_success_capture"] += 1
                 continue
             url = cast(str, row["url"])
-            if not _within_publication(url, entry.url):
+            if (exact_url and url != reviewed_capture_url) or not _within_publication(
+                url, entry.url
+            ):
                 counts["outside_publication"] += 1
                 continue
             mime = row.get("mime-detected", row.get("mime", ""))
-            if url != entry.url and (
+            if url != reviewed_capture_url and (
                 not isinstance(mime, str) or not _permit_publication(url, mime)
             ):
                 counts["not_permit_publication"] += 1
@@ -313,9 +327,12 @@ class ArchiveFinder(PublicPermitIndex):
                     urlsplit(entry.url).path.strip("/").split("/")[0]
                 )
             candidate = self.observation(
-                entry, evidence, [response.final_url, url], url=url
+                entry,
+                evidence,
+                [response.final_url, url],
+                url=entry.url if exact_url else url,
             )
-            if url != entry.url:
+            if url != reviewed_capture_url:
                 candidate = replace(
                     candidate,
                     config={

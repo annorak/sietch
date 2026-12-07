@@ -11,6 +11,7 @@ import pytest
 from permits.core.models import Fetched, Outcome, Source, Task
 from permits.core.source_registry import RegistryEntry
 from permits.discovery.finders.archive import MAX_PAGES, ArchiveFinder
+from permits.discovery.fingerprints import load_fingerprints
 from permits.fetch.errors import BlockedError, GoneError, RateLimitedError
 from permits.fetch.validators import ValidateNotFound, check_content_type
 
@@ -206,6 +207,43 @@ def test_capture_urls_and_reviewed_service_area_are_preserved(finder, entry):
     (continuation,) = result.next_tasks
     assert continuation.params["page"] == 1 and continuation.params["pages"] == 2
     assert fetch.get.call_args.kwargs["params"]["page"] == 0
+
+
+def test_review_only_vendor_link_uses_exact_cdx_query_and_preserves_fragment_attribution():
+    publication_url = "https://portal.iworq.net/FORTMYERSBEACH/permits/600#record"
+    capture_url = publication_url.split("#", 1)[0]
+    entry = RegistryEntry(
+        issuer_id="fort-myers-beach",
+        platform="iworq",
+        url=publication_url,
+        config={},
+        cells=[{"issuer_id": "fort-myers-beach", "permit_type": "building"}],
+    )
+    finder = ArchiveFinder([entry], load_fingerprints())
+    fetch = fetcher(
+        rows(
+            capture(capture_url),
+            capture(capture_url + "/documents/1", mime="application/pdf"),
+        )
+    )
+    result = finder.run(task(entry, collection=COLLECTION, pages=1, page=0), fetch)
+    assert result.outcome == Outcome.DONE
+    assert fetch.get.call_args.args == (
+        f"https://index.commoncrawl.org/{COLLECTION}-index",
+    )
+    assert fetch.get.call_args.kwargs["params"] == {
+        "url": capture_url,
+        "matchType": "exact",
+        "output": "json",
+        "pageSize": 1,
+        "page": 0,
+    }
+    (candidate,) = result.candidates
+    assert candidate.url == publication_url
+    assert candidate.issuer_id == entry.issuer_id
+    assert candidate.cells == [(entry.issuer_id, "building")]
+    assert candidate.config["discovery_evidence"]["capture"]["url"] == capture_url
+    assert result.finder_report["counts"]["outside_publication"] == 1
 
 
 @pytest.mark.parametrize(

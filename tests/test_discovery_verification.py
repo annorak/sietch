@@ -136,16 +136,84 @@ def task(**params):
             "arcgis",
         ),
         ("https://catalog.data.gov/api/3/action/package_search?q=permits", "ckan"),
+        (
+            "https://portal.iworq.net/FORTMYERSBEACH/permits/600",
+            "iworq",
+        ),
+        (
+            "https://www6.citizenserve.com/Portal/PortalController?Action=showHomePage&ctzPagePrefix=Portal_&installationID=331",
+            "citizenserve",
+        ),
+        (
+            "https://www.citizenserve.com/Portal/PortalController?installationID=165&Action=showPortalReports",
+            "citizenserve",
+        ),
+        (
+            "https://www.mgoconnect.org/cp/advanced-reporting/228/178?report=General+Permit+Search",
+            "mygovernmentonline",
+        ),
+        (
+            "https://bsaonline.com/Home/MunicipalityHome?uid=728",
+            "bsaonline",
+        ),
+        (
+            "https://bsaonline.com/Home/MunicipalityHome?uid=804",
+            "bsaonline",
+        ),
         ("http://portal.test/", "mock"),
         ("https://bournema.viewpointcloud.com.attacker.test/", None),
         ("https://example.portal.opengov.com.attacker.test/", None),
         ("https://example.workflow.opengov.com/", None),
         ("https://aca-prod.accela.com.attacker.test/MANTECA", None),
+        ("https://portal.iworq.net.attacker.test/ACME/permits/1", None),
+        ("https://portal.iworq.net/ACME/permits/login", None),
+        (
+            "https://www6.citizenserve.com/Portal/PortalController?Action=showHomePage&ctzPagePrefix=Portal_&installationID=x",
+            None,
+        ),
+        (
+            "https://www.citizenserve.com/Portal/PortalController?installationID=12&Action=login",
+            None,
+        ),
+        ("https://www.mgoconnect.org/cp/advanced-reporting/12/login", None),
+        ("https://www.mgoconnect.org/cp/custom-reports?JID=43", "mygovernmentonline"),
+        ("https://www.mgoconnect.org/cp/custom-reports", None),
+        ("https://www.mgoconnect.org/cp/portal", None),
+        ("https://www.mgoconnect.org.attacker.test/cp/advanced-reporting/12/34", None),
+        ("https://bsaonline.com/Home/MunicipalityHome?uid=not-a-number", None),
+        ("https://bsaonline.com.attacker.test/Home/MunicipalityHome?uid=123", None),
         ("https://example.gov/resource/anything.json", None),
     ],
 )
 def test_reviewed_fingerprints_on_real_url_shapes(url, expected):
     assert match_platform(url, None, load_fingerprints()) == expected
+
+
+@pytest.mark.parametrize(
+    ("url", "platform"),
+    [
+        ("https://www.mgoconnect.org/cp/custom-reports?JID=43", "mygovernmentonline"),
+        ("https://portal.iworq.net/FORTMYERSBEACH/permits/600", "iworq"),
+        (
+            "https://www6.citizenserve.com/Portal/PortalController?Action=showHomePage&ctzPagePrefix=Portal_&installationID=331",
+            "citizenserve",
+        ),
+        (
+            "https://www.mgoconnect.org/cp/advanced-reporting/228/178?report=General+Permit+Search",
+            "mygovernmentonline",
+        ),
+        (
+            "https://bsaonline.com/Home/MunicipalityHome?uid=728",
+            "bsaonline",
+        ),
+    ],
+)
+def test_vendor_review_candidates_do_not_request_the_vendor(url, platform):
+    fetch = FixtureFetcher({})
+    result = VerifyConnector().run(task(url=url, platform_guess=platform), fetch)
+    assert result.verification.status == "needs_review"
+    assert result.verification.platform == platform
+    assert fetch.calls == []
 
 
 def test_pdf_fingerprint_requires_three_permit_links_and_preserves_stream():

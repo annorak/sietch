@@ -135,7 +135,7 @@ def _label(anchor: Tag) -> str:
 
 class WebsiteCrawlFinder(Finder):
     platform = "finder-website-crawl"
-    version = "1"
+    version = "2"
     host = "localhost"
 
     def __init__(

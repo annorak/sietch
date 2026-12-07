@@ -14,14 +14,18 @@ from permits.connectors.registry import (
     disabled_platforms,
 )
 from permits.core.config import load_settings
-from permits.core.platforms import VendorPlatform, load_platforms
+from permits.core.platforms import VendorAccessReview, VendorPlatform, load_platforms
 
 REGISTRY = Path(__file__).resolve().parents[1] / "config/platforms.yaml"
 
 
 def test_checked_in_platform_registry_covers_registered_connectors():
     entries = load_platforms(REGISTRY)
-    assert set(entries) == {connector.platform for connector in COLLECTION_CONNECTORS}
+    assert {
+        name
+        for name, entry in entries.items()
+        if not isinstance(entry, VendorAccessReview)
+    } == {connector.platform for connector in COLLECTION_CONNECTORS}
     for connector in COLLECTION_CONNECTORS:
         entry = entries[connector.platform]
         if isinstance(entry, VendorPlatform):
@@ -100,3 +104,75 @@ def test_registry_rejects_malformed_receipts_before_activation(tmp_path):
     )
     with pytest.raises(ValidationError, match="Saved count"):
         load_platforms(path)
+
+
+@pytest.mark.parametrize("extra", [{"receipts": []}, {"connector": "accela"}])
+def test_vendor_access_review_rejects_activation_fields(extra):
+    with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+        VendorAccessReview.model_validate(
+            {
+                "kind": "vendor_review",
+                "terms": {"status": "reviewed", "note": "Public search requires login"},
+                **extra,
+            }
+        )
+
+
+@pytest.mark.parametrize("status", ["reviewed", "pending_review"])
+@pytest.mark.parametrize("environment", ["local", "staging", "prod"])
+def test_vendor_access_review_never_enables_a_matching_connector(
+    monkeypatch, tmp_path, status, environment
+):
+    path = tmp_path / "platforms.yaml"
+    entries = yaml.safe_load(REGISTRY.read_text())
+    entries["accela"] = {
+        "kind": "vendor_review",
+        "terms": {"status": status, "note": "Pre-implementation public access review"},
+    }
+    path.write_text(yaml.safe_dump(entries))
+    reviewed = load_platforms(path)
+    assert isinstance(reviewed["accela"], VendorAccessReview)
+    settings = load_settings().model_copy(update={"environment": environment})
+    monkeypatch.setattr("permits.connectors.registry.load_settings", lambda: settings)
+    monkeypatch.setattr("permits.connectors.registry.load_platforms", lambda: reviewed)
+    assert "accela" in disabled_platforms(settings, [accela, bulk_file])
+    assert build_registry([accela, bulk_file]) == {"bulk_file": bulk_file}
+
+
+@pytest.mark.parametrize("environment", ["local", "staging"])
+def test_ordinary_unaccepted_vendor_remains_runnable(monkeypatch, environment):
+    settings = load_settings().model_copy(update={"environment": environment})
+    entries = {"accela": VendorPlatform(kind="vendor")}
+    monkeypatch.setattr("permits.connectors.registry.load_settings", lambda: settings)
+    monkeypatch.setattr("permits.connectors.registry.load_platforms", lambda: entries)
+    assert disabled_platforms(settings, [accela]) == frozenset()
+    assert build_registry([accela]) == {"accela": accela}
+
+
+@pytest.mark.parametrize("environment", ["local", "staging", "prod"])
+def test_missing_registry_allowed_only_outside_production(
+    monkeypatch, tmp_path, environment
+):
+    monkeypatch.chdir(tmp_path)
+    settings = load_settings().model_copy(update={"environment": environment})
+    monkeypatch.setattr("permits.connectors.registry.load_settings", lambda: settings)
+    if environment == "prod":
+        with pytest.raises(FileNotFoundError):
+            build_registry([accela])
+    else:
+        assert disabled_platforms(settings, [accela]) == frozenset()
+        assert build_registry([accela]) == {"accela": accela}
+
+
+@pytest.mark.parametrize("environment", ["local", "staging", "prod"])
+def test_malformed_existing_registry_fails_in_every_environment(
+    monkeypatch, tmp_path, environment
+):
+    monkeypatch.chdir(tmp_path)
+    path = Path("config/platforms.yaml")
+    path.parent.mkdir()
+    path.write_text("accela: {kind: unknown}\n")
+    settings = load_settings().model_copy(update={"environment": environment})
+    monkeypatch.setattr("permits.connectors.registry.load_settings", lambda: settings)
+    with pytest.raises(ValidationError):
+        build_registry([accela])

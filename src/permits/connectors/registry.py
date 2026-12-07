@@ -21,7 +21,7 @@ from permits.connectors.listing import ListingConfig, http_url
 from permits.connectors.mock import MockConnector
 from permits.core.config import Settings, load_settings
 from permits.core.models import BuiltinFinder, Params
-from permits.core.platforms import VendorPlatform, load_platforms
+from permits.core.platforms import VendorAccessReview, VendorPlatform, load_platforms
 
 COLLECTION_CONNECTORS: tuple[Connector, ...] = (
     MockConnector(),
@@ -66,9 +66,18 @@ def disabled_platforms(
     settings: Settings, connectors: Iterable[Connector] = COLLECTION_CONNECTORS
 ) -> frozenset[str]:
     """Hold collection unless this image and its registry both accept the platform."""
-    if settings.environment != "prod":
+    try:
+        entries = load_platforms()
+    except FileNotFoundError:
+        if settings.environment == "prod":
+            raise
         return frozenset()
-    entries = load_platforms()
+    if settings.environment != "prod":
+        return frozenset(
+            name
+            for name, entry in entries.items()
+            if isinstance(entry, VendorAccessReview)
+        )
     disabled = set(entries)
     for connector in connectors:
         name = connector.platform
@@ -77,6 +86,7 @@ def disabled_platforms(
         entry = entries.get(name)
         if (
             entry is None
+            or isinstance(entry, VendorAccessReview)
             or isinstance(entry, VendorPlatform)
             and not entry.accepts(connector.version)
         ):

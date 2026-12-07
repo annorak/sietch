@@ -1,0 +1,7 @@
+# Citizenserve
+
+**Discovery only.** Citizenserve's September 9, 2026 terms require express written permission for automated access to its public website and refer portal users to separate terms. Page three also requires prior written authorization for automated use of the subscription services. During the December 7 review, we could not establish permission to collect agency reports through the portal. [Citizenserve terms](https://www3.citizenserve.com/Portal/TermsofUse.pdf)
+
+Agency report menus use `/Portal/PortalController` with an action and numeric `installationID`. Cocoa, Florida advertises an issued-date report with an Excel export. Baldwin County, Alabama lists public reports covering its Citizenserve period beginning November 1, 2020. Both portal entry points returned a request-verification page during review. [Cocoa building department](https://www.cocoafl.gov/139/Building-Permitting?nid=139) · [Cocoa portal](https://www6.citizenserve.com/Portal/PortalController?Action=showHomePage&ctzPagePrefix=Portal_&installationID=331) · [Baldwin County report directory](https://www.baldwincountyal.gov/services/building-dept-home/search-permits---reports)
+
+St. Charles County, Missouri advertises a JSON building export in its public report menu. Its menu establishes the report's existence. Anonymous execution, date coverage and reuse terms remain unverified. [County online services](https://www.sccmo.org/2112/County-Online-Services) · [County report menu](https://www.citizenserve.com/Portal/PortalController?Action=showPortalReports&installationID=165)

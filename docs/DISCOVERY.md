@@ -41,6 +41,8 @@ Run `permits recall import recall.csv` to record findings. Use `permits recall e
 
 The two index finders use reviewed `config/sources/` entries that match an existing fingerprint. They require a known public permit URL. A new issuer without one can acquire its first lead through F4. A successful index report is evidence about the requested publication only.
 
+For iWorQ, Citizenserve, MyGovernmentOnline and BS&A Online, F4 can record a recognized portal link from an issuer's website. F3b checks the exact reviewed URL in the Common Crawl index. Verification routes these candidates to review before contacting the vendor. Their access reviews describe the terms or technical restrictions that prevent collection. [Platform access reviews](connectors/README.md#platforms-awaiting-a-collection-path)
+
 Use `permits discover run --finder finder-website-crawl` for a national website plan, or substitute either index finder. Inspect `tasks.finder_report` by `finder_run_id` and source for per-page results, exclusions and raw fetch IDs. `tasks.last_error` retains failure or cap reasons. A candidate has a row in `candidates` and a verification task with proposed cells. The cell's coverage status stays `searching`.
 
 F3a and F4 use the crawl policy, including robots checks on redirects. crt.sh has a five-second minimum send interval shared by workers, and the Fetcher and queue supply bounded retries. F3b uses Common Crawl's published index API. `COMMON_CRAWL_CACHE_DAYS` defaults to 7. Set it to 0 to disable reuse. Hits revalidate immutable bytes and record their original fetch ID and timestamp in `finder_cache_uses`. [Common Crawl index](https://index.commoncrawl.org/)

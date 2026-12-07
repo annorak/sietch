@@ -265,6 +265,32 @@ def test_accela_shared_hosts_do_not_produce_tenant_corroboration():
 
 
 @pytest.mark.parametrize(
+    ("platform", "url"),
+    [
+        ("iworq", "https://portal.iworq.net/FORTMYERSBEACH/permits/600"),
+        (
+            "citizenserve",
+            "https://www6.citizenserve.com/Portal/PortalController?ctzPagePrefix=Portal_&Action=showHomePage&installationID=331",
+        ),
+        (
+            "mygovernmentonline",
+            "https://www.mgoconnect.org/cp/advanced-reporting/228/178?report=General+Permit+Search",
+        ),
+        ("bsaonline", "https://bsaonline.com/Home/MunicipalityHome?uid=728"),
+    ],
+)
+def test_certificate_finder_does_not_query_shared_vendor_hosts(platform, url):
+    entry = reviewed_entry(platform=platform, url=url)
+    finder = CertificateFinder([entry], load_fingerprints())
+    (spec,) = finder.plan(Mock(spec=Source))
+    assert spec.kind == "index_skip"
+    fetch = Mock(spec=[])
+    result = finder.run(Mock(kind=spec.kind, params=spec.params), fetch)
+    assert result.finder_report["eligible_publications"] == 0
+    assert result.candidates == []
+
+
+@pytest.mark.parametrize(
     "host", ["*.viewpointcloud.invalid", "%25.viewpointcloud.invalid"]
 )
 def test_reviewed_urls_cannot_introduce_wildcard_index_queries(host):

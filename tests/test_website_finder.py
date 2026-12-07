@@ -195,6 +195,41 @@ def test_official_link_discovers_etrakit():
     ]
 
 
+@pytest.mark.parametrize(
+    ("portal", "platform"),
+    [
+        (
+            "https://panamacitybeach.portal.iworq.net/PANAMACITYBEACH/permits/602",
+            "iworq",
+        ),
+        (
+            "https://www.citizenserve.com/Portal/PortalController?Action=showPortalReports&installationID=363",
+            "citizenserve",
+        ),
+        (
+            "https://www.mgoconnect.org/cp/advanced-reporting/228/178?report=General+Permit+Search",
+            "mygovernmentonline",
+        ),
+        ("https://bsaonline.com/Home/MunicipalityHome?uid=804", "bsaonline"),
+    ],
+)
+def test_official_issuer_link_records_review_only_vendor_without_fetching_it(
+    portal, platform
+):
+    worker = WebsiteCrawlFinder([issuer()], ["building"], load_fingerprints())
+    fetch = fetcher(
+        {
+            HOMEPAGE: f'<h1>Building permits</h1><a href="{portal}">Search building permits</a>'
+        }
+    )
+    result = worker.run(task(), fetch)
+    assert [
+        (candidate.url, candidate.platform_guess) for candidate in result.candidates
+    ] == [(portal, platform)]
+    assert fetch.get.call_count == 1
+    assert fetch.get.call_args.args == (HOMEPAGE,)
+
+
 def test_official_two_level_link_retains_exact_portal_and_page_provenance():
     fetch = fetcher(
         {

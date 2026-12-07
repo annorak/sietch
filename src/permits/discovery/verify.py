@@ -168,7 +168,7 @@ class VerifyConnector:
     """Complete candidate decisions as data; transient Fetcher errors remain retryable."""
 
     platform = "discovery-verify"
-    version = "4"
+    version = "5"
     task_budgets: ClassVar[dict[str, int]] = {"verify": 6 * 60 * 60}
 
     def __init__(
