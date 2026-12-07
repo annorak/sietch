@@ -237,7 +237,7 @@ def test_finder_can_import_shared_values_fetcher_matching_and_pure_dependencies(
         "from .. import storage",
         "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from permits.fetch import fetcher",
         "from permits.discovery.finders import Finder",
-        "from permits.db.discovery_ladder import DiscoveryLedger",
+        "from permits.db.ladder import advance",
         "import httpx",
     ],
 )

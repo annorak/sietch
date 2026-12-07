@@ -173,23 +173,23 @@ def advance(db: Connection, enqueue: Enqueue) -> int:
     """Serialize ready transitions and enqueue the next stage in the same transaction."""
     rows = db.execute(
         f"""SELECT e.episode_id,e.issuer_id,e.permit_type,e.stage,e.trigger_task_id,
-                p.has_source,c.status,c.retired_at
+                p.has_source,c.status,p.can_search
             FROM discovery_episode_cells e JOIN cells c USING(issuer_id,permit_type)
-            CROSS JOIN LATERAL (SELECT {_PUBLIC_SOURCE} AS has_source) p
+            CROSS JOIN LATERAL (SELECT {_PUBLIC_SOURCE} AS has_source,
+                c.retired_at IS NULL AND (c.status IN ('expected','searching','covered','partial')
+                    OR (e.trigger_task_id IS NOT NULL AND c.status='blocked')) AS can_search) p
             WHERE e.disposition IN ('running','review') AND
-                (p.has_source OR c.retired_at IS NOT NULL OR c.status NOT IN ('expected','searching','covered','partial')
+                (p.has_source OR NOT p.can_search
                 OR (e.disposition='running' AND NOT {_PENDING}))
             ORDER BY e.issuer_id,e.permit_type FOR UPDATE OF e SKIP LOCKED""",
         (PLAN_FAILURE_PREFIX,),
     ).fetchall()
     groups = defaultdict(list)
-    for episode, issuer, permit, stage, trigger, has_source, status, retired in rows:
+    for episode, issuer, permit, stage, trigger, has_source, status, can_search in rows:
         if has_source:
             disposition = "verified"
-        elif (
-            retired
-            or status not in ("expected", "searching", "covered", "partial")
-            or (stage >= 5 and status in ("covered", "partial"))
+        elif not can_search or (
+            stage >= 5 and status in ("covered", "partial", "blocked")
         ):
             disposition = "closed"
         elif stage >= 5:

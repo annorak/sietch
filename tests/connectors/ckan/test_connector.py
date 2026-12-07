@@ -233,6 +233,45 @@ def test_faults_never_save_invalid_response(
 
 @pytest.mark.connector_check("missing_fields")
 @pytest.mark.parametrize(
+    "bad,reason",
+    [
+        ([resource(1, url="https://user:secret@invalid.test")], "credentials"),
+        ([resource(1, format="HTML")], "unsupported"),
+        ([resource(1), resource(1, url="https://alternate.test/file")], "repeats"),
+    ],
+)
+def test_malformed_resource_retains_usable_siblings(task, open_portal, bad, reason):
+    payload = package([resource(2), *bad, resource(3)])
+    with open_portal(task, lambda _: httpx.Response(200, json=payload)) as (
+        fetch,
+        raw,
+        staging,
+        calls,
+    ):
+        result = ckan.run(task, fetch)
+        assert result.outcome is Outcome.SPLIT
+        good = [child for child in result.next_tasks if child.kind == "resource"]
+        assert [child.params["id"] for child in good] == ["resource-2", "resource-3"]
+        failures = [
+            child for child in result.next_tasks if child.kind == "invalid_resource"
+        ]
+        assert len(failures) == len(bad)
+        for index, child in enumerate(failures, start=1):
+            assert child.scope == "item"
+            assert child.params["package_task_id"] == task.task_id
+            assert child.params["resource_index"] == index
+            assert "secret" not in repr(child.params)
+            failed = ckan.run(
+                replace(task, kind=child.kind, params=child.params), fetch
+            )
+            assert failed.outcome is Outcome.BROKEN and reason in failed.note
+        assert len(calls) == 1
+        raw.put.assert_called_once()
+        staging.insert.assert_called_once()
+
+
+@pytest.mark.connector_check("missing_fields")
+@pytest.mark.parametrize(
     "payload",
     [
         {},

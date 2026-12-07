@@ -7,11 +7,15 @@ UUID. The probe accepts a dataset URL or a `package_show` URL. It can confirm
 record-level access from a public sample when the package identifies one active
 DataStore resource. File-only packages require review of the published records.
 
-Version 2026.12.5.1 reads `package_show`, checks package identity, and creates one
+Version 2026.12.7.1 reads `package_show`, checks package identity, and creates one
 download task per resource. Each task carries the resource ID, URL, format,
 DataStore availability, and declared size. A retry uses those saved values.
-Missing URLs, duplicate IDs, or an unsupported format prevent completion. The
-Fetcher budgets each request against the destination host, including redirects.
+In a mixed package, missing URLs, duplicate IDs and unsupported formats create
+failed items that identify the package task, resource position and reason.
+Resources with valid, unique descriptors still download. A package with no usable
+resources, a mismatched identity or a contradictory resource count fails at the
+package level. The Fetcher budgets each request against the destination host,
+including redirects.
 
 Supported files are CSV, ZIP, XLS, XLSX, PDF, and JSON arrays of record objects.
 For a DataStore-backed CSV or JSON resource, the worker requests a fresh total

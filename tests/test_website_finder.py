@@ -13,7 +13,7 @@ from robots_cache import mock_robots_hosts
 
 from permits.cli.planning import get_source
 from permits.core.discovery import FinderBudgetExceeded
-from permits.core.models import Fetched, Outcome, Params, Source, Task
+from permits.core.models import Candidate, Fetched, Outcome, Params, Source, Task
 from permits.db.queue import Queue
 from permits.discovery.finders.website import MAX_PAGES, WebsiteCrawlFinder
 from permits.discovery.fingerprints import load_fingerprints
@@ -299,8 +299,14 @@ def test_later_portal_observation_retains_types_without_delaying_first_candidate
     )
     results = run_crawl(finder(), fetch)
     assert results[1].candidates[0].cells == [("city", "building")]
+    assert results[1].finder_report["crawl"]["candidate_types"][PORTAL] == ["building"]
     assert results[1].next_tasks
-    assert results[2].candidates == []
+    assert len(results[2].candidates) == 1
+    assert results[2].candidates[0].cells == [("city", "electrical")]
+    assert results[2].finder_report["crawl"]["candidate_types"][PORTAL] == [
+        "building",
+        "electrical",
+    ]
     for index, kind in [(1, "building"), (2, "electrical")]:
         page = results[index].finder_report["page"]
         (observation,) = page["observations"]
@@ -314,6 +320,75 @@ def test_later_portal_observation_retains_types_without_delaying_first_candidate
         HOMEPAGE + "permit-a",
         HOMEPAGE + "permit-b",
     ]
+
+
+def test_legacy_crawl_state_records_only_its_first_new_type():
+    legacy_state = {
+        "homepage": HOMEPAGE,
+        "frontier": [
+            {
+                "url": HOMEPAGE + "permit-b",
+                "depth": 1,
+                "referrer": HOMEPAGE,
+                "context": "",
+            }
+        ],
+        "visited": [HOMEPAGE, HOMEPAGE + "permit-a"],
+        "candidates": [PORTAL],
+    }
+    fetch = fetcher(
+        {
+            HOMEPAGE
+            + "permit-b": f'<html><h1>Electrical permits</h1><a href="{PORTAL}">Search records</a></html>'
+        }
+    )
+
+    result = finder().run(task({"issuer_id": "city", "crawl": legacy_state}), fetch)
+
+    assert [candidate.cells for candidate in result.candidates] == [
+        [("city", "electrical")]
+    ]
+    assert result.finder_report["crawl"]["candidate_types"] == {PORTAL: ["electrical"]}
+
+
+def test_repeated_candidate_respects_issuer_search_target():
+    worker = finder()
+    worker._candidate = Mock(
+        return_value=Candidate(
+            url=PORTAL,
+            finder=PLATFORM,
+            issuer_id="another-city",
+            platform_guess="energov",
+            confidence=0.9,
+            cells=[("another-city", "electrical")],
+        )
+    )
+    state = {
+        "homepage": HOMEPAGE,
+        "frontier": [
+            {
+                "url": HOMEPAGE + "permit-b",
+                "depth": 1,
+                "referrer": HOMEPAGE,
+                "context": "",
+            }
+        ],
+        "visited": [HOMEPAGE, HOMEPAGE + "permit-a"],
+        "candidates": [PORTAL],
+        "candidate_types": {PORTAL: ["building"]},
+    }
+    fetch = fetcher(
+        {
+            HOMEPAGE
+            + "permit-b": f'<html><h1>Electrical permits</h1><a href="{PORTAL}">Search records</a></html>'
+        }
+    )
+
+    result = worker.run(task({"issuer_id": "city", "crawl": state}), fetch)
+
+    assert result.candidates == []
+    assert result.finder_report["crawl"]["candidate_types"][PORTAL] == ["building"]
+    assert result.finder_report["crawl"]["skipped"] == {"mismatched_issuer": 1}
 
 
 @pytest.mark.parametrize(

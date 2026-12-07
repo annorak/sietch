@@ -23,6 +23,7 @@ from permits.discovery.finders import Finder
 from permits.discovery.finders.archive import ArchiveFinder
 from permits.discovery.finders.catalogs import catalog_finders
 from permits.discovery.finders.certificates import CertificateFinder
+from permits.discovery.finders.matching import IssuerIndex
 from permits.discovery.finders.publications import PublicPermitIndex
 from permits.discovery.finders.registry import RegistryFinder
 from permits.discovery.finders.website import WebsiteCrawlFinder
@@ -41,7 +42,7 @@ def _finders(
 ) -> list[Finder]:
     # Global catalog plans do not need local taxonomy, fingerprints, or publisher data.
     needs_issuers = selected in {None, BuiltinFinder.WEBSITE, BuiltinFinder.SEARCH}
-    issuers = load_registry(db) if needs_issuers else []
+    issuers = IssuerIndex(load_registry(db) if needs_issuers else [])
     codes = (
         [code for (code,) in db.execute("SELECT code FROM permit_types")]
         if needs_issuers

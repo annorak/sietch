@@ -57,7 +57,11 @@ def test_public_source(platform, slot, make_task):
         source = replace(
             task.source, config=config, date_from=sample_day, date_to=sample_day
         )
-        (spec,) = connector.plan(source)
+        (spec,) = [
+            spec
+            for spec in connector.plan(source)
+            if spec.kind not in {"undated", "reconcile"}
+        ]
         if platform == "arcgis":
             # Exercise a bounded OID slice even on layers without issue dates.
             spec = replace(spec, params={**spec.params, "oid_min": 0, "oid_max": 15})
@@ -68,6 +72,8 @@ def test_public_source(platform, slot, make_task):
                 kind=spec.kind,
                 params=spec.params,
                 host=spec.host or task.host,
+                expected_count=spec.expected_count,
+                scope=spec.scope,
             )
             with open_fetcher(task, connector.version, hosts, raw, staging) as fetch:
                 result = connector.run(task, fetch)

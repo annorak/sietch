@@ -16,6 +16,7 @@ from permits.connectors.window import (
     run_reconciliation,
     run_undated,
     run_window,
+    split_ranges,
     split_window,
 )
 from permits.core.config import load_settings
@@ -33,7 +34,7 @@ from permits.fetch.errors import ShapeError
 from permits.fetch.fetcher import Fetcher
 
 platform = "socrata"
-version = "3"
+version = "4"
 
 
 def _rows(body: BinaryIO) -> list[Params]:
@@ -163,11 +164,15 @@ class _Portal:
                 return offset, dict(months)
 
     def export_rows(
-        self, fetch: Fetcher, params: Params, total: int, *, id_filter: str = ""
+        self,
+        fetch: Fetcher,
+        params: Params,
+        total: int,
+        *,
+        undated: bool = False,
+        id_filter: str = "",
     ) -> Result:
-        rows, _ = self.pages(
-            fetch, params, undated="$where" in params, id_filter=id_filter
-        )
+        rows, _ = self.pages(fetch, params, undated=undated, id_filter=id_filter)
         if rows != total:
             return Result(
                 Outcome.RETRY,
@@ -177,7 +182,8 @@ class _Portal:
             )
         return Result(Outcome.DONE, saved_count=rows, expected_count=total)
 
-    def undated(self, task: Task, fetch: Fetcher) -> Result:
+    def export_slice(self, task: Task, fetch: Fetcher) -> Result:
+        undated = task.kind == "undated"
         comparisons = []
         for key, op in (("id_from", ">="), ("id_before", "<")):
             if key in task.params:
@@ -189,9 +195,8 @@ class _Portal:
                 literal = value.replace("'", "''")
                 comparisons.append(f":id {op} '{literal}'")
         id_filter = " AND ".join(comparisons)
-        params: Params = {
-            "$where": " AND ".join([f"{self.date_field} IS NULL", *comparisons])
-        }
+        predicates = ([f"{self.date_field} IS NULL"] if undated else []) + comparisons
+        params: Params = {"$where": " AND ".join(predicates)} if predicates else {}
 
         def ranges(total: int) -> RangeSplit:
             pivot: str | None = None
@@ -230,13 +235,18 @@ class _Portal:
                 )
             return {"id_before": pivot}, {"id_from": pivot}
 
+        if not undated:
+            total = self.count_query(fetch, params)
+            if total > self.max_results:
+                return split_ranges(task, total, ranges(total))
+            return self.export_rows(fetch, params, total, id_filter=id_filter)
         return run_undated(
             task,
             self.max_results,
             count=lambda: self.count_query(fetch, params),
             ranges=ranges,
             export=lambda total: self.export_rows(
-                fetch, params, total, id_filter=id_filter
+                fetch, params, total, undated=True, id_filter=id_filter
             ),
         )
 
@@ -297,7 +307,7 @@ def run(task: Task, fetch: Fetcher) -> Result:
     if task.kind == "snapshot":
         if task.params.get("as_of") != load_settings().backfill_as_of.isoformat():
             raise ShapeError("Socrata snapshot task differs from BACKFILL_AS_OF")
-        return portal.export_rows(fetch, {}, portal.count_query(fetch, {}))
+        return portal.export_slice(task, fetch)
     if portal.date_field is None:
         raise ShapeError("Socrata date slices require date_field")
     if task.kind == "reconcile":
@@ -312,7 +322,7 @@ def run(task: Task, fetch: Fetcher) -> Result:
 
         return run_reconciliation(task, count_slice)
     if task.kind == "undated":
-        return portal.undated(task, fetch)
+        return portal.export_slice(task, fetch)
     if task.kind not in {"window", "export"}:
         raise ShapeError(f"Unsupported Socrata task kind: {task.kind}")
     try:

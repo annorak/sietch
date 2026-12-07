@@ -83,6 +83,10 @@ flowchart TD
 
 After a rejection, the coordinator resumes the recorded stage, processes its other candidates and pages, then advances. A verified source stops the search only for the cells its verified service area covers. Verification hands those cells to collection. Tier 1 evaluates downloaded date ranges and gaps.
 
+On a malformed F2 catalog row, the finder retains the valid candidates and queues the continuation. A separate item records the parent task and the positions of the malformed records in its archived response. It keeps the search incomplete even when the affected page was the last page. F4 can propose a previously seen portal again when a later issuer page supplies evidence for another permit type. The additional cell goes through verification.
+
+If a lost source served a cell already marked `blocked`, its loss episode can still search F1 through F5 for a public alternative. Exhausting that search preserves the known block and its records request. A blocked cell cannot be signed off as having no online source.
+
 | Stage | Work and evidence | When an unresolved cell passes on |
 | --- | --- | --- |
 | F1 | Read reviewed `config/sources/` entries. Preserve their publisher, service-area cells, source configuration and cited evidence. A state agency can publish for towns. | All applicable entries and their probes have settled. |

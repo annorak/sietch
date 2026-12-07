@@ -2,6 +2,7 @@
 
 import csv
 import json
+from collections import Counter
 from io import TextIOWrapper
 from typing import BinaryIO, cast
 from urllib.parse import urlsplit
@@ -22,7 +23,7 @@ from permits.fetch.fetcher import Fetcher
 from permits.fetch.validators import iter_json_events, validate_bulk_file, validate_pdf
 
 platform = "ckan"
-version = "2026.12.5.1"
+version = "2026.12.7.1"
 task_budgets = {"resource": 6 * 60 * 60}
 _FORMATS = {"csv", "zip", "xls", "xlsx", "pdf", "json"}
 
@@ -96,12 +97,54 @@ def plan(source: Source) -> list[TaskSpec]:
     return [TaskSpec(kind="package", params={}, host=urlsplit(base).hostname)]
 
 
+def _resource_tasks(task: Task, published: list[object]) -> list[TaskSpec]:
+    ids = Counter(
+        value["id"]
+        for value in published
+        if isinstance(value, dict) and isinstance(value.get("id"), str)
+    )
+    children = []
+    valid = 0
+    for index, value in enumerate(published):
+        host: str | None
+        try:
+            params = _resource(value)
+            if ids[cast(str, params["id"])] > 1:
+                raise ShapeError("CKAN package repeats a resource ID")
+        except ShapeError as error:
+            reason = str(error)
+            kind, host = "invalid_resource", task.host
+            params = {
+                "package_task_id": task.task_id,
+                "resource_index": index,
+                "reason": reason,
+            }
+        else:
+            valid += 1
+            kind, host = "resource", urlsplit(cast(str, params["url"])).hostname
+        children.append(
+            TaskSpec(
+                kind,
+                params,
+                scope="item",
+                host=host,
+                lane=task.lane,
+                priority=task.priority,
+            )
+        )
+    if not valid:
+        raise ShapeError(
+            "CKAN package has no usable resource: " + str(children[0].params["reason"])
+        )
+    return children
+
+
 def _package(task: Task, fetch: Fetcher) -> Result:
     base, dataset = _config(task.source)
-    resources: list[Params] = []
+    children: list[TaskSpec]
 
     def validate(body: BinaryIO) -> None:
-        nonlocal resources
+        nonlocal children
         try:
             data = json.load(body)
         except (ValueError, UnicodeError) as error:
@@ -129,10 +172,7 @@ def _package(task: Task, fetch: Fetcher) -> Result:
             type(reported) is not int or reported != len(published)
         ):
             raise ShapeError("CKAN resource list contradicts its reported total")
-        resources = [_resource(value) for value in published]
-        ids = [cast(str, item["id"]) for item in resources]
-        if len(ids) != len(set(ids)):
-            raise ShapeError("CKAN package repeats a resource ID")
+        children = _resource_tasks(task, published)
 
     fetch.get(
         base + "/api/3/action/package_show",
@@ -142,18 +182,8 @@ def _package(task: Task, fetch: Fetcher) -> Result:
     )
     return Result(
         Outcome.SPLIT,
-        next_tasks=[
-            TaskSpec(
-                kind="resource",
-                scope="item",
-                params=resource,
-                host=urlsplit(cast(str, resource["url"])).hostname,
-                lane=task.lane,
-                priority=task.priority,
-            )
-            for resource in resources
-        ],
-        note=f"Package snapshot contains {len(resources)} resources; permit row counts unknown",
+        next_tasks=children,
+        note=f"Package snapshot contains {len(children)} resources; permit row counts unknown",
     )
 
 
@@ -285,4 +315,6 @@ def run(task: Task, fetch: Fetcher) -> Result:
         return _package(task, fetch)
     if task.kind == "resource":
         return _download(task, fetch)
+    if task.kind == "invalid_resource":
+        return Result(Outcome.BROKEN, note=cast(str, task.params["reason"]))
     return Result(Outcome.BROKEN, note=f"Unsupported CKAN task kind {task.kind!r}")

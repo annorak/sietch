@@ -106,9 +106,10 @@ def recover_tasks(
             "UPDATE tasks SET status='ready', attempts=0, next_attempt_at=now(), "
             "worker_id=NULL, lease_until=NULL, claim_deadline=NULL, finished_at=NULL, "
             "outcome=NULL, last_error=NULL, saved_count=NULL, month_counts=NULL, "
+            "scope=CASE WHEN kind='undated' AND %s THEN 'item' ELSE scope END, "
             "plain_403_count=0, stopped_by_task_id=NULL, review_accepted=false "
             f"WHERE {predicate} RETURNING task_id",
-            params,
+            [source["platform"] in {"socrata", "arcgis"}, *params],
         ).fetchall()
         ids = sorted(row["task_id"] for row in changed)
         if not ids:

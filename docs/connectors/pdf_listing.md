@@ -27,7 +27,9 @@ The discovery worker checks the page, the issuer shown in its title or heading (
 | `next_selector` | Optional CSS selector for the next page. Leave it out for a single listing. The final page must have no matching link. |
 | `max_pages` | Maximum pages per listing, including the first. Defaults to 100. |
 
-The connector archives each validated listing, resolves links against the final page URL and its HTML `base`, and queues one file task per distinct report URL. Repeated links across pages reuse the same file task. Each file download must start with `%PDF-`. An empty selection, pagination cycle, or invalid signature stops the source for review.
+The connector archives each validated listing, resolves links against its final URL and HTML `base`, and queues one file task per distinct report URL. Repeated links across pages reuse the same file task. Tier 1 reports links excluded by selector, keyword, extension, or duplication. Each file download must start with `%PDF-`. An invalid signature fails that file task.
+
+Version 4 queues usable reports even if another selected report link is malformed or the next page cannot be followed. An `invalid_link` item records the parent listing task and reason. A malformed report also records its zero-based position in the selected links. Inspect the archived listing to identify the gap. After a publisher correction, rerun the parent listing and review the earlier failed item. An entirely unusable listing or a selector that matches the wrong element type still fails page validation.
 
 PDFs are archived whole. Their permit counts and date coverage stay unknown until the reports are examined. Review the publisher's terms and historical coverage for each source.
 

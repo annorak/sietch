@@ -1,6 +1,7 @@
 """Scoped traversal of public Apache and nginx directory indexes."""
 
 import re
+from collections import Counter
 from typing import BinaryIO
 from urllib.parse import unquote, urljoin, urlsplit
 
@@ -21,7 +22,7 @@ from permits.fetch.validators import (
 )
 
 platform = "directory_index"
-version = "3"
+version = "4"
 task_budgets = {"file": 6 * 60 * 60}
 _FORMATS = {"pdf", "csv", "xls", "xlsx", "zip"}
 
@@ -105,8 +106,9 @@ def _relative(root: str, target: str) -> str:
 
 def _children(
     soup: BeautifulSoup, url: str, config: DirectoryIndexConfig
-) -> list[TaskSpec]:
+) -> tuple[list[TaskSpec], dict[str, int]]:
     children: dict[str, TaskSpec] = {}
+    exclusions: Counter[str] = Counter()
     parent_path = unquote(urlsplit(url).path)
     base = document_base(soup, url)
     for anchor in soup.select("pre a[href], table a[href], ul a[href]"):
@@ -115,17 +117,24 @@ def _children(
             target = urljoin(base, href)
             relative = _relative(config.url, target)
         except (ValueError, ShapeError):
+            exclusions["excluded_links_outside_tree_or_invalid_url"] += 1
             continue
         path = unquote(urlsplit(target).path)
         # Only immediate children can be owned by this directory task.
         tail = path[len(parent_path) :] if path.startswith(parent_path) else ""
         if not tail or "/" in tail.rstrip("/"):
+            exclusions["excluded_links_nonchild"] += 1
             continue
         is_directory = path.endswith("/")
         if is_directory:
             if len(relative.rstrip("/").split("/")) > config.max_depth:
+                exclusions["excluded_links_depth"] += 1
                 continue
         elif not re.search(config.filename_pattern, tail):
+            exclusions["excluded_links_filename_pattern"] += 1
+            continue
+        if path in children:
+            exclusions["excluded_links_duplicate"] += 1
             continue
         children[path] = TaskSpec(
             kind="directory" if is_directory else "file",
@@ -133,7 +142,7 @@ def _children(
             params={"url": target},
             host=urlsplit(target).hostname,
         )
-    return list(children.values())
+    return list(children.values()), dict(exclusions)
 
 
 def _fetch_index(url: str, fetch: Fetcher) -> BeautifulSoup:
@@ -214,7 +223,7 @@ def probe_configured(config: DirectoryIndexConfig, fetch: Fetcher) -> ProbeResul
     """Require publisher evidence from the index or a page linking directly to it."""
     url = config.url
     soup = _fetch_index(url, fetch)
-    children = _children(soup, url, config)
+    children, _ = _children(soup, url, config)
     issuer = publisher_heading(
         [
             item.get_text(" ", strip=True)
@@ -283,11 +292,12 @@ def run(task: Task, fetch: Fetcher) -> Result:
         raise ShapeError("Expected a directory or file task")
     if relative and len(relative.rstrip("/").split("/")) > config.max_depth:
         raise ShapeError("Directory task exceeds depth limit")
-    children = _children(_fetch_index(url, fetch), url, config)
+    children, exclusions = _children(_fetch_index(url, fetch), url, config)
     if not children:
-        return Result(Outcome.DONE)
+        return Result(Outcome.DONE, reconciliation=exclusions)
     return Result(
         Outcome.SPLIT,
         next_tasks=children,
+        reconciliation=exclusions,
         note=f"Partitioned listing into {len(children)} immediate file and directory tasks",
     )

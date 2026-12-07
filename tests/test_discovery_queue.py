@@ -3,6 +3,7 @@ from dataclasses import replace
 from datetime import date
 from functools import partial
 from time import monotonic
+from uuid import uuid4
 
 import psycopg
 import pytest
@@ -20,7 +21,9 @@ from permits.core.models import (
     Verification,
 )
 from permits.db.discovery import verifier_source
+from permits.db.ladder import STAGES, confirm_absence
 from permits.db.queue import Queue
+from permits.requests.tracker import Tracker
 
 pytest_plugins = ("test_migrations",)
 CUTOFF = date(2026, 11, 30)
@@ -144,6 +147,96 @@ def test_candidate_enqueues_one_verification_with_snapshot(discovery_queue, db):
     assert db.execute(
         "SELECT count(*) FROM tasks WHERE kind = 'verify'"
     ).fetchone() == (1,)
+
+
+def test_ladder_reverifies_new_cell_for_an_existing_candidate_url(discovery_queue, db):
+    url = "https://tenant.vendor.test/portal?view=search#permits"
+    db.execute(
+        "INSERT INTO permit_types (code,family,name,description) VALUES "
+        "('building','test_family','Building','Fixture'),"
+        "('electrical','test_family','Electrical','Fixture')"
+    )
+    db.execute(
+        "INSERT INTO cells (issuer_id,permit_type) VALUES "
+        "('city','building'),('city','electrical')"
+    )
+    (candidate_id,) = db.execute(
+        "INSERT INTO candidates (issuer_id,url,finder,platform_guess,confidence,status) "
+        "VALUES ('city',%s,'finder-website-crawl','energov',0.9,'verified') "
+        "RETURNING candidate_id",
+        (url,),
+    ).fetchone()
+    source_id = f"discovery-{candidate_id}"
+    db.execute(
+        "INSERT INTO sources (source_id,issuer_id,platform,config,host) "
+        "VALUES (%s,'city','energov','{}','tenant.vendor.test')",
+        (source_id,),
+    )
+    db.execute(
+        "INSERT INTO source_cells (source_id,issuer_id,permit_type) "
+        "VALUES (%s,'city','building')",
+        (source_id,),
+    )
+    episode = uuid4()
+    db.execute(
+        "INSERT INTO discovery_episode_cells (episode_id,issuer_id,permit_type,"
+        "stage,disposition,backfill_as_of) VALUES (%s,'city','electrical',4,'running',%s)",
+        (episode, CUTOFF),
+    )
+    db.commit()
+
+    source = get_source(db, "portal")
+    discovery_queue.enqueue(
+        source,
+        [
+            TaskSpec(
+                "issuer_search",
+                {
+                    "issuer_id": "city",
+                    "ladder": {
+                        "episode": str(episode),
+                        "issuer": "city",
+                        "types": ["electrical"],
+                        "stage": 4,
+                    },
+                },
+                lane="discovery",
+            )
+        ],
+    )
+    task = discovery_queue.claim("discovery", "website-finder")
+    assert task is not None
+    assert db.execute(
+        "SELECT task_id FROM discovery_work WHERE episode_id=%s",
+        (episode,),
+    ).fetchone() == (task.task_id,)
+
+    repeated = Candidate(
+        url=url,
+        finder="finder-website-crawl",
+        issuer_id="city",
+        platform_guess="energov",
+        confidence=0.9,
+        config={"discovery_evidence": {"title": "Electrical permits"}},
+        cells=[("city", "electrical")],
+        evidence_urls=["https://city.example.test/permit-b"],
+    )
+    assert discovery_queue.finish(task, Result(Outcome.DONE, candidates=[repeated]))
+
+    verification = discovery_queue.claim("discovery", "verifier")
+    assert verification is not None
+    assert verification.source.platform == "discovery-verify"
+    assert verification.params["candidate_id"] == candidate_id
+    assert verification.params["url"] == url
+    assert verification.params["cells"] == [["city", "electrical"]]
+    assert verification.params["observation_task_id"] == task.task_id
+    assert db.execute(
+        "SELECT status FROM candidates WHERE candidate_id=%s", (candidate_id,)
+    ).fetchone() == ("verified",)
+    assert db.execute(
+        "SELECT issuer_id,permit_type FROM discovery_observations WHERE candidate_id=%s",
+        (candidate_id,),
+    ).fetchall() == [("city", "electrical")]
 
 
 def test_unknown_publisher_metadata_is_explicit(discovery_queue, db):
@@ -697,3 +790,132 @@ def test_shared_host_flag_counts_publishers_and_preserves_budget(discovery_queue
             7777,
             4,
         )
+
+
+def test_source_loss_searches_blocked_cell_and_preserves_its_request(
+    discovery_queue, db
+):
+    request_id = Tracker(db).new(
+        issuer_id="city",
+        permit_types=["test_type"],
+        date_from=None,
+        date_to=CUTOFF,
+        operator="Fixture reviewer",
+        note="Known login barrier",
+    )
+    db.execute(
+        "UPDATE cells SET status='blocked',reason='Known login barrier' "
+        "WHERE issuer_id='city'"
+    )
+    db.execute(
+        "INSERT INTO source_cells(source_id,issuer_id,permit_type) "
+        "VALUES ('portal','city','test_type')"
+    )
+    finders = {finder for stage in STAGES.values() for finder in stage}
+    for finder in sorted(finders):
+        db.execute(
+            "INSERT INTO sources(source_id,platform,config) VALUES (%s,%s,"
+            "jsonb_build_object('issuer_task',jsonb_build_object('kind',"
+            "'issuer_search','host',%s::text)))",
+            (finder, finder, f"{finder}.test"),
+        )
+    db.commit()
+
+    discovery_queue.enqueue(get_source(db, "portal"), [TaskSpec("listing", {})])
+    lost = discovery_queue.claim("http", "collector")
+    assert lost is not None
+    assert discovery_queue.finish(
+        lost, Result(Outcome.GONE, note="fixture source moved")
+    )
+    (episode,) = db.execute(
+        "SELECT episode_id FROM discovery_episode_cells WHERE issuer_id='city'"
+    ).fetchone()
+
+    for stage in range(1, 6):
+        task_ids = db.execute(
+            "SELECT task_id FROM discovery_work WHERE episode_id=%s AND stage=%s "
+            "AND task_id IS NOT NULL ORDER BY task_id",
+            (episode, stage),
+        ).fetchall()
+        assert task_ids, f"No work was scheduled for F{stage}"
+        for (task_id,) in task_ids:
+            task = discovery_queue.claim("discovery", f"finder-{stage}")
+            assert task is not None and task.task_id == task_id
+            assert discovery_queue.finish(task, Result(Outcome.DONE))
+        discovery_queue.advance_discovery()
+
+    assert db.execute(
+        "SELECT stage,disposition FROM discovery_episode_cells WHERE episode_id=%s",
+        (episode,),
+    ).fetchone() == (5, "closed")
+    assert db.execute(
+        "SELECT status FROM cells WHERE issuer_id='city' AND permit_type='test_type'"
+    ).fetchone() == ("blocked",)
+    assert db.execute(
+        "SELECT request_id,status,notes FROM records_requests WHERE request_id=%s",
+        (request_id,),
+    ).fetchone() == (request_id, "draft", "Known login barrier")
+
+
+def test_absence_finalization_rejects_a_new_blocked_cell(discovery_queue, db):
+    request_id = Tracker(db).new(
+        issuer_id="city",
+        permit_types=["test_type"],
+        date_from=None,
+        date_to=CUTOFF,
+        operator="Fixture reviewer",
+        note="Known login barrier",
+    )
+    db.execute(
+        "UPDATE cells SET status='blocked',reason='Known login barrier' "
+        "WHERE issuer_id='city'"
+    )
+    episode = uuid4()
+    db.execute(
+        "INSERT INTO discovery_episode_cells(episode_id,issuer_id,permit_type,stage,"
+        "disposition,backfill_as_of) VALUES (%s,'city','test_type',6,'review',%s)",
+        (episode, CUTOFF),
+    )
+    db.commit()
+
+    with pytest.raises(
+        ValueError, match="Cell is no longer awaiting an absence decision"
+    ):
+        confirm_absence(
+            db,
+            episode,
+            "city",
+            "test_type",
+            "Fixture reviewer",
+            "Known access barrier",
+            make_draft=Tracker(db).new,
+        )
+
+    assert db.execute(
+        "SELECT status FROM cells WHERE issuer_id='city' AND permit_type='test_type'"
+    ).fetchone() == ("blocked",)
+    assert db.execute(
+        "SELECT request_id,status,notes FROM records_requests WHERE request_id=%s",
+        (request_id,),
+    ).fetchone() == (request_id, "draft", "Known login barrier")
+
+
+def test_ordinary_discovery_closes_when_cell_becomes_blocked(discovery_queue, db):
+    episode = uuid4()
+    db.execute(
+        "INSERT INTO discovery_episode_cells(episode_id,issuer_id,permit_type,stage,"
+        "disposition,backfill_as_of) VALUES (%s,'city','test_type',1,'running',%s)",
+        (episode, CUTOFF),
+    )
+    db.execute(
+        "UPDATE cells SET status='blocked',reason='Known login barrier' "
+        "WHERE issuer_id='city'"
+    )
+    db.commit()
+
+    discovery_queue.advance_discovery()
+
+    assert db.execute(
+        "SELECT stage,disposition FROM discovery_episode_cells WHERE episode_id=%s",
+        (episode,),
+    ).fetchone() == (1, "closed")

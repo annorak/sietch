@@ -2,8 +2,8 @@
 
 import json
 import re
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from typing import BinaryIO, cast
 from urllib.parse import urlsplit
 
@@ -19,7 +19,7 @@ from permits.core.models import (
     TaskSpec,
 )
 from permits.discovery.finders import Finder, FinderBatch, Record
-from permits.discovery.finders.matching import IssuerIdentity, IssuerIndex
+from permits.discovery.finders.matching import IssuerIdentity, IssuerIndex, public_url
 from permits.fetch.errors import BlockedError, ShapeError
 from permits.fetch.fetcher import Fetcher
 
@@ -61,18 +61,51 @@ def optional_text(value: Json) -> str:
 
 
 @dataclass
+class _ParsedRecords:
+    records: list[Record]
+    failures: list[Params] = field(default_factory=list)
+
+
+def _collect_rows(
+    rows: list[Json], parse: Callable[[Json], _ParsedRecords]
+) -> _ParsedRecords:
+    collected = _ParsedRecords([])
+    for index, raw in enumerate(rows):
+        try:
+            parsed = parse(raw)
+        except ShapeError as error:
+            collected.failures.append({"row_index": index, "reason": str(error)})
+        else:
+            for record in parsed.records:
+                if public_url(record.url):
+                    collected.records.append(record)
+                else:
+                    collected.failures.append(
+                        {
+                            "row_index": index,
+                            "reason": "Catalog record URL is invalid or nonpublic",
+                        }
+                    )
+            collected.failures.extend(
+                {"row_index": index, **failure} for failure in parsed.failures
+            )
+    return collected
+
+
+@dataclass
 class Page:
     records: list[Record]
     cursor: str | int | None
     total: int | None = None
     capped: bool = False
+    failures: list[Params] = field(default_factory=list)
 
 
 class CatalogFinder(Finder):
     platform: str
     host: str
     endpoint: str
-    version = "2"
+    version = "3"
     content_type = "application/json"
 
     def plan(self, source: Source) -> list[TaskSpec]:
@@ -130,18 +163,42 @@ class CatalogFinder(Finder):
             return ProbeResult(
                 False, self.platform, {}, "login_required", None, None, None, str(error)
             )
+        if page.failures:
+            raise ShapeError("Catalog probe contains malformed records")
         return ProbeResult(True, self.platform, {}, "public", None, None, page.total)
 
     def extract(self, task: Task, fetch: Fetcher) -> FinderBatch:
+        if task.kind == "catalog_page_failure":
+            failures = array_value(task.params.get("failures"))
+            if not failures:
+                raise ShapeError("Catalog failure task requires row failures")
+            return FinderBatch(
+                [],
+                outcome=Outcome.BROKEN,
+                note="Catalog page contains malformed records; review its retained response",
+                report={"status": "incomplete", "failures": failures},
+            )
         if task.kind not in {"catalog_search", "issuer_search"}:
             raise ShapeError(f"Unsupported catalog task: {task.kind}")
         if task.kind == "issuer_search" and "issuer_id" not in task.params:
             raise ShapeError("issuer_search requires issuer_id")
         page = self._fetch(fetch, task.params)
         batch = FinderBatch(list(page.records))
+        if page.failures:
+            row_failures: list[Json] = list(page.failures)
+            batch.report = {"status": "incomplete", "failures": row_failures}
+            batch.next_tasks.append(
+                TaskSpec(
+                    "catalog_page_failure",
+                    {"catalog_task_id": task.task_id, "failures": row_failures},
+                    lane="discovery",
+                    scope="item",
+                    host=self.host,
+                )
+            )
         if page.capped:
             if task.kind == "catalog_search" and self.index.issuers:
-                batch.next_tasks = [
+                batch.next_tasks.extend(
                     TaskSpec(
                         "issuer_search",
                         {"issuer_id": issuer_id},
@@ -150,7 +207,7 @@ class CatalogFinder(Finder):
                         host=self.host,
                     )
                     for issuer_id in self.index.issuers
-                ]
+                )
             else:
                 batch.outcome = Outcome.BROKEN
                 batch.note = "Catalog search reached its result cap; narrow this issuer query or review manually"
@@ -162,7 +219,7 @@ class CatalogFinder(Finder):
             batch.outcome = Outcome.BROKEN
             batch.note = "Catalog pagination safety limit reached; narrow the query"
             return batch
-        batch.next_tasks = [
+        batch.next_tasks.append(
             TaskSpec(
                 task.kind,
                 {**task.params, "cursor": page.cursor, "page": count},
@@ -170,7 +227,7 @@ class CatalogFinder(Finder):
                 host=self.host,
                 scope="item",
             )
-        ]
+        )
         return batch
 
 
@@ -191,36 +248,42 @@ class SocrataCatalog(CatalogFinder):
         rows = array_value(document.get("results"))
         total = integer_value(document.get("resultSetSize"))
         offset = integer_value(params.get("cursor", 0))
-        records = []
-        for raw in rows:
-            row = object_value(raw)
-            resource = object_value(row.get("resource"))
-            if resource.get("type") != "dataset":
-                continue
-            metadata = object_value(row.get("metadata"))
-            title = string_value(resource.get("name"))
-            domain = string_value(metadata.get("domain"))
-            identifier = string_value(resource.get("id"))
-            if not re.fullmatch(r"[a-z0-9]{4}-[a-z0-9]{4}", identifier):
-                raise ShapeError("Socrata dataset ID is invalid")
-            if not re.fullmatch(r"[a-zA-Z0-9.-]+", domain):
-                raise ShapeError("Socrata publisher domain is invalid")
-            url = f"https://{domain}/api/views/{identifier}"
-            records.append(
+        parsed = _collect_rows(rows, self._record)
+        cursor = offset + len(rows)
+        if not rows and offset < total:
+            raise ShapeError("Socrata returned an empty page before resultSetSize")
+        return Page(
+            parsed.records,
+            cursor if cursor < total else None,
+            total,
+            total >= SEARCH_WINDOW,
+            failures=parsed.failures,
+        )
+
+    def _record(self, raw: Json) -> _ParsedRecords:
+        row = object_value(raw)
+        resource = object_value(row.get("resource"))
+        if string_value(resource.get("type")) != "dataset":
+            return _ParsedRecords([])
+        metadata = object_value(row.get("metadata"))
+        title = string_value(resource.get("name"))
+        domain = string_value(metadata.get("domain"))
+        identifier = string_value(resource.get("id"))
+        if not re.fullmatch(r"[a-z0-9]{4}-[a-z0-9]{4}", identifier):
+            raise ShapeError("Socrata dataset ID is invalid")
+        if not re.fullmatch(r"[a-zA-Z0-9.-]+", domain):
+            raise ShapeError("Socrata publisher domain is invalid")
+        return _ParsedRecords(
+            [
                 Record(
-                    url,
+                    f"https://{domain}/api/views/{identifier}",
                     title,
                     f"{title} {optional_text(resource.get('description'))}",
                     "socrata",
                     domains=[f"https://{domain}"],
                     config={"domain": domain, "dataset_id": identifier},
                 )
-            )
-        cursor = offset + len(rows)
-        if not rows and offset < total:
-            raise ShapeError("Socrata returned an empty page before resultSetSize")
-        return Page(
-            records, cursor if cursor < total else None, total, total >= SEARCH_WINDOW
+            ]
         )
 
 
@@ -251,25 +314,25 @@ class ArcGISOnline(CatalogFinder):
             raise ShapeError("ArcGIS pagination did not advance")
         if total < SEARCH_WINDOW and next_start == -1 and start - 1 + len(rows) < total:
             raise ShapeError("ArcGIS ended pagination before the reported total")
-        records = []
-        for raw in rows:
-            row = object_value(raw)
-            if row.get("type") not in {"Feature Service", "Map Service"}:
-                continue
-            title = string_value(row.get("title"))
-            identifier = string_value(row.get("id"))
-            url = optional_text(row.get("url"))
-            if not url:
-                continue
-            text = f"{title} {optional_text(row.get('description'))} {optional_text(row.get('accessInformation'))}"
-            records.append(
-                Record(url, title, text, "arcgis", config={"item_id": identifier})
-            )
+        parsed = _collect_rows(rows, self._record)
         return Page(
-            records,
+            parsed.records,
             next_start if next_start != -1 else None,
             total,
             total >= SEARCH_WINDOW,
+            failures=parsed.failures,
+        )
+
+    def _record(self, raw: Json) -> _ParsedRecords:
+        row = object_value(raw)
+        if string_value(row.get("type")) not in {"Feature Service", "Map Service"}:
+            return _ParsedRecords([])
+        title = string_value(row.get("title"))
+        identifier = string_value(row.get("id"))
+        url = string_value(row.get("url"))
+        text = f"{title} {optional_text(row.get('description'))} {optional_text(row.get('accessInformation'))}"
+        return _ParsedRecords(
+            [Record(url, title, text, "arcgis", config={"item_id": identifier})]
         )
 
 
@@ -299,22 +362,7 @@ class ArcGISHub(CatalogFinder):
             else None
         )
         start = integer_value(params.get("cursor", 1))
-        records = []
-        for raw in rows:
-            feature = object_value(raw)
-            properties = object_value(feature.get("properties"))
-            title = string_value(properties.get("title"))
-            url = optional_text(properties.get("url"))
-            platform = (
-                "arcgis" if re.search(r"/(?:Feature|Map)Server(?:/|$)", url) else None
-            )
-            if not url:
-                identifier = string_value(properties.get("id"))
-                if not re.fullmatch(r"[a-fA-F0-9]{32}", identifier):
-                    raise ShapeError("Hub item ID is invalid")
-                url = f"https://www.arcgis.com/home/item.html?id={identifier}"
-            text = f"{title} {optional_text(properties.get('description'))} {optional_text(properties.get('accessInformation'))}"
-            records.append(Record(url, title, text, platform))
+        parsed = _collect_rows(rows, self._record)
         next_start = start + len(rows)
         if not rows and total is not None and start <= total:
             raise ShapeError("Hub returned an empty page before numberMatched")
@@ -322,7 +370,29 @@ class ArcGISHub(CatalogFinder):
         capped = (
             total >= SEARCH_WINDOW if total is not None else next_start > SEARCH_WINDOW
         )
-        return Page(records, next_start if has_more else None, total, capped)
+        return Page(
+            parsed.records,
+            next_start if has_more else None,
+            total,
+            capped,
+            failures=parsed.failures,
+        )
+
+    def _record(self, raw: Json) -> _ParsedRecords:
+        feature = object_value(raw)
+        properties = object_value(feature.get("properties"))
+        title = string_value(properties.get("title"))
+        url = optional_text(properties.get("url"))
+        platform = (
+            "arcgis" if re.search(r"/(?:Feature|Map)Server(?:/|$)", url) else None
+        )
+        if not url:
+            identifier = string_value(properties.get("id"))
+            if not re.fullmatch(r"[a-fA-F0-9]{32}", identifier):
+                raise ShapeError("Hub item ID is invalid")
+            url = f"https://www.arcgis.com/home/item.html?id={identifier}"
+        text = f"{title} {optional_text(properties.get('description'))} {optional_text(properties.get('accessInformation'))}"
+        return _ParsedRecords([Record(url, title, text, platform)])
 
 
 class DataGov(CatalogFinder):
@@ -343,17 +413,28 @@ class DataGov(CatalogFinder):
             cursor = string_value(cursor)
             if cursor == params.get("cursor") or not rows:
                 raise ShapeError("Data.gov pagination did not advance")
+        parsed = _collect_rows(rows, self._record)
+        return Page(parsed.records, cursor, failures=parsed.failures)
+
+    def _record(self, raw: Json) -> _ParsedRecords:
+        row = object_value(raw)
+        title = string_value(row.get("title"))
+        dcat = object_value(row["dcat"]) if "dcat" in row else {}
+        publisher = optional_text(row.get("publisher"))
+        text = f"{title} {optional_text(row.get('description'))} {publisher}"
         records = []
-        for raw in rows:
-            row = object_value(raw)
-            title = string_value(row.get("title"))
-            dcat = object_value(row["dcat"]) if "dcat" in row else {}
-            publisher = optional_text(row.get("publisher"))
-            text = f"{title} {optional_text(row.get('description'))} {publisher}"
-            url = row.get("landingPage") or dcat.get("landingPage")
-            if url:
-                records.append(Record(string_value(url), title, text, None))
-            elif row.get("slug"):
+        failures: list[Params] = []
+        url = row.get("landingPage") or dcat.get("landingPage")
+        if url:
+            try:
+                target = string_value(url)
+                if not public_url(target):
+                    raise ShapeError("Data.gov landing URL is invalid or nonpublic")
+                records.append(Record(target, title, text, None))
+            except ShapeError as error:
+                failures.append({"field": "landingPage", "reason": str(error)})
+        if not records and row.get("slug"):
+            try:
                 slug = string_value(row["slug"])
                 if not re.fullmatch(r"[a-zA-Z0-9_-]+", slug):
                     raise ShapeError("Data.gov dataset slug is invalid")
@@ -362,26 +443,45 @@ class DataGov(CatalogFinder):
                         f"https://catalog.data.gov/dataset/{slug}", title, text, None
                     )
                 )
-            for distribution in array_value(dcat.get("distribution", [])):
-                resource = object_value(distribution)
-                url = resource.get("accessURL") or resource.get("downloadURL")
-                if url:
-                    target = string_value(url)
-                    guess = (
-                        "arcgis"
-                        if re.search(
-                            r"/(?:Feature|Map)Server(?:/|$)", urlsplit(target).path
-                        )
-                        else None
-                    )
-                    records.append(Record(target, title, text, guess))
-        return Page(records, cursor)
+            except ShapeError as error:
+                failures.append({"field": "slug", "reason": str(error)})
+
+        def distribution(raw: Json) -> _ParsedRecords:
+            resource = object_value(raw)
+            target = string_value(
+                resource.get("accessURL") or resource.get("downloadURL")
+            )
+            if not public_url(target):
+                raise ShapeError("Data.gov distribution URL is invalid or nonpublic")
+            path = urlsplit(target).path
+            guess = (
+                "arcgis" if re.search(r"/(?:Feature|Map)Server(?:/|$)", path) else None
+            )
+            return _ParsedRecords([Record(target, title, text, guess)])
+
+        try:
+            distributions = array_value(dcat.get("distribution", []))
+        except ShapeError as error:
+            failures.append({"field": "distribution", "reason": str(error)})
+        else:
+            parsed = _collect_rows(distributions, distribution)
+            records.extend(parsed.records)
+            failures.extend(
+                {
+                    "distribution_index": failure["row_index"],
+                    "reason": failure["reason"],
+                }
+                for failure in parsed.failures
+            )
+        if not records and not failures:
+            raise ShapeError("Data.gov dataset has no published URLs")
+        return _ParsedRecords(records, failures)
 
 
 def catalog_finders(
-    issuers: Sequence[IssuerIdentity], permit_types: Sequence[str]
+    issuers: Sequence[IssuerIdentity] | IssuerIndex, permit_types: Sequence[str]
 ) -> tuple[SocrataCatalog, ArcGISOnline, ArcGISHub, DataGov]:
-    index = IssuerIndex(issuers)
+    index = issuers if isinstance(issuers, IssuerIndex) else IssuerIndex(issuers)
     return (
         SocrataCatalog(index, permit_types),
         ArcGISOnline(index, permit_types),

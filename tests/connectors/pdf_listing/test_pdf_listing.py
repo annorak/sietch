@@ -9,6 +9,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
 
+from permits.checks.tier1 import evaluate_checks
 from permits.connectors import pdf_listing
 from permits.core.models import Outcome
 from permits.discovery.verify import issuer_matches
@@ -134,6 +135,162 @@ def test_wordpress_monthly_reports_with_contact_form_recaptcha(task, open_portal
     assert staging.insert.call_count == 1
 
 
+def test_skipped_pdf_links_are_counted_by_reason(task, open_portal):
+    task = replace(
+        task, source=replace(task.source, config={"url": URL, "keyword": "permit"})
+    )
+    body = """<html>
+      <a href="report.pdf">Permit report</a>
+      <a href="report.pdf">Permit report again</a>
+      <a href="report.pdf#page=2">Permit report page 2</a>
+      <a href="notes.txt">Permit notes</a>
+      <a href="budget.pdf">Budget</a>
+    </html>"""
+    with open_portal(
+        task,
+        lambda _: httpx.Response(200, text=body, headers={"Content-Type": "text/html"}),
+    ) as (fetch, *_):
+        result = pdf_listing.run(task, fetch)
+    assert len(result.next_tasks) == 1
+    assert result.reconciliation == {
+        "excluded_links_duplicate": 2,
+        "excluded_links_extension": 1,
+        "excluded_links_keyword": 1,
+    }
+
+
+@pytest.mark.parametrize(
+    "bad_link",
+    [
+        "<a>missing</a>",
+        '<a href="">empty</a>',
+        '<a href="https://user:secret@reports.test/private.pdf">invalid</a>',
+    ],
+)
+def test_malformed_report_preserves_valid_sibling_and_missing_item(
+    task, open_portal, bad_link
+):
+    html = f'<html><div id="reports"><a href="good.pdf">Good report</a>{bad_link}</div></html>'
+
+    def handler(request):
+        return httpx.Response(
+            200,
+            content=PDF if request.url.path.endswith("good.pdf") else html,
+            headers={
+                "Content-Type": "application/pdf"
+                if request.url.path.endswith("good.pdf")
+                else "text/html"
+            },
+        )
+
+    evidence = []
+    with open_portal(task, handler) as (fetch, _, _, calls):
+        result = pdf_listing.run(task, fetch)
+        assert result.outcome is Outcome.DONE
+        evidence.append(
+            {
+                "task_id": 1,
+                "parent_task_id": None,
+                "kind": "page",
+                "scope": "source",
+                "params": task.params,
+                "status": "done",
+                "saved_count": None,
+                "expected_count": None,
+                "month_counts": None,
+                "reconciliation": result.reconciliation,
+            }
+        )
+        assert [child.kind for child in result.next_tasks] == ["file", "invalid_link"]
+        for number, spec in enumerate(result.next_tasks, 2):
+            child = replace(
+                task,
+                task_id=number,
+                parent_task_id=1,
+                kind=spec.kind,
+                params=spec.params,
+                scope=spec.scope,
+            )
+            outcome = pdf_listing.run(child, fetch)
+            assert outcome.outcome is (
+                Outcome.DONE if child.kind == "file" else Outcome.BROKEN
+            )
+            evidence.append(
+                {
+                    "task_id": number,
+                    "parent_task_id": 1,
+                    "kind": child.kind,
+                    "scope": child.scope,
+                    "params": child.params,
+                    "status": "done" if outcome.outcome is Outcome.DONE else "dead",
+                    "outcome": outcome.outcome.value,
+                    "last_error": outcome.note,
+                    "saved_count": None,
+                    "expected_count": None,
+                    "month_counts": None,
+                }
+            )
+        assert len(calls) == 2
+        assert calls[-1].request.url.path.endswith("good.pdf")
+    verdict = next(
+        check
+        for check in evaluate_checks(evidence, None, None)
+        if check.name == "task_states"
+    )
+    assert not verdict.passed
+    [missing] = verdict.details["missing_items"]
+    assert missing["kind"] == "invalid_link" and missing["outcome"] == "broken"
+    assert "secret" not in repr(missing) and "private.pdf" not in repr(missing)
+
+
+def test_malformed_next_link_preserves_valid_reports(task, open_portal):
+    html = '<html><div id="reports"><a href="good.pdf">Good report</a></div><a class="next" href="">Next</a></html>'
+    with open_portal(
+        task,
+        lambda _: httpx.Response(200, text=html, headers={"Content-Type": "text/html"}),
+    ) as (fetch, _, _, calls):
+        result = pdf_listing.run(task, fetch)
+        failed = result.next_tasks[-1]
+        outcome = pdf_listing.run(
+            replace(task, kind=failed.kind, params=failed.params), fetch
+        )
+        assert outcome.outcome is Outcome.BROKEN
+        assert len(calls) == 1
+    assert result.outcome is Outcome.DONE
+    assert [child.kind for child in result.next_tasks] == ["file", "invalid_link"]
+    assert result.next_tasks[-1].params["reason"] == "pagination"
+
+
+@pytest.mark.parametrize("reports", ['<a href="">Empty</a>', "<a>Missing</a>", ""])
+def test_entirely_unusable_report_listing_remains_broken(task, open_portal, reports):
+    html = f'<html><div id="reports">{reports}</div></html>'
+    with open_portal(
+        task,
+        lambda _: httpx.Response(200, text=html, headers={"Content-Type": "text/html"}),
+    ) as (fetch, raw, staging, _):
+        with pytest.raises(ShapeError):
+            pdf_listing.run(task, fetch)
+        raw.put.assert_not_called()
+        staging.insert.assert_not_called()
+
+
+@pytest.mark.parametrize("selector", ["link_selector", "next_selector"])
+def test_non_anchor_selector_remains_a_configuration_error(task, open_portal, selector):
+    config = {**CONFIG, selector: ".selected"}
+    task = replace(task, source=replace(task.source, config=config))
+    html = '<html><div id="reports"><a class="selected" href="good.pdf">Good</a><span class="selected">Not a link</span></div></html>'
+    with (
+        open_portal(
+            task,
+            lambda _: httpx.Response(
+                200, text=html, headers={"Content-Type": "text/html"}
+            ),
+        ) as (fetch, *_),
+        pytest.raises(ShapeError, match="selector must select anchors"),
+    ):
+        pdf_listing.run(task, fetch)
+
+
 @pytest.mark.connector_check("split_coverage")
 def test_pagination_covers_second_page_and_deduplicates_file_tasks(task, open_portal):
     page_two = b'<html><a href="reports/2020-01-03.pdf">Permits Issued</a><a href="reports/2020-01-24.pdf">Permits Issued</a></html>'
@@ -252,16 +409,25 @@ def test_cycle_and_page_limit_fail_visibly(task, open_portal, history, limit):
         params={"url": URL, "visited": history},
         source=replace(task.source, config={**CONFIG, "max_pages": limit}),
     )
-    with (
-        open_portal(
-            task,
-            lambda _: httpx.Response(
-                200, content=HTML, headers={"Content-Type": "text/html"}
-            ),
-        ) as (fetch, _, _, _),
-        pytest.raises(ShapeError, match="pagination"),
-    ):
-        pdf_listing.run(task, fetch)
+    with open_portal(
+        task,
+        lambda _: httpx.Response(
+            200, content=HTML, headers={"Content-Type": "text/html"}
+        ),
+    ) as (fetch, _, _, calls):
+        result = pdf_listing.run(task, fetch)
+        assert [spec.kind for spec in result.next_tasks] == [
+            "file",
+            "file",
+            "file",
+            "invalid_link",
+        ]
+        failed = result.next_tasks[-1]
+        outcome = pdf_listing.run(
+            replace(task, kind=failed.kind, params=failed.params), fetch
+        )
+        assert outcome.outcome is Outcome.BROKEN
+        assert len(calls) == 1
 
 
 def test_configured_probe_checks_selected_pdf_and_keeps_coverage_unknown(

@@ -26,6 +26,7 @@ from permits.fetch.errors import (
     GoneError,
     PlainForbiddenError,
     RateLimitedError,
+    ShapeError,
 )
 from permits.fetch.validators import check_content_type
 
@@ -64,7 +65,11 @@ def issuers():
 
 def task(kind="catalog_search", params=None):
     return Mock(
-        spec=Task, kind=kind, params=params or {}, host="unused.example.invalid"
+        spec=Task,
+        task_id=1,
+        kind=kind,
+        params=params or {},
+        host="unused.example.invalid",
     )
 
 
@@ -119,6 +124,254 @@ def test_catalog_pages_match_each_result_and_paginate(
     assert final.outcome == Outcome.DONE
     assert final.next_tasks == []
     assert fetch.get.call_args.args == (finder.endpoint,)
+
+
+@pytest.mark.parametrize(
+    "finder_type,key",
+    [
+        (SocrataCatalog, "socrata"),
+        (ArcGISOnline, "arcgis"),
+        (ArcGISHub, "hub"),
+        (DataGov, "data-gov"),
+    ],
+)
+@pytest.mark.parametrize("final_page", [False, True])
+def test_malformed_catalog_row_preserves_valid_rows_and_pagination(
+    issuers, finder_type, key, final_page
+):
+    document = copy.deepcopy(FIXTURES[key]["first"])
+    rows_key = "features" if key == "hub" else "results"
+    valid = document[rows_key][0]
+    malformed = copy.deepcopy(valid)
+    if key == "socrata":
+        malformed["resource"].pop("id")
+        document["resultSetSize"] = 3
+    elif key == "hub":
+        malformed["properties"].pop("title")
+        document.update(numberReturned=2, numberMatched=3)
+    else:
+        malformed.pop("title")
+        if key == "arcgis":
+            document.update(total=3, nextStart=3)
+    malformed["untrusted_detail"] = "https://user:secret@publisher.test/private"
+    document[rows_key] = [malformed, valid]
+    if final_page:
+        if key == "socrata":
+            document["resultSetSize"] = 2
+        elif key == "arcgis":
+            document.update(total=2, nextStart=-1)
+        elif key == "hub":
+            document["numberMatched"] = 2
+        else:
+            document.pop("after")
+    finder = finder_type(issuers, ["building"])
+    result = finder.run(task(), fetcher(document))
+    assert result.outcome is Outcome.DONE
+    assert result.candidates
+    assert result.finder_report["status"] == "incomplete"
+    failures = [{"row_index": 0, "reason": "Catalog expected a nonempty string"}]
+    assert result.finder_report["failures"] == failures
+    continuations = [
+        spec for spec in result.next_tasks if spec.kind == "catalog_search"
+    ]
+    if final_page:
+        assert not continuations
+    else:
+        [continuation] = continuations
+        assert continuation.params["cursor"] == (
+            "fixture-next-page" if key == "data-gov" else 2 if key == "socrata" else 3
+        )
+    failure = next(
+        spec for spec in result.next_tasks if spec.kind == "catalog_page_failure"
+    )
+    assert failure.scope == "item"
+    assert failure.params == {"catalog_task_id": 1, "failures": failures}
+    fetch = Mock()
+    rejected = finder.run(task(failure.kind, failure.params), fetch)
+    assert rejected.outcome is Outcome.BROKEN
+    assert rejected.finder_report["status"] == "incomplete"
+    assert rejected.finder_report["failures"] == failures
+    assert "secret" not in repr(result.finder_report)
+    assert "secret" not in repr(failure.params) + rejected.note
+    fetch.get.assert_not_called()
+    with pytest.raises(ShapeError, match="malformed records"):
+        finder.probe(finder.endpoint, fetcher(document))
+
+
+@pytest.mark.parametrize(
+    "invalid", [None, {}, {"accessURL": 1}, {"accessURL": "https://[secret"}]
+)
+def test_data_gov_preserves_valid_distributions_around_malformed_entry(
+    issuers, invalid
+):
+    finder = DataGov(issuers, ["building"])
+    document = {
+        "results": [
+            {
+                "title": "Building permits",
+                "publisher": "City of Tulsa",
+                "landingPage": "https://records.test/dataset",
+                "dcat": {
+                    "distribution": [
+                        {"accessURL": "https://records.test/before.csv"},
+                        invalid,
+                        {"downloadURL": "https://records.test/after.csv"},
+                    ]
+                },
+            }
+        ]
+    }
+    result = finder.run(task(), fetcher(document))
+    assert result.outcome is Outcome.DONE
+    assert {candidate.url for candidate in result.candidates} == {
+        "https://records.test/dataset",
+        "https://records.test/before.csv",
+        "https://records.test/after.csv",
+    }
+    [failure] = result.finder_report["failures"]
+    assert failure["row_index"] == 0 and failure["distribution_index"] == 1
+    assert failure["reason"]
+    assert "secret" not in repr(result.finder_report)
+    [review] = result.next_tasks
+    assert review.kind == "catalog_page_failure" and review.scope == "item"
+
+
+@pytest.mark.parametrize(
+    "finder_type,key",
+    [
+        (SocrataCatalog, "socrata"),
+        (ArcGISOnline, "arcgis"),
+        (ArcGISHub, "hub"),
+        (DataGov, "data-gov"),
+    ],
+)
+def test_all_malformed_final_page_requires_review(issuers, finder_type, key):
+    document = copy.deepcopy(FIXTURES[key]["first"])
+    document["features" if key == "hub" else "results"] = [None]
+    if key == "socrata":
+        document["resultSetSize"] = 1
+    elif key == "arcgis":
+        document.update(total=1, nextStart=-1)
+    elif key == "hub":
+        document.update(numberReturned=1, numberMatched=1)
+    else:
+        document.pop("after")
+    finder = finder_type(issuers, ["building"])
+    result = finder.run(task(), fetcher(document))
+    assert not result.candidates
+    assert result.finder_report["status"] == "incomplete"
+    [review] = result.next_tasks
+    fetch = Mock()
+    failed = finder.run(task(review.kind, review.params), fetch)
+    assert failed.outcome is Outcome.BROKEN
+    assert failed.finder_report["failures"] == [
+        {"row_index": 0, "reason": "Catalog expected a JSON object"}
+    ]
+    fetch.get.assert_not_called()
+
+
+@pytest.mark.parametrize("value", [None, ""])
+def test_missing_arcgis_service_url_requires_review(issuers, value):
+    document = copy.deepcopy(FIXTURES["arcgis"]["first"])
+    document.update(total=1, nextStart=-1)
+    document["results"][0]["url"] = value
+    result = ArcGISOnline(issuers, ["building"]).run(task(), fetcher(document))
+    assert not result.candidates
+    assert result.finder_report["status"] == "incomplete"
+    [review] = result.next_tasks
+    assert review.kind == "catalog_page_failure"
+
+
+@pytest.mark.parametrize(
+    "finder_type,key",
+    [(ArcGISOnline, "arcgis"), (ArcGISHub, "hub"), (DataGov, "data-gov")],
+)
+@pytest.mark.parametrize(
+    "url", ["relative/path", "https://user:secret@records.test/private"]
+)
+def test_invalid_catalog_url_keeps_valid_neighbor_and_requires_review(
+    issuers, finder_type, key, url
+):
+    document = copy.deepcopy(FIXTURES[key]["first"])
+    rows_key = "features" if key == "hub" else "results"
+    invalid = copy.deepcopy(document[rows_key][0])
+    if key == "hub":
+        invalid["properties"]["url"] = url
+        document.update(numberReturned=2, numberMatched=2)
+    else:
+        invalid["url" if key == "arcgis" else "landingPage"] = url
+        if key == "arcgis":
+            document.update(total=2, nextStart=-1)
+    document[rows_key].insert(0, invalid)
+    result = finder_type(issuers, ["building"]).run(task(), fetcher(document))
+    assert result.candidates and all(
+        public_url(candidate.url) for candidate in result.candidates
+    )
+    assert result.finder_report["status"] == "incomplete"
+    assert result.finder_report["failures"][0]["row_index"] == 0
+    assert "secret" not in repr(result.finder_report) + repr(result.next_tasks)
+
+
+@pytest.mark.parametrize(
+    "field,value,expected",
+    [
+        ("landingPage", 1, "https://records.test/distribution.csv"),
+        ("slug", "../secret", "https://records.test/distribution.csv"),
+        ("distribution", None, "https://records.test/landing"),
+        ("distribution", {}, "https://records.test/landing"),
+    ],
+)
+def test_data_gov_preserves_independent_urls(issuers, field, value, expected):
+    row = {
+        "title": "Building permits",
+        "publisher": "City of Tulsa",
+        "landingPage": "https://records.test/landing",
+        "dcat": {
+            "distribution": [{"accessURL": "https://records.test/distribution.csv"}]
+        },
+    }
+    if field == "distribution":
+        row["dcat"][field] = value
+    else:
+        if field == "slug":
+            del row["landingPage"]
+        row[field] = value
+    result = DataGov(issuers, ["building"]).run(task(), fetcher({"results": [row]}))
+    assert [candidate.url for candidate in result.candidates] == [expected]
+    assert result.finder_report["status"] == "incomplete"
+    [failure] = result.finder_report["failures"]
+    assert failure["row_index"] == 0 and failure["field"] == field
+    assert "secret" not in repr(result.finder_report) + repr(result.next_tasks)
+
+
+def test_data_gov_dataset_without_urls_requires_review(issuers):
+    result = DataGov(issuers, ["building"]).run(
+        task(), fetcher({"results": [{"title": "Building permits"}]})
+    )
+    assert not result.candidates
+    assert result.finder_report["status"] == "incomplete"
+    [review] = result.next_tasks
+    assert review.kind == "catalog_page_failure"
+
+
+def test_data_gov_invalid_landing_preserves_usable_slug(issuers):
+    row = {
+        "title": "Building permits",
+        "slug": "building-permits",
+        "landingPage": "https://user:secret@records.test/private",
+    }
+    result = DataGov(issuers, ["building"]).run(task(), fetcher({"results": [row]}))
+    assert [candidate.url for candidate in result.candidates] == [
+        "https://catalog.data.gov/dataset/building-permits"
+    ]
+    assert result.finder_report["failures"] == [
+        {
+            "row_index": 0,
+            "field": "landingPage",
+            "reason": "Data.gov landing URL is invalid or nonpublic",
+        }
+    ]
+    assert "secret" not in repr(result.finder_report) + repr(result.next_tasks)
 
 
 @pytest.mark.finder_fixture(SocrataCatalog.platform)

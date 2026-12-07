@@ -107,8 +107,17 @@ def evaluate_checks(
         coverage_tasks, invalid_partitions = _coverage_tasks(tasks, children, saved)
     mismatches.extend(invalid_partitions)
     exclusions: Counter[str] = Counter()
+    excluded_links: Counter[str] = Counter()
     missing_items: list[Json] = []
     for task in tasks:
+        if task["status"] in {"done", "split"}:
+            excluded_links.update(
+                {
+                    reason.removeprefix("excluded_links_"): count
+                    for reason, count in (task.get("reconciliation") or {}).items()
+                    if reason.startswith("excluded_links_")
+                }
+            )
         if task["status"] != "dead":
             continue
         if task.get("stopped_by_task_id") is not None or (
@@ -171,6 +180,7 @@ def evaluate_checks(
                 "unresolved_task_ids": [task_id for task_id in unresolved],
                 "task_count": len(tasks),
                 "excluded_by_reason": dict(exclusions),
+                "excluded_links_by_reason": dict(excluded_links),
                 "missing_items": missing_items,
             },
         ),

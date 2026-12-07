@@ -83,6 +83,7 @@ def test_searching_cells_reach_persisted_candidates_in_fixture_ladder_order(
     db.commit()
     db.autocommit = True
     finders = discovery_finders(db)
+    assert len({id(f.index) for f in finders if f.index.issuers}) == 1
     assert db.execute(
         "SELECT min_interval_ms FROM hosts WHERE host=%s", (CertificateFinder.host,)
     ).fetchone() == (5000,)

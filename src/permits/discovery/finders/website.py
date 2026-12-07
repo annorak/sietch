@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import BinaryIO
 from urllib.parse import urljoin, urlsplit
 
@@ -14,6 +15,7 @@ from permits.core.discovery import (
     is_public_discovery_host,
 )
 from permits.core.models import (
+    Candidate,
     Fetched,
     Json,
     Outcome,
@@ -70,6 +72,7 @@ class _Crawl(BaseModel):
     redirects: dict[str, str] = Field(default_factory=dict)
     referrers: dict[str, list[str]] = Field(default_factory=dict)
     candidates: list[str] = Field(default_factory=list)
+    candidate_types: dict[str, list[str]] = Field(default_factory=dict)
     skipped: dict[str, int] = Field(default_factory=dict)
     failures: list[dict[str, str]] = Field(default_factory=list)
     truncated: bool = False
@@ -135,7 +138,7 @@ def _label(anchor: Tag) -> str:
 
 class WebsiteCrawlFinder(Finder):
     platform = "finder-website-crawl"
-    version = "2"
+    version = "3"
     host = "localhost"
 
     def __init__(
@@ -544,13 +547,34 @@ class WebsiteCrawlFinder(Finder):
             for record in records
         ]
         known = set(state.candidates)
-        new_records = []
+        new_records: list[Record | Candidate] = []
         for record in records:
-            if record.url in known:
-                state.skip("duplicate_candidate")
-            else:
+            observed = set(evidenced_types(record.text, self.permit_types))
+            if record.url not in known:
                 state.candidates.append(record.url)
+                state.candidate_types[record.url] = sorted(observed)
+                known.add(record.url)
                 new_records.append(record)
+                continue
+            previous = set(state.candidate_types.get(record.url, []))
+            new_types = observed - previous
+            if not new_types:
+                state.skip("duplicate_candidate")
+                continue
+            candidate = self._candidate(record)
+            if task.kind == "issuer_search" and candidate.issuer_id not in {
+                None,
+                task.params["issuer_id"],
+            }:
+                state.skip("mismatched_issuer")
+                continue
+            state.candidate_types[record.url] = sorted(previous | observed)
+            new_records.append(
+                replace(
+                    candidate,
+                    cells=[cell for cell in candidate.cells if cell[1] in new_types],
+                )
+            )
         capped = (
             state.truncated or bool(state.frontier) and len(state.visited) >= MAX_PAGES
         )

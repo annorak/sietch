@@ -4,17 +4,17 @@ Set scope when creating a task. A source task answers for the whole publication.
 
 | Producer | Source tasks | Item tasks |
 |---|---|---|
-| `pdf_listing` | First `page` at the configured listing URL | Each `file` and each continuation `page` |
+| `pdf_listing` | First `page` at the configured listing URL | Each `file`, continuation `page`, and `invalid_link` for a malformed report or continuation |
 | `html_table` | First `page` | Each continuation `page` |
 | `directory_index` | Root `directory` | Each nested `directory` and each `file` |
 | `bulk_file` | Directly declared single `file`, or the `files` plan for a multi-file publication | Each `file` child of a multi-file plan |
-| `ckan` | Dataset `package` | Each downloadable `resource` |
-| `socrata` | Initial `window` over the source's configured date range | Split `window` children and the counted `export` child |
-| `arcgis` | Initial `snapshot` or `window` over the configured layer | Each `snapshot` or `window` child with an object-ID range |
+| `ckan` | Dataset `package` | Each downloadable `resource` and each `invalid_resource` in a mixed package |
+| `socrata` | Initial dated `window`, whole `snapshot` and `reconcile` control totals | Undated slice, split date windows, counted exports and row-ID partitions |
+| `arcgis` | Initial dated `window`, whole `snapshot` and `reconcile` control totals | Undated slice and its partitions, split date windows and object-ID ranges |
 | `accela`, `energov`, `opengov` | None in the collection plan | Each module's monthly `window`, each smaller split `window`, and each `detail` record |
 | [`etrakit`](etrakit.md) | None in the collection plan | Each daily issue-date `window`, permit `detail`, and attachment `file` |
 | `mock` | Initial `window` over the configured range | Each split `window` |
-| `finder-socrata-catalog`, `finder-arcgis-online`, `finder-arcgis-hub`, `finder-data-gov` | None | Initial `catalog_search`, narrowed `issuer_search`, and all cursor continuations of either kind |
+| `finder-socrata-catalog`, `finder-arcgis-online`, `finder-arcgis-hub`, `finder-data-gov` | None | Each search, cursor continuation and `catalog_page_failure` for malformed catalog records |
 | `finder-registry` | None | Each `registry_entry` and `issuer_search` |
 | Discovery CLI and pending rediscovery | None | Every finder job for an issuer's loss episode |
 | Verification | A probe owned directly by a collection source uses source scope | The CLI and discovery finders schedule each candidate's `verify` under the shared `discovery-verify` source |

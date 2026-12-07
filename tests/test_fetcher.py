@@ -370,6 +370,24 @@ def test_unreadable_503_preserves_retry_after(fetch, raw, staging):
     staging.insert.assert_not_called()
 
 
+@pytest.mark.parametrize("encoding", ["br", "gzip"])
+def test_unreadable_403_preserves_forbidden_observation(fetch, raw, staging, encoding):
+    from permits.core.models import Outcome
+    from permits.worker.outcomes import from_fetch_error
+
+    with respx.mock() as router:
+        router.get(URL).respond(
+            403, headers={"Content-Encoding": encoding}, content=b""
+        )
+        with pytest.raises(PlainForbiddenError) as error:
+            fetch.get(URL)
+    result = from_fetch_error(error.value)
+    assert result.outcome is Outcome.RETRY
+    assert result.plain_403
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
 def test_public_report_with_interactive_widget_round_trips_through_replay(
     fetch, staging
 ):
@@ -730,6 +748,34 @@ def test_trickling_download_fails_throughput_floor(fetch, raw, staging, monkeypa
         )
         with pytest.raises(TemporaryError, match="throughput"):
             fetch.get(URL)
+    raw.put.assert_not_called()
+    staging.insert.assert_not_called()
+
+
+def test_trickling_robots_fails_throughput_floor(
+    task, hosts, raw, staging, monkeypatch
+):
+    task.source.platform = "pdf_listing"
+    clock = Mock(wraps=time)
+    clock.monotonic.return_value = 0
+    monkeypatch.setattr("permits.fetch.fetcher.time", clock)
+
+    async def trickle():
+        for chunk in (b"User-agent: *\n", b"Allow: /\n", b"#a", b"#b"):
+            clock.monotonic.return_value += 30
+            yield chunk
+
+    with (
+        open_fetcher(task, "1", hosts, raw, staging) as fetch,
+        respx.mock(assert_all_called=False) as router,
+    ):
+        router.get("https://city.example/robots.txt").mock(
+            side_effect=lambda request: httpx.Response(200, content=trickle())
+        )
+        target = router.get(URL).respond(200, json={"permits": []})
+        with pytest.raises(TemporaryError, match="throughput"):
+            fetch.get(URL)
+    assert not target.called
     raw.put.assert_not_called()
     staging.insert.assert_not_called()
 

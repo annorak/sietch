@@ -779,7 +779,7 @@ The connector sets the scope when it creates the task. A root listing represents
 
 Each source counts consecutive terminal item failures of the same kind in commit order. A different kind starts a new streak at one. The tenth matching failure applies that source verdict once. Ten exhausted items stop the source as broken. An operator resume retains the streak. Ordinary retries, refunded claims, duplicate finishes and cancelled siblings do not count.
 
-The F4 finder shares one scheduling source across independent issuer websites. Its item failures terminate the affected crawl and remain available in the task report. They do not contribute to a national source failure streak.
+F4 and F5 each share a scheduling source across independent issuers. Their item failures remain visible in task reports and leave other issuers eligible for work.
 
 The source stop closes all ready and running siblings in the same transaction. Each cancelled sibling records `source_stopped` and the triggering task ID. Only a source transition applies its drafts, rediscovery or notification. A blocked source with a known publisher and no linked cells produces a draft with an empty permit-type list. The coordinator supplies the law, channel and requester before filing.
 
@@ -830,6 +830,10 @@ The shared window helper counts the slice, divides it into disjoint ID ranges
 when it exceeds the cap, and exports each range. Tier 1 requires a completed
 undated slice even when its count is zero.
 
+The undated root has item scope. A malformed null-date response leaves independently
+collectible dated work eligible. The reconciliation root checks the whole source
+and has source scope.
+
 A separate `reconcile` task counts the whole source, the rows before
 `date_from`, and the rows after the last day of `BACKFILL_AS_OF`. It stores
 all three counts together. Tier 1 adds the two exclusions to the dated and
@@ -839,6 +843,17 @@ If the source has no usable date field or date range, the connector collects
 a whole snapshot and checks its saved rows against the unfiltered count.
 Raw snapshots retain null and post-cutoff dates. Equal counts establish row
 coverage for a stable source. Publishers can change records between requests.
+An oversized Socrata snapshot splits on the ordered row ID before exporting.
+Each child retains its ID bounds on retry. Tier 1 checks the child ranges and
+their combined row count against the root. PDF and directory listings record
+skipped links by reason in the Tier 1 `task_states` check's `details.excluded_links_by_reason`.
+These counts describe links on listing pages. One link can lead to many records.
+When a PDF page contains a malformed report link or an unusable continuation,
+the valid report tasks still run. A separate failed item identifies the listing
+for review and keeps the affected cell's missing-item evidence.
+CKAN packages likewise retain usable downloads when one resource descriptor is
+malformed. The failed item records the package task, resource position and reason.
+An identity or resource-count mismatch invalidates the package itself.
 
 ### 9.5 Rules for writing a connector
 
@@ -1115,10 +1130,10 @@ Run the ladder as a Chain of Responsibility for each active issuer and permit ty
 |---|---|---|---|
 | F1 | **Aggregation registry** | Hand-kept YAML files in `config/sources/` (8.5) listing sources we already know, especially ones that cover many issuers at once | EPA ECHO, FCC license files, New Jersey's statewide construction reports (construction officials in New Jersey's 565 municipalities send the state monthly reports) |
 | F2 | **Open-data catalogs** | Search catalog APIs for permit datasets and map each dataset's domain to an issuer | Socrata's Discovery API searches all public Socrata-hosted government data at once; ArcGIS Online and Hub search; the data.gov catalog |
-| F3 | **Vendor fingerprints** | Search public certificate logs and web archives for vendor URL patterns, then map the subdomain or agency code to an issuer | crt.sh query `%.viewpointcloud.com` lists every OpenGov town that ever got a certificate; Common Crawl's index searched by URL prefix `aca-prod.accela.com/` lists Accela agency codes |
+| F3 | **Publication indexes** | Check a reviewed publication against certificate transparency and Common Crawl | An exact-host certificate can corroborate a reviewed OpenGov portal. An archived URL can corroborate an agency path on a shared host. |
 | F4 | **Website crawl** | From each issuer's homepage, follow permit-related links up to 2 levels deep (max 50 pages per issuer, robots.txt respected), and fingerprint where they point | Tulsa's site links to `tulsaok-energovweb.tylerhost.net`, so Tulsa uses EnerGov |
 | F5 | **Web search plus an LLM** | Search for "<issuer name> <state> building permits"; an LLM judges each result: right issuer? which platform? does it hold permit records? | A town's "Monthly Permit Reports" page |
-| F6 | **Human review** | A person spends up to 15 minutes on each unresolved or low-confidence cell | Cells F1 to F5 couldn't resolve |
+| F6 | **Human review** | A reviewer can submit a lead, defer, or confirm absence after at least 15 minutes of independent searching | A signed absence decision for an exhausted cell creates its records-request draft. |
 
 Notes on finders:
 
@@ -1126,9 +1141,11 @@ Notes on finders:
 - Every networked finder uses the Fetcher. Cap both requests and dollars per finder per run. Reuse a matching validated raw response younger than the configured N days and link the original fetch to the new attempt. Reserve allowance before each live send.
 - F5 uses a search API that permits automated use. Its classifier returns `{is_permit_source, issuer_match, platform, confidence, reason}`. Candidates with unknown confidence or a score below 0.8 enter review. Verification checks every candidate accepted for collection.
 
-The worker runs F1 through F4 through the shared `Finder.run` Template Method. The two index adapters corroborate reviewed publications by hostname or URL prefix. F4 can discover new publishers' portal links, PDF listings and permit tables from issuer websites. F5, F6 and durable stage scheduling are design contracts. [Implemented index and website finders](docs/DISCOVERY.md#running-f3-and-f4)
+Nine automated finders implement F1 through F5. F4 discovers portal links and report listings on issuer websites. F5 searches by issuer and permit type, fetches result pages through the Fetcher and classifies the page text. PostgreSQL records stage transitions, verification and F6 review decisions. Missing credentials and budget caps remain visible in the episode history. [Finder setup and review procedure](docs/DISCOVERY.md)
 
-Run `uv run --offline --no-sync python tests/verify_finder.py F1` or substitute `F2`, `F3a`, `F3b`, `F4`, or a registered finder name. The verifier checks offline fixtures and per-finder matching metrics. Configure per-run spending with `FINDER_BUDGETS`. The worker records a capped task and its reason when it cannot reserve the next send. [Discovery budget settings and rollout](docs/DISCOVERY.md#request-limits-spend-and-raw-response-reuse)
+A malformed F2 row leaves an incomplete search, with the parent response and row position available for review. Valid candidates and further pages can still run. F4 verifies newly evidenced permit types even when they use a portal seen on a previous page. A source-loss search on a blocked cell can run through F5 to find a public alternative. If it runs out of leads, the cell retains its access finding and records request.
+
+Run `uv run --offline --no-sync python tests/verify_finder.py F1` or substitute `F2`, `F3a`, `F3b`, `F4`, `F5`, or a registered finder name. The verifier checks offline fixtures and per-finder matching metrics. Configure per-run spending with `FINDER_BUDGETS`. The worker records a capped task and its reason when it cannot reserve the next send. [Discovery budget settings and rollout](docs/DISCOVERY.md#request-limits-spend-and-raw-response-reuse)
 
 Load the issuer registry and taxonomy before starting a discovery worker. The worker indexes publisher domains, issuer names, permit types and reviewed source entries at startup. Restart the worker after changing these inputs.
 
@@ -1138,9 +1155,9 @@ permits discover run --finder finder-socrata-catalog
 permits worker --lane discovery
 ```
 
-The other F2 finder names are `finder-arcgis-online`, `finder-arcgis-hub` and `finder-data-gov`. Set `DATA_GOV_API_KEY` in the discovery worker environment to use the Data.gov catalog. Run `permits discover issuer <issuer_id>` to queue all eight registered finders for one issuer. A discovery worker executes the tasks. [Data.gov catalog API](https://resources.data.gov/catalog-api/)
+The other F2 finder names are `finder-arcgis-online`, `finder-arcgis-hub` and `finder-data-gov`. Set `DATA_GOV_API_KEY` in the discovery worker environment to use the Data.gov catalog. Run `permits discover issuer <issuer_id>` to admit the issuer's unresolved cells at F1. The discovery worker schedules later stages as work settles. [Data.gov catalog API](https://resources.data.gov/catalog-api/)
 
-Run the reviewed registry first when multiple finders can return the same publisher and URL. The first observation supplies the configuration and proposed cells for the single verify task. Replaying a finder page keeps the original candidate and task. F1 reads local YAML and uses `localhost` as its queue host.
+F1 reads local YAML and uses `localhost` as its queue host. Within a discovery episode, observations can share a candidate for a publisher and URL. Verification checks the proposed cells before linking them to a source. The current registry counts, environment gates and gaps are in [Coverage readiness](docs/COVERAGE_READINESS.md).
 
 When a catalog caps a broad search, the finder keeps the candidates from the page and queues narrower searches for the registered issuers. If an issuer search also reaches the cap, its task records the limit and keeps its candidates. Other searches on that catalog can continue.
 
@@ -1851,6 +1868,7 @@ Rules for tests:
 
 - Unit and fixture tests never touch the network.
 - Only the live smoke tests talk to real sites, at the default rate.
+- For dated Socrata or ArcGIS plans, the public-source smoke test follows the sampled window and its download children. The full collection plan also includes undated and reconciliation work.
 - Fixtures may contain personal data from real responses. Replace names, phone numbers and emails with fake values before committing a fixture.
 
 ---

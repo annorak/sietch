@@ -218,6 +218,27 @@ def test_depth_limit_defines_scope_and_keeps_boundary_files(task, open_portal):
         assert [spec.params["url"] for spec in result.next_tasks] == [ROOT + "a.pdf"]
 
 
+def test_skipped_directory_links_are_counted_by_reason(task, open_portal):
+    task = replace(
+        task, source=replace(task.source, config={"url": ROOT, "max_depth": 0})
+    )
+    links = ["2020/", "a.pdf", "a.pdf", "readme.txt", "../", "nested/b.pdf"]
+    with open_portal(
+        task,
+        lambda _: httpx.Response(
+            200, text=index(links), headers={"Content-Type": "text/html"}
+        ),
+    ) as (fetch, *_):
+        result = connector.run(task, fetch)
+    assert result.reconciliation == {
+        "excluded_links_depth": 1,
+        "excluded_links_duplicate": 1,
+        "excluded_links_filename_pattern": 1,
+        "excluded_links_outside_tree_or_invalid_url": 1,
+        "excluded_links_nonchild": 1,
+    }
+
+
 @pytest.mark.parametrize(
     "payload", [b"<html>ordinary error</html>", b"id,year\nP1,2020"]
 )

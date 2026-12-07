@@ -43,6 +43,6 @@ def plan_counted_source(
         TaskSpec(
             "window", {"from": bounds["date_from"], "to": end.isoformat()}, host=host
         ),
-        TaskSpec("undated", bounds.copy(), host=host),
-        TaskSpec("reconcile", bounds, host=host),
+        TaskSpec("undated", bounds.copy(), host=host, scope="item"),
+        TaskSpec("reconcile", bounds, host=host, scope="source"),
     ]

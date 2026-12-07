@@ -25,6 +25,8 @@ The discovery worker compares the publisher's name with the issuer. If the index
 
 Each directory task archives the listing and queues its matching files and immediate subdirectories. Matching files at the depth limit are included. Parent, sort, and external links are ignored. A valid empty directory finishes with no children.
 
+Version 4 counts skipped links by depth, filename pattern, duplicate path, nonchild path, or invalid/out-of-tree URL. Tier 1 aggregates those counts across the source.
+
 PDFs require the PDF signature. CSV, spreadsheet, and ZIP files use the bulk-file validators. Other explicitly selected formats must have a nonempty body and pass checks for HTML and error responses. The connector archives whole files and leaves permit counts and coverage dates unknown. Review the publisher's terms, archive scope, and years covered for each source.
 
 Run the fixtures with `uv run --locked python tests/verify_connector.py directory_index`.

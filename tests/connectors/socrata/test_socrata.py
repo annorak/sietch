@@ -200,6 +200,19 @@ def test_counted_source_window_schedules_paginated_work_as_items(
     assert all(check.passed for check in checks), checks
 
 
+def test_large_snapshot_splits_before_export(task, open_portal):
+    records = [{":id": f"row-{i}", "issued_date": None} for i in range(5)]
+    source = replace(task.source, date_from=None, config={**CONFIG, "max_results": 2})
+    [spec] = socrata.plan(source)
+    work = replace(task, source=source, kind=spec.kind, params=spec.params)
+    with open_portal(work, counted_portal(records)) as (fetch, _, _, calls):
+        result = socrata.run(work, fetch)
+    assert result.outcome is Outcome.SPLIT
+    assert result.expected_count == 5
+    assert len(calls) == 2
+    assert all(child.scope == "item" for child in result.next_tasks)
+
+
 def test_probe_reuses_metadata_and_coverage(task, open_portal):
     with open_portal(task, portal()) as (fetch, raw, staging, calls):
         result = socrata.probe(f"{BASE}/api/views/{DATASET}.json", fetch)
@@ -262,22 +275,46 @@ def test_plans_and_collects_null_dates(task, open_portal):
     assert all(c.request.url.params["$where"] == "issued_date IS NULL" for c in calls)
 
 
-def test_undated_id_partitions_collect_only_null_dates(task, open_portal):
+@pytest.mark.parametrize("kind", ["undated", "snapshot"])
+def test_id_partitions_collect_whole_snapshots_or_null_dates(task, open_portal, kind):
     undated = [{":id": key} for key in ["z", "a", "y", "b", "x"]]
-    records = [*RECORDS, *undated]
-    source = replace(task.source, config={**CONFIG, "max_results": 2})
+    records = [*RECORDS, *undated, {":id": "future", "issued_date": "2099-01-01"}]
+    source = replace(
+        task.source,
+        config={**CONFIG, "max_results": 2},
+        date_from=None if kind == "snapshot" else task.source.date_from,
+    )
     specs = socrata.plan(source)
-    assert "undated" in {spec.kind for spec in specs}
-    pending = [next(spec for spec in specs if spec.kind == "undated")]
+    pending = [(None, next(spec for spec in specs if spec.kind == kind))]
     downloaded = []
+    evidence = []
     while pending:
-        spec = pending.pop(0)
-        work = replace(task, source=source, kind=spec.kind, params=spec.params)
+        parent_id, spec = pending.pop(0)
+        work = replace(
+            task,
+            source=source,
+            kind=spec.kind,
+            params=spec.params,
+            task_id=len(evidence) + 1,
+            parent_task_id=parent_id,
+        )
         with open_portal(work, counted_portal(records)) as (fetch, _, _, calls):
             result = socrata.run(work, fetch)
+        evidence.append(
+            {
+                "task_id": work.task_id,
+                "parent_task_id": parent_id,
+                "kind": work.kind,
+                "params": work.params,
+                "status": result.outcome.value,
+                "expected_count": result.expected_count,
+                "saved_count": result.saved_count,
+                "month_counts": result.month_counts,
+            }
+        )
         if result.outcome is Outcome.SPLIT:
             assert len(result.next_tasks) == 2
-            pending.extend(result.next_tasks)
+            pending.extend((work.task_id, child) for child in result.next_tasks)
             assert all("*," not in c.request.url.params["$select"] for c in calls)
         else:
             assert result.outcome is Outcome.DONE
@@ -288,7 +325,11 @@ def test_undated_id_partitions_collect_only_null_dates(task, open_portal):
                 if c.request.url.params["$select"].startswith("*")
                 for r in c.response.json()
             )
-    assert sorted(downloaded) == sorted(r[":id"] for r in undated)
+    expected = records if kind == "snapshot" else undated
+    assert sorted(downloaded) == sorted(r[":id"] for r in expected)
+    if kind == "snapshot":
+        checks = evaluate_checks(evidence, None, None, reconciliation_plan=specs)
+        assert all(check.passed for check in checks), checks
 
 
 def test_reconciliation_counts_both_excluded_date_ranges(

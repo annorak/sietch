@@ -289,6 +289,26 @@ def _check_deadline(deadline: float, lease_lost: Event | None) -> None:
         raise TemporaryError("Task or download deadline exceeded")
 
 
+def _body_progress(
+    response: httpx.Response, deadline: float, lease_lost: Event | None
+) -> Callable[[], None]:
+    window_start = time.monotonic()
+    window_bytes = 0
+
+    def check_progress() -> None:
+        nonlocal window_start, window_bytes
+        _check_deadline(deadline, lease_lost)
+        now = time.monotonic()
+        elapsed = now - window_start
+        if elapsed >= _THROUGHPUT_WINDOW_SECONDS:
+            received = response.num_bytes_downloaded
+            if received - window_bytes < _MIN_BYTES_PER_SECOND * elapsed:
+                raise TemporaryError("Download throughput below 1024 bytes/second")
+            window_start, window_bytes = now, received
+
+    return check_progress
+
+
 def _ensure_public_address_backend(client: httpx.AsyncClient) -> None:
     transport = cast(Any, client._transport)
     pool = getattr(transport, "_pool", None)
@@ -845,7 +865,7 @@ class _HttpFetcher(Fetcher):
         self, url: httpx.URL, response: httpx.Response, deadline: float
     ) -> bytes:
         prefix, complete = await read_prefix(
-            response, ROBOTS_BYTES, lambda: _check_deadline(deadline, self._lease_lost)
+            response, ROBOTS_BYTES, _body_progress(response, deadline, self._lease_lost)
         )
         if response.status_code == 206 or "Content-Range" in response.headers:
             span = re.fullmatch(
@@ -1054,21 +1074,7 @@ class _HttpFetcher(Fetcher):
         allow_not_found: bool = False,
     ) -> httpx.Response:
         async with self._exchange(self._client, request, deadline) as response:
-            window_start = time.monotonic()
-            window_bytes = 0
-
-            def check_progress() -> None:
-                nonlocal window_start, window_bytes
-                _check_deadline(deadline, self._lease_lost)
-                now = time.monotonic()
-                elapsed = now - window_start
-                if elapsed >= _THROUGHPUT_WINDOW_SECONDS:
-                    received = response.num_bytes_downloaded
-                    if received - window_bytes < _MIN_BYTES_PER_SECOND * elapsed:
-                        raise TemporaryError(
-                            "Download throughput below 1024 bytes/second"
-                        )
-                    window_start, window_bytes = now, received
+            check_progress = _body_progress(response, deadline, self._lease_lost)
 
             check_challenge_header(response.headers.get("cf-mitigated"))
             if response.next_request is None:
@@ -1090,6 +1096,10 @@ class _HttpFetcher(Fetcher):
                         ):
                             body.write(chunk)
                     except (httpx.RequestError, ShapeError, TemporaryError) as error:
+                        if response.status_code == 403:
+                            raise PlainForbiddenError(
+                                f"HTTP 403 from {response.url.host}"
+                            ) from error
                         if response.status_code == 503:
                             raise _rate_limited(response) from error
                         raise

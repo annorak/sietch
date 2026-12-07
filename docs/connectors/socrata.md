@@ -12,4 +12,6 @@ Without a usable date field or date window, the connector downloads the whole da
 
 For windowed downloads, Tier 1 reconciles the unfiltered total with dated rows saved, undated rows saved, and the source's counts before `date_from` and after `BACKFILL_AS_OF`. If `date_to` ends earlier than the cutoff, any rows in the intervening period cause the check to fail. A publisher can edit a dataset between requests, so matching counts cannot establish a point-in-time snapshot.
 
+Version 4 also splits whole snapshots above `max_results` into disjoint `:id` ranges. Each range counts and exports its own rows. Tier 1 checks that the ranges meet at the split boundary and their saved counts sum to the root count. Drain version 3 workers before running the split children because older workers read a snapshot as a whole dataset.
+
 Run `uv run --locked python tests/verify_connector.py socrata` offline.

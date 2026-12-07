@@ -1,0 +1,160 @@
+{
+  "finders": [
+    "finder-registry",
+    "finder-socrata-catalog",
+    "finder-arcgis-online",
+    "finder-arcgis-hub",
+    "finder-data-gov",
+    "finder-certificate-transparency",
+    "finder-common-crawl",
+    "finder-website-crawl",
+    "finder-search-llm"
+  ],
+  "enabled_platforms": {
+    "local": [
+      "accela",
+      "arcgis",
+      "bulk_file",
+      "ckan",
+      "directory_index",
+      "energov",
+      "etrakit",
+      "html_table",
+      "mock",
+      "opengov",
+      "pdf_listing",
+      "socrata"
+    ],
+    "staging": [
+      "accela",
+      "arcgis",
+      "bulk_file",
+      "ckan",
+      "directory_index",
+      "energov",
+      "etrakit",
+      "html_table",
+      "mock",
+      "opengov",
+      "pdf_listing",
+      "socrata"
+    ],
+    "prod": [
+      "arcgis",
+      "bulk_file",
+      "ckan",
+      "directory_index",
+      "html_table",
+      "mock",
+      "pdf_listing",
+      "socrata"
+    ]
+  },
+  "jurisdictions_with_rules": [
+    "AK",
+    "AL",
+    "AR",
+    "AS",
+    "AZ",
+    "CA",
+    "CO",
+    "CT",
+    "DC",
+    "DE",
+    "FL",
+    "GA",
+    "GU",
+    "HI",
+    "IA",
+    "ID",
+    "IL",
+    "IN",
+    "KS",
+    "KY",
+    "LA",
+    "MA",
+    "MD",
+    "ME",
+    "MI",
+    "MN",
+    "MO",
+    "MP",
+    "MS",
+    "MT",
+    "NC",
+    "ND",
+    "NE",
+    "NH",
+    "NJ",
+    "NM",
+    "NV",
+    "NY",
+    "OH",
+    "OK",
+    "OR",
+    "PA",
+    "PR",
+    "RI",
+    "SC",
+    "SD",
+    "TN",
+    "TX",
+    "UT",
+    "VA",
+    "VI",
+    "VT",
+    "WA",
+    "WI",
+    "WV",
+    "WY"
+  ],
+  "jurisdictions_missing_rules": [],
+  "jurisdictions_with_empty_rules": [],
+  "by_level": {
+    "federal": {
+      "issuers": 22,
+      "registered_sources": 25,
+      "active_cells": 39,
+      "cells_with_declaration": 23,
+      "cells_without_declaration": 16
+    },
+    "state": {
+      "issuers": 149,
+      "registered_sources": 40,
+      "active_cells": 343,
+      "cells_with_declaration": 69,
+      "cells_without_declaration": 274
+    },
+    "territory": {
+      "issuers": 17,
+      "registered_sources": 0,
+      "active_cells": 36,
+      "cells_with_declaration": 0,
+      "cells_without_declaration": 36
+    },
+    "local": {
+      "issuers": 78903,
+      "registered_sources": 0,
+      "active_cells": 19808,
+      "cells_with_declaration": 5,
+      "cells_without_declaration": 19803
+    },
+    "tribal": {
+      "issuers": 0,
+      "registered_sources": 0,
+      "active_cells": 0,
+      "cells_with_declaration": 0,
+      "cells_without_declaration": 0
+    }
+  },
+  "distinct_urls": 65,
+  "census_inputs": {
+    "census-puf:raw/sha256/e8/e8b17c3928fb95fa7355a1ce7795fc7de8874c64e9ac7cd9506d6a6515d953f8": 78903
+  },
+  "bps_inputs": {
+    "6987bd46cbd0a984b2237f03b1afca554262c1159ea4fccbfdb3d9938fab2ab6": 4380,
+    "69d27190a552942370ef317a67918da3eae3c8d23ec8200229296f76434f4875": 5545,
+    "c8208d2708ad75003c7c890e201dd522816e503a5fc1150f85b272b725f9d8c5": 1998,
+    "e4d21352c78155af560517e0d7e0c92687cc5f8a5c92cb845af97e042df48681": 7700
+  }
+}

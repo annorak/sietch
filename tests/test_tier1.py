@@ -103,6 +103,109 @@ def test_long_pagination_chain_completes_without_recursive_partition_checks():
     assert all(result.passed for result in checks(pages).values())
 
 
+def test_task_states_reports_link_exclusions_separately_from_records():
+    tasks = [
+        task(1, reconciliation={"excluded_links_depth": 2, "unfiltered_total": 20}),
+        task(
+            2, reconciliation={"excluded_links_depth": 1, "excluded_links_keyword": 3}
+        ),
+        task(
+            3,
+            status="dead",
+            scope="item",
+            outcome="gone",
+            last_error="HTTP 404",
+            reconciliation={"excluded_links_keyword": 20},
+        ),
+    ]
+    verdict = checks(tasks)["task_states"]
+    evidence = verdict.details
+    assert not verdict.passed
+    assert evidence["unresolved_task_ids"] == [3]
+    assert evidence["excluded_links_by_reason"] == {"depth": 3, "keyword": 3}
+    assert evidence["excluded_by_reason"] == {"gone": 1}
+    assert [item["task_id"] for item in evidence["missing_items"]] == [3]
+
+
+def test_listing_completion_persists_link_exclusions(db):
+    db.execute("UPDATE sources SET platform='pdf_listing', host='example.test'")
+    queue = Queue(db, max_claim_seconds=3600, on_source_finished=run_tier1)
+    with db.cursor(row_factory=class_row(Source)) as cursor:
+        source = cursor.execute("SELECT * FROM sources").fetchone()
+    queue.enqueue(source, [TaskSpec("page", {"url": "https://example.test/reports"})])
+    work = queue.claim("http", "worker")
+    assert queue.finish(
+        work,
+        Result(Outcome.DONE, reconciliation={"excluded_links_keyword": 2}),
+    )
+    assert db.execute(
+        "SELECT reconciliation FROM tasks WHERE task_id=%s", (work.task_id,)
+    ).fetchone()[0] == {"excluded_links_keyword": 2}
+    assert db.execute(
+        "SELECT details->'excluded_links_by_reason' FROM completeness_checks "
+        "WHERE check_name='task_states' ORDER BY check_id DESC LIMIT 1"
+    ).fetchone()[0] == {"keyword": 2}
+
+
+def test_malformed_pdf_item_keeps_cell_partial(db):
+    from unittest.mock import Mock
+
+    from permits.connectors import pdf_listing
+    from permits.fetch.fetcher import Fetcher
+
+    db.execute(
+        "UPDATE sources SET platform='pdf_listing', host='example.test', "
+        'config=\'{"url":"https://example.test/reports"}\', '
+        "date_from='2020-01-01', date_to='2020-01-31'"
+    )
+    db.execute(
+        "INSERT INTO cells (issuer_id, permit_type) VALUES ('city', 'test_type')"
+    )
+    db.execute("INSERT INTO source_cells VALUES ('portal', 'city', 'test_type')")
+    queue = Queue(db, max_claim_seconds=3600, on_source_finished=run_tier1)
+    with db.cursor(row_factory=class_row(Source)) as cursor:
+        source = cursor.execute("SELECT * FROM sources").fetchone()
+    queue.enqueue(
+        source,
+        [TaskSpec("page", {"url": "https://example.test/reports", "visited": []})],
+    )
+    page = queue.claim("http", "worker")
+    assert queue.finish(
+        page,
+        Result(
+            Outcome.DONE,
+            next_tasks=[
+                TaskSpec(
+                    "file", {"url": "https://example.test/good.pdf"}, scope="item"
+                ),
+                TaskSpec(
+                    "invalid_link",
+                    {
+                        "listing_task_id": page.task_id,
+                        "reason": "report",
+                        "link_index": 1,
+                    },
+                    scope="item",
+                ),
+            ],
+        ),
+    )
+    good = queue.claim("http", "worker")
+    assert good.kind == "file"
+    assert queue.finish(good, Result(Outcome.DONE))
+    failed = queue.claim("http", "worker")
+    assert failed.kind == "invalid_link" and failed.scope == "item"
+    fetch = Mock(spec=Fetcher)
+    assert queue.finish(failed, pdf_listing.run(failed, fetch))
+    fetch.get.assert_not_called()
+    assert db.execute("SELECT status FROM sources").fetchone() == ("active",)
+    status, evidence = db.execute("SELECT status,evidence FROM cells").fetchone()
+    assert status == "partial"
+    [missing] = evidence["tier1"]["missing_items"]["portal"]
+    assert missing["task_id"] == failed.task_id
+    assert missing["kind"] == "invalid_link" and missing["outcome"] == "broken"
+
+
 @pytest.mark.parametrize("reviewed", [False, True])
 def test_file_archives_need_reviewed_history_even_after_every_download(reviewed):
     bundle = task(

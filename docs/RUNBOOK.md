@@ -100,6 +100,10 @@ Use the failure event ID shown in the report when accepting a dead task. A failu
 
 After a source drains, open the `task_states` check to see its unresolved task IDs and exclusion counts. A cell's `evidence.tier1.missing_items` lists each missing item's parameters and failure reason by source. Accepting the dead task at signoff retains the partial cell and its evidence.
 
+For PDF and directory listings, inspect `task_states.details.excluded_links_by_reason`. These totals cover completed listing pages that recorded counters. Older tasks with NULL `tasks.reconciliation` have unknown link counts. Review the archived page or rerun the listing when its exclusions matter for sign-off. For counted Socrata and ArcGIS sources, inspect `total_reconciles` for saved undated rows and the counts before the start and after the cutoff. A whole snapshot includes all dates.
+
+Drain older workers before running version 4 PDF listing and Socrata tasks. A PDF page can enqueue an `invalid_link` item alongside valid reports. Use `permits tasks show` with its `listing_task_id` to identify the archived page. Retrying the marker repeats the recorded failure. After a publisher fixes the page, pause the source, let claims drain, and use `permits tasks reopen --source "$SOURCE" --all` to reopen the listing and its files. Resume the source so a worker can fetch the corrected page. Review the original failed item against the corrected archive and record its disposition. Socrata snapshot children carry row-ID bounds that version 3 workers do not apply. Finish these children with a compatible image before rollback.
+
 Run `permits report signoff --review review.yaml --output signoff.md` to include human evidence. The review's `backfill_as_of` must match the configured cutoff. Supply only decisions someone has made. The report accepts a filed request or a written decision for each blocked, partial, or no-online-source cell. A draft alone leaves the cell red.
 
 Each jurisdiction missing a rules file blocks the coverage signoff, even if it has zero registered issuers. Record each approved exception in `missing_rules_waivers` with the jurisdiction code, reviewer, and reason. The report continues to list waived jurisdictions and their issuer counts. If you generated cells with `--rules-dir`, pass the same directory to both reports.
@@ -176,6 +180,14 @@ permits fetches --task "$TASK"
 
 Read the outcome, attempts, last error and saved responses. Use the task, source or issuer filter to narrow an Iceberg search. The fetch limit caps the number of rows printed. If the outage has ended, run `permits tasks retry "$TASK"`. Use P2 for a connector or page change and P3 for a missing source. Keep the task ID and fetch history.
 
+A dead item normally leaves its siblings eligible. A source-scoped failure acts immediately. Ten consecutive terminal item failures of the same kind can escalate. Cancelled siblings record `source_stopped`. F4 website and F5 paid-search failures leave other issuers eligible.
+
+Robots body reads share the throughput floor and deadline used for ordinary downloads. A slow robots refresh retries before the page request. A plain HTTP 403 with an unreadable body counts toward the same task's consecutive-403 limit. For failures from an older worker, check the saved HTTP diagnostics before deciding whether to retry the task or recover its source.
+
+For a CKAN `invalid_resource` item, use its `package_task_id` with `permits fetches --task`. Check the indicated resource position in the archived package. Recover the missing resource from a corrected public descriptor or an authorized export, then record the original item's disposition. The other valid resources retain their own download tasks. Drain old CKAN workers before deploying version 2026.12.7.1.
+
+Drain legacy producers and workers before applying migration `0023_undated_task_scope`. It changes open Socrata and ArcGIS undated slices to item scope. Terminal rows keep their historical scope until an operator retries or reopens them. For a source broken by a legacy undated slice, inspect the triggering task, resume the repaired source, and recover its cancelled siblings. A schema downgrade retains corrected scopes. An older planner can still enqueue a new undated slice with source scope.
+
 ### P2. Repair a broken source
 
 ```sh
@@ -207,9 +219,11 @@ permits fetches --source "$SOURCE" --limit 10
 permits discover issuer "$ISSUER"
 ```
 
-Check the final URLs and issuer homepage. Use P10 for a verified replacement and retain the old source as gone. If the online history is missing, document the gap and draft a request using P4.
+Check the final URLs and issuer homepage. Use P10 for a verified replacement and retain the old source as gone. A loss episode also searches for public alternatives for cells already marked blocked. If that search is exhausted, retain the block and its existing request. If the online history is missing, document the gap and draft a request using P4.
 
 If public access to the original gone or blocked source returns, use `permits sources resume "$SOURCE" --reason "$VERIFIED_CHANGE"`. The reason is stored in `ops_source_events`. Inspect the dead tasks, including siblings marked `source_stopped`, and reopen the work that is eligible again.
+
+For an F2 `catalog_page_failure`, use its `catalog_task_id` with `permits fetches --task` to locate the archived catalog response. Use the recorded row and distribution positions to inspect the affected lead. Valid entries and later pages retain their own verification work. Resolve the malformed evidence before accepting an absence claim. Drain older discovery workers before deploying version 3 catalogs or website crawls so pending tasks retain their failure and permit-type evidence across pages.
 
 ### P4. Handle a login or CAPTCHA
 
@@ -315,6 +329,12 @@ uv run --locked python tests/verify_connector.py "$PLATFORM"
 ```
 
 Run the platform's configured live smoke in staging at its default rate. Require fresh evidence from the intended source, review, then deploy. Requeue candidate verification with `permits sources verify "$SOURCE"`. The staging gate documents its environment and selection rules. [Connector smoke tests](../tests/README.md)
+
+For the public Socrata and ArcGIS smoke, use the bounded dated window or snapshot selected by the harness. It carries each child's scope and expected count through the download. Tier 1 still requires the complete collection plan before sign-off.
+
+For a vendor connector, record reviewed terms and three fresh staging receipts for distinct sources, portals and window tasks in `config/platforms.yaml`. The archived connector versions must match the version being promoted, and each window must reconcile a positive record count. Restart the workers with the reviewed registry. Check the environment matrix before scheduling collection. [Coverage readiness](COVERAGE_READINESS.md)
+
+To start discovery for an issuer, run `permits discover issuer "$ISSUER"`. This admits unresolved cells at F1. Inspect `discovery_episode_cells`, `discovery_work` and `permits review list` for progress. To record an F6 decision, export the review CSV and import the signed decision with its evidence. [Discovery operations](DISCOVERY.md#review-pending-work)
 
 ### P12. Handle a legal notice or takedown
 
