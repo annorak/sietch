@@ -1,0 +1,20 @@
+# Official publication routes reviewed 2026-12-06. No supported, validated state
+# bulk export is registered until the viewer/export boundaries below are resolved.
+sources: []
+# CWB links its public WPC Viewer for issued NPDES/401 information. Viewer offers
+# permit CSV exports for returned sites, displays at most 500 sites, and mixes
+# individual permits, coverage notices, no-exposure certificates and unpermitted
+# facilities. It says documents cannot currently be downloaded from the viewer.
+# https://health.hawaii.gov/cwb/
+# https://wpc-viewer.doh.hawaii.gov/
+# TODO: Resolve the 500-site search/export contract and establish complete public
+# pagination before treating viewer CSV as a statewide export. Current Fetcher
+# rejected the page because it contains a password input; do not bypass logins.
+# TODO: Reconcile pre-2019 WPC records with CWB's separate Post-2018 Final
+# Individual NPDES Permits documents and request omitted legacy files.
+# https://health.hawaii.gov/cwb/section-401-wqc/
+# TODO: Establish CAB, solid-waste and sanitation historical permit indexes;
+# food-inspection results alone do not establish issued permit action history.
+
+# TODO: Request HDOT state-route OS/OW issued-permit registers by island/district, issue date and type, including legacy paper records. The reviewed Guide to Permits supplies contacts/applications, not a supported public bulk records feed.
+# Authority/records lead: https://hidot.hawaii.gov/trucking/

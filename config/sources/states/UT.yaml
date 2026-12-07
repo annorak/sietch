@@ -1,0 +1,36 @@
+# Reviewed and sampled through Fetcher 2026-12-06.
+# TODO: Obtain UDOT Motor Carrier Services issued oversize/overweight permits and
+# retained historical years, separately identifying Structures Division clearance.
+# Bridge clearance is not itself the issued vehicle permit. No supported public
+# permit-register export has been reviewed.
+# https://www.udot.utah.gov/connect/business/motor-carriers/size-weight-permitting/
+sources:
+  - issuer_id: us-ut-agency-dogm
+    url: https://oilgas.ogm.utah.gov/pub/Database/WellHistory.zip
+    platform: bulk_file
+    config:
+      urls:
+        - https://oilgas.ogm.utah.gov/pub/Database/WellHistory.zip
+        - https://oilgas.ogm.utah.gov/pub/Database/Wells.zip
+      format: zip
+      bulk_review:
+        publisher: Utah Division of Oil, Gas and Mining
+        evidence_url: https://ogm.utah.gov/publications/
+        scope: Whole published WellHistory.csv and Wells.csv archives. Sample has 52961 history rows and 40509 well rows, including 38295 DRILL rows with APDApprovedDate. History includes APDNumber, received/returned/approved, extension and rescission dates; WellID and SideTrack link to the well API and location. Example APD 17451, WellID 4304758539, DRILL approved 2026-12-05, API 43047585390000 in Uintah County, oil well with APD status. Preserve all rows; classify NEW/RET unapproved applications, missing approval dates, non-drilling work and non-oil/gas well types separately.
+        date_coverage: Populated approval dates on DRILL rows span 1921-06-07 through 2026-12-05. DEEPEN and REENTER approvals are separate work types. Observed dates do not establish complete issuance history.
+        history_gap: DOGM warns historical data may be incomplete or inaccurate, especially work before 1999, and confidential wells have limited data. An APDNumber is assigned when received and alone does not prove approval. Reconcile with scanned well files, missing dates, multiple well constructs and rescissions; state APD approval is distinct from other required landowner or federal approvals.
+    cells:
+      - {issuer_id: us-ut-agency-dogm, permit_type: oil_gas_drilling}
+# History/status field definitions and pre-1999/confidentiality limitations:
+# https://oilgas.ogm.utah.gov/pub/database_download_read/2-Well_History_Download_ReadMe.pdf
+# https://oilgas.ogm.utah.gov/pub/database_download_read/1-Well_Data_Download_ReadMe.pdf
+# TODO: DAQ publishes most Approval Orders since 2008 and current Title V permits
+# through permit-status/document systems. Establish a supported register export
+# and request older orders; an application-status row does not prove issuance.
+# https://deq.utah.gov/daq/air-quality-permitting
+# TODO: DWQ current UPDES list links individual Laserfiche records, not a reviewed
+# CSV/XLS export. Current permit list does not establish expired-permit retention.
+# https://deq.utah.gov/dwq/updes-current
+# TODO: NeT jurisdiction CSV export is described as a planned enhancement, not
+# evidence of an existing public statewide export.
+# https://deq.utah.gov/dwq/updes-ereporting

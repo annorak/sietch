@@ -1,0 +1,21 @@
+# Reviewed subset, 2026-12-06.
+agencies:
+  # BMV Motor Carrier Services issues overlimit permits. Maine Turnpike permits
+  # are separate and are not assigned to BMV by this entry.
+  # https://www3.maine.gov/sos/bmv/vehicles/commercial-vehicles-motor-carrier-services/overlimit-permits
+  - id: sos-bmv
+    name: Maine Department of the Secretary of State - Bureau of Motor Vehicles
+    website: https://www3.maine.gov/sos/bmv
+    permit_types: [oversize_overweight]
+  # Official MEPDES facility service names DEP as administrator; Title 38 section
+  # 413 and following are linked from the waste-discharge program materials.
+  # https://gis.maine.gov/mapservices/rest/services/dep/MainePollutantDischargeEliminationSystem/MapServer
+  # https://www11.maine.gov/dep/water/wd/general.html
+  # MELS names DEP's solid-waste permitting program.
+  # https://www11.maine.gov/dep/mels/hub.html
+  - id: dep
+    name: Maine Department of Environmental Protection
+    website: https://www.maine.gov/dep/
+    permit_types: [npdes_discharge, solid_waste_facility]
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: maine.gov/dep/.

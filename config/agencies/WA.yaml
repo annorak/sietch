@@ -1,0 +1,24 @@
+# Reviewed subset, 2026-12-06. Regional/local agencies are not duplicated here.
+agencies:
+  # WSDOT permits oversize/overweight movements on the state highway system.
+  # Official program page fetched through Fetcher; eSNOOPI Pro supports self-issue.
+  # https://wsdot.wa.gov/CommercialVehicle/default.htm
+  - id: wsdot
+    name: Washington State Department of Transportation
+    website: https://wsdot.wa.gov/
+    permit_types: [oversize_overweight]
+  # Water and construction stormwater authority in the state credential catalog.
+  # https://www.oria.wa.gov/site/alias__oria/403/credential-catalog.aspx
+  # Ecology air jurisdiction excludes local agencies, EFSEC, EPA and tribes.
+  # https://ecology.wa.gov/regulations-permits/permits-certifications/air-quality-permits
+  # https://ecology.wa.gov/water-shorelines/water-supply/water-rights
+  - id: ecology
+    name: Washington State Department of Ecology
+    website: https://ecology.wa.gov/
+    permit_types: [npdes_discharge, stormwater_construction, hazardous_waste_rcra, air_construction, air_operating_title_v, water_rights]
+  # LCB license is an endorsement on DOR's business license, not a second issuer
+  # for the same liquor authorization. https://lcb.wa.gov/taxreporting/licensee-list
+  - id: lcb
+    name: Washington State Liquor and Cannabis Board
+    website: https://lcb.wa.gov/
+    permit_types: [liquor_premises]

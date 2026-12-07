@@ -1,0 +1,16 @@
+# Reviewed 2026-12-06 against ADEM's citizen permit guide and current air scope.
+state: AL
+rules:
+  - when: {kind: municipality, name_contains: City of Birmingham}
+    expect: [electrical, plumbing, mechanical, demolition]
+    note: "Birmingham Technical Code section 103 requires permits from the city Building/Fire Official for regulated trades and demolition. Census seed is CITY OF BIRMINGHAM. https://s3.us-east-2.amazonaws.com/assets.birminghamal.gov/s3fs-public/2026-03/2015TechCode2019Amendments.pdf"
+not_applicable: []
+# TODO: Reconcile Jefferson County Department of Health's legal/Census identity
+# and Huntsville's municipal air program before assigning their air permit cells.
+# ADEM explicitly excludes Jefferson County and the City of Huntsville.
+# https://adem.alabama.gov/air
+# TODO: Establish which municipalities/counties adopt and administer building,
+# trades and zoning permits. ADEM explicitly lacks site-selection authority.
+# https://adem.alabama.gov/faq
+# TODO: Research ADPH/county health onsite/food/pool roles and state/local highway
+# access/ROW, fire/hazmat, film/event and local alcohol approvals separately.

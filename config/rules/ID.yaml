@@ -1,0 +1,14 @@
+# Reviewed subset, 2026-12-06. Agency assignments are in config/agencies/ID.yaml.
+state: ID
+rules:
+  - when: {kind: municipality, name_contains: City of Boise}
+    expect: [electrical, plumbing, mechanical]
+    note: "Boise Planning and Development Services publishes its electrical, mechanical and plumbing permit issuance/inspection workflow. Census identity checked, municipality City of Boise, not Boise County. https://www.cityofboise.org/media/3812/workflow_buildingelectricaltradepermit.pdf"
+not_applicable: []
+# TODO: Resolve state DOPL versus delegated local building/trade inspections and
+# public-health district septic/food/pool programs before assigning Census issuers.
+# TODO: Reconcile phased IPDES delegation and retained EPA/tribal jurisdiction for
+# historical discharge permits; current DEQ authority does not establish old years.
+# https://www.deq.idaho.gov/information-for-permit-holders/
+# TODO: Distinguish water districts administering delivery from IDWR issuing rights.
+# https://idwr.idaho.gov/water-rights/

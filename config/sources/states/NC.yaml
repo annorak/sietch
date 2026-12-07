@@ -1,0 +1,31 @@
+# Catalog links and workbook rows opened 2026-12-06.
+sources:
+  - issuer_id: us-nc-agency-deq
+    url: https://files.nc.gov/deq/Air%20Quality/permits/aapa_reports/tv_permitted.xlsx
+    platform: bulk_file
+    config:
+      url: https://files.nc.gov/deq/Air%20Quality/permits/aapa_reports/tv_permitted.xlsx
+      format: xlsx
+      bulk_review:
+        publisher: North Carolina Department of Environmental Quality
+        evidence_url: https://www.deq.nc.gov/about/divisions/air-quality/air-quality-permitting
+        scope: Active Title V Air Permits in North Carolina. Workbook has facility ID, county, permit number, class, issue and expiration dates and a latest-permit link. Sample includes Iredell permit 03700T24 issued June 6, 2024 and Chatham permit 09006T13 issued December 18, 2025.
+        history_gap: Active register only. DEQ's repository excludes three local air programs in Buncombe, Forsyth and Mecklenburg; their permits and expired/superseded permits need separate research.
+    cells:
+      - {issuer_id: us-nc-agency-deq, permit_type: air_operating_title_v}
+  - issuer_id: us-nc-agency-deq
+    url: https://www.deq.nc.gov/energy-mineral-and-land-resources/stormwater/active-permits/activeexpired-construction-npdes-sw-cocs/download?attachment=
+    platform: bulk_file
+    config:
+      url: https://www.deq.nc.gov/energy-mineral-and-land-resources/stormwater/active-permits/activeexpired-construction-npdes-sw-cocs/download?attachment=
+      format: xlsx
+      bulk_review:
+        publisher: North Carolina Department of Environmental Quality
+        evidence_url: https://www.deq.nc.gov/about/divisions/energy-mineral-and-land-resources/stormwater/stormwater-program/maps-permit-data
+        scope: NPDES construction active/expired certificates of coverage, catalog snapshot November 6, 2026. Workbook identifies NCG01 construction records, counties, statuses, original issue dates and current-version issue dates. Sample NCC190009 in Currituck has original issue April 4, 2019 and a renewed version effective April 1, 2024.
+        history_gap: A periodically updated register with versions, not proof of every historical COC or all terminations. Reconcile earlier and terminated certificates against the linked Construction Stormwater COCs Laserfiche repository.
+    cells:
+      - {issuer_id: us-nc-agency-deq, permit_type: stormwater_construction}
+
+# TODO: Review a public PIMS issued-permit export or request its permit/action register and predecessor records. The account-request page establishes applications, not a public bulk source or complete historical years.
+# Authority/records lead: https://connect.ncdot.gov/business/trucking/Pages/overpermits.aspx

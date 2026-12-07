@@ -1,0 +1,11 @@
+state: MP
+# The Saipan zoning permit applies on Saipan. DCRM setback controls elsewhere
+# do not establish a municipal zoning board on each island.
+# https://opd.gov.mp/assets/cnmi-fs3_final_508.pdf
+rules: []
+not_applicable:
+  - when: {kind: state_agency}
+    permit_types: [npdes_discharge]
+    note: "EPA Region 9 is the NPDES discharge permit issuer in the Commonwealth. https://www.epa.gov/npdes-permits/region-9"
+# TODO: Confirm which conditional uses and variances require a Commonwealth Zoning Board vote and which decisions the zoning administrator can issue.
+# https://cnmilaw.org/pdf/admincode/T165/T165-30.1.pdf

@@ -1,0 +1,21 @@
+agencies:
+  # Division of Permits publishes distinct construction, demolition and trade
+  # forms and certificates. The water program issues individual and general TPDES permits.
+  # https://dpnr.vi.gov/division-of-permits/forms-applications/
+  # https://dpnr.vi.gov/environmental-protection/water-pollution-control-program/
+  # https://dpnr.vi.gov/wp-content/uploads/2024/07/VICGP-Fact-Sheet.pdf
+  # The Army Corps identifies DPNR as the certifying office for federal section 404 activities.
+  # https://www.sad.usace.army.mil/Missions/Regulatory/US-Virgin-Islands/
+  - id: dpnr
+    name: Virgin Islands Department of Planning and Natural Resources
+    website: https://dpnr.vi.gov/
+    permit_types: [building, demolition, electrical, mechanical, plumbing, certificate_of_occupancy, npdes_discharge, stormwater_construction, water_quality_401]
+  # 8 V.I.C. § 13(a)–(d): the Board recommends, and the DLCA Commissioner
+  # issues or refuses the license. The section expressly covers tavern keepers.
+  # https://dlca.vi.gov/_new/businesslicense/
+  - id: dlca
+    name: Virgin Islands Department of Licensing and Consumer Affairs
+    website: https://dlca.vi.gov/_new/businesslicense/
+    permit_types: [liquor_premises]
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: sad.usace.army.mil/Missions/Regulatory/US-Virgin-Islands/.

@@ -1,0 +1,62 @@
+# Full official Open Data CSV exports sampled and format-validated 2026-12-06.
+sources:
+- issuer_id: us-oh-agency-epa
+  url: https://opendata.arcgis.com/datasets/1118cdc038884214ba79a0712b60ece7_0.csv
+  platform: bulk_file
+  config:
+    url: https://opendata.arcgis.com/datasets/1118cdc038884214ba79a0712b60ece7_0.csv
+    format: csv
+    bulk_review:
+      publisher: Ohio Environmental Protection Agency
+      evidence_url: https://data-oepa.opendata.arcgis.com/datasets/1118cdc038884214ba79a0712b60ece7_0/about
+      scope: Individual wastewater permits with Ohio/US permit numbers, county, status, effective and
+        expiration dates in the published schema.
+      date_coverage: Sample OH0012661 in Belmont County is ACTIVE with effective date 2022-06-01; OH0145335
+        in Stark County is effective 2025-07-01. These are sample dates, not a complete range.
+      history_gap: Complete historical retention and earliest issue year unverified. Effective dates identify
+        current terms and do not establish original issue dates.
+  cells:
+  - issuer_id: us-oh-agency-epa
+    permit_type: npdes_discharge
+- issuer_id: us-oh-agency-epa
+  url: https://opendata.arcgis.com/datasets/7a7e821e8a754ec0b1eefad3aeb8ab8f_3.csv
+  platform: bulk_file
+  config:
+    url: https://opendata.arcgis.com/datasets/7a7e821e8a754ec0b1eefad3aeb8ab8f_3.csv
+    format: csv
+    bulk_review:
+      publisher: Ohio Environmental Protection Agency
+      evidence_url: https://data-oepa.opendata.arcgis.com/datasets/7a7e821e8a754ec0b1eefad3aeb8ab8f_3/about
+      scope: Construction stormwater permits, including Regular, Darby and Olentangy categories.
+      date_coverage: Sample 4GC11192*BG is ACTIVE in Licking County with issue date 2026-04-27.
+      history_gap: Current layer alone omits inactive construction permits in layer 4. Earliest retained
+        year and legacy completeness remain unverified.
+  cells:
+  - issuer_id: us-oh-agency-epa
+    permit_type: stormwater_construction
+- issuer_id: us-oh-agency-epa
+  url: https://opendata.arcgis.com/datasets/d77efd517bb147ff81cd301c3960ffcc_4.csv
+  platform: bulk_file
+  config:
+    url: https://opendata.arcgis.com/datasets/d77efd517bb147ff81cd301c3960ffcc_4.csv
+    format: csv
+    bulk_review:
+      publisher: Ohio Environmental Protection Agency
+      evidence_url: https://data-oepa.opendata.arcgis.com/datasets/d77efd517bb147ff81cd301c3960ffcc_4/about
+      scope: Inactive construction stormwater permits; collect with layer 3.
+      date_coverage: Sample 0GC04382*AG is EXPIRED in Washington County with issue date 2024-01-11.
+      history_gap: Legacy completeness and year range unverified. Published extent includes an outlying
+        coordinate; do not silently exclude misplaced coordinates.
+  cells:
+  - issuer_id: us-oh-agency-epa
+    permit_type: stormwater_construction
+
+# TODO: Locate the current ODOT special-hauling permit records/export route;
+# the former FHWA-linked program URL returned 404 during research. Request
+# issued permits by ID, date, status and route, including older permit systems.
+# Authority: https://codes.ohio.gov/ohio-administrative-code/rule-5501%3A2-1-02
+# No highway source entry until a public permit-level export is sampled.
+
+# TODO: Recover construction permits omitted for missing or invalid coordinates;
+# official layer metadata excludes them from both active and inactive GIS inventories.
+# TODO: Recheck the exact Ohio catalog landing pages for items 7a7e821e8a754ec0b1eefad3aeb8ab8f_3/about and d77efd517bb147ff81cd301c3960ffcc_4/about on data-oepa.opendata.arcgis.com; item/layer/publisher identity is confirmed through official ArcGIS JSON.

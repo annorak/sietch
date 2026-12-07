@@ -1,0 +1,12 @@
+state: VI
+# DPNR divisions issue territorial permits and are represented by their parent agency.
+# https://dpnr.vi.gov/
+rules: []
+not_applicable:
+  - when: {kind: state_agency, name_contains: Department of Planning and Natural Resources}
+    permit_types: [wetlands_404]
+    note: "The Army Corps issues federal section 404 permits. DPNR issues the territorial water quality certification for these activities. https://www.sad.usace.army.mil/Missions/Regulatory/US-Virgin-Islands/"
+# TODO: Resolve Governor, island CZM committee and Commissioner approval roles for coastal developments and determine which decisions fit the existing taxonomy.
+# https://dpnr.vi.gov/coastal-zone-management/coastal-zone-management-rules-regs/
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: sad.usace.army.mil/Missions/Regulatory/US-Virgin-Islands/.

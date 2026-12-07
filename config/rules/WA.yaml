@@ -1,0 +1,14 @@
+# Reviewed subset, 2026-12-06. Agency assignments are in config/agencies/WA.yaml.
+state: WA
+rules:
+  - when: {kind: municipality, name_contains: City of Seattle}
+    expect: [electrical, mechanical]
+    note: "Seattle SDCI issues electrical permits and mechanical HVAC/kitchen-exhaust permits. Plumbing approval belongs to Public Health Seattle and King County and is not assigned by this rule. Census identity checked, municipality City of Seattle. https://www.seattle.gov/construction-and-inspections/permits/permits-we-issue-(a-z)/electrical-permit https://www.seattle.gov/construction-and-inspections/permits/permits-we-issue-(a-z)/mechanical-permit"
+not_applicable: []
+# TODO: Enumerate local clean-air agencies by Census identity and service area;
+# Ecology's air authority is not statewide local-agency authority.
+# https://ecology.wa.gov/regulations-permits/permits-certifications/air-quality-permits
+# TODO: Review state L&I versus city/county trade-code enforcement jurisdictions.
+# TODO: Review EFSEC siting authority separately from Ecology air/water permits.
+# The official handbook explicitly says its credential list is incomplete.
+# https://www.oria.wa.gov/site/alias__oria/368/Home.aspx?groupby=regulator

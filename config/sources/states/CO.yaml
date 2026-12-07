@@ -1,0 +1,33 @@
+# Reviewed and sampled through Fetcher 2026-12-06.
+# TODO: Obtain CDOT issued oversize/overweight state-highway permit register and
+# retained years. Legislative guidance confirms permit issuance, while the linked
+# freight program returned 403 through Fetcher; no public file URL is verified.
+# https://content.leg.colorado.gov/content/size-and-weight-limitations
+# https://www.codot.gov/business/permits/truckpermits
+sources:
+  - issuer_id: us-co-agency-ecmc
+    url: https://ecmc.state.co.us/documents/data/downloads/gis/PERMITS_SHP.ZIP
+    platform: bulk_file
+    config:
+      url: https://ecmc.state.co.us/documents/data/downloads/gis/PERMITS_SHP.ZIP
+      format: zip
+      bulk_review:
+        publisher: Colorado Energy and Carbon Management Commission
+        evidence_url: https://ecmc.state.co.us/documents/data/downloads/ECMC_Download_Guidance_v2_ada.pdf
+        scope: Whole active well-permit shapefile archive, including Permits.dbf and spatial files. Official guide page 3 distinguishes this active-permit archive from both the all-status well inventory and the pending/unapproved permit archive. Full DBF sample has 665 rows across 17 API county codes, with API_Label, facility ID, location, Perm_Appr and Perm_Exp; all rows have approval/expiration dates and Facil_Stat AP. Perm_Type contains 663 DR and 2 RC rows; classify drilling versus other authorizations before assigning the declared cell. Example API 05-001-10685, facility 495307, approved 2026-12-03, expires 2028-09-30. Preserve the whole archive.
+        date_coverage: Sampled approval dates span 2023-12-15 through 2026-12-03; expiration dates span 2026-12-12 through 2032-12-08. These are dates on the active snapshot, not a historical coverage interval.
+        history_gap: Active permits only. The guide identifies a separate all-status well inventory and a separate pending-permit archive; neither is silently substituted for historical issued permits. Obtain expired, completed, rescinded and superseded Form 2 approvals and retain type/status mappings and approval documents. Current rows do not establish historical completeness.
+    cells:
+      - {issuer_id: us-co-agency-ecmc, permit_type: oil_gas_drilling}
+# TODO: Recover official CDPHE active CDPS workbook. Current official program page
+# returned HTTP 403 through Fetcher; no file URL or historical range is asserted.
+# https://cdphe.colorado.gov/water-quality-permits
+# TODO: Obtain historical issued Form 2 approvals absent from the active-permit
+# shapefile, including completed/expired permits and intermediate amendments.
+# The official guide distinguishes active permits, pending permits and wells.
+# https://ecmc.state.co.us/documents/data/downloads/ECMC_Download_Guidance_v2_ada.pdf
+# TODO: Obtain and sample the state liquor register and identify terminated-license
+# retention; local approval and state license must remain distinct.
+# https://tax.colorado.gov/liquor-tax
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: codot.gov/business/permits/truckpermits.

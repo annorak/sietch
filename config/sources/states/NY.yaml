@@ -1,0 +1,40 @@
+# Official metadata and actual JSON rows reviewed 2026-12-06.
+sources:
+  - issuer_id: us-ny-agency-dec
+    url: https://data.ny.gov/api/views/mbk7-f2r2/rows.csv?accessType=DOWNLOAD
+    platform: bulk_file
+    config:
+      url: https://data.ny.gov/api/views/mbk7-f2r2/rows.csv?accessType=DOWNLOAD
+      format: csv
+      bulk_review:
+        publisher: New York State Department of Environmental Conservation
+        evidence_url: https://data.ny.gov/Energy-Environment/DART-Department-Application-Review-and-Tracking-on/mbk7-f2r2
+        scope: Statewide DART application and permit actions beginning 1988. Reviewed permit categories include Air State Facility, Air Title V Facility, surface-discharge SPDES, Water Quality Certification, RCRA, solid waste facility construction/operation, Mined Land Reclamation and Water Withdrawal. Preserve the whole mixed register and distinguish issued dispositions from applications, withdrawn actions and nonpermit records.
+        sample: Reviewed North Elba and Chatham issued/expired actions from 1993 and 1995, plus statewide permit-type counts. Groundwater SPDES and waste transporters must not be mapped to surface-discharge or facility permits.
+        history_gap: Catalog begins in 1988. General-permit enrollments and non-UPA permits are not established as complete; Stormwater Discharge rows do not establish construction general-permit coverage.
+    cells:
+      - {issuer_id: us-ny-agency-dec, permit_type: npdes_discharge}
+      - {issuer_id: us-ny-agency-dec, permit_type: water_quality_401}
+      - {issuer_id: us-ny-agency-dec, permit_type: air_construction}
+      - {issuer_id: us-ny-agency-dec, permit_type: air_operating_title_v}
+      - {issuer_id: us-ny-agency-dec, permit_type: hazardous_waste_rcra}
+      - {issuer_id: us-ny-agency-dec, permit_type: solid_waste_facility}
+      - {issuer_id: us-ny-agency-dec, permit_type: mining}
+      - {issuer_id: us-ny-agency-dec, permit_type: water_rights}
+  - issuer_id: us-ny-agency-sla
+    url: https://data.ny.gov/api/views/9s3h-dpkz/rows.csv?accessType=DOWNLOAD
+    platform: bulk_file
+    config:
+      url: https://data.ny.gov/api/views/9s3h-dpkz/rows.csv?accessType=DOWNLOAD
+      format: csv
+      bulk_review:
+        publisher: New York State Liquor Authority
+        evidence_url: https://sla.ny.gov/public-query
+        scope: Statewide current active licenses, including temporary operating and additional bar licenses. Sample includes a Fort Plain restaurant issued April 25, 2025 and wholesalers in Chautauqua and Kings counties. Filter premises classes when parsing; this mixed register also contains nonretail license types.
+        history_gap: Current active snapshot does not retain all expired, surrendered or revoked licenses. Review the separately published inactive dataset and request missing historical status transitions.
+    cells:
+      - {issuer_id: us-ny-agency-sla, permit_type: liquor_premises}
+# TODO: Review DEC construction stormwater general-permit enrollments separately.
+
+# TODO: Obtain HOOCS issued-permit/action exports from NYSDOT, with dates and route jurisdictions; the reviewed account-based application instructions do not establish public bulk records or pre-HOOCS coverage.
+# Authority/records lead: https://www.dot.ny.gov/nypermits/faqs/application-sites

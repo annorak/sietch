@@ -1,0 +1,27 @@
+# Reviewed 2026-12-06. State assignments live in agencies/PA.yaml.
+# https://www.pa.gov/agencies/dep/programs-and-services/water/clean-water/stormwater-management/construction-stormwater
+# Chapter 102 delegated conservation districts are not all county governments.
+state: PA
+rules:
+  # Name and municipality kind checked against the seeded Census issuer table.
+  - when:
+      kind: municipality
+      name_contains: CITY OF PHILADELPHIA
+    expect:
+    - building
+    - electrical
+    - plumbing
+    - mechanical
+    - demolition
+    - certificate_of_occupancy
+    - fire_construction
+    - zoning_permit
+    - street_cut
+    - oversize_overweight
+    note: Philadelphia development checklist assigns building, trades, demolition, occupancy, suppression
+      and zoning permits to L&I and street opening/special hauling to Streets. City government only. https://www.phila.gov/media/20240712184545/Development_Checklist-July-2024.pdf
+not_applicable: []
+# TODO: Enumerate delegated conservation districts and historical agreements.
+# TODO: Resolve municipal opt-in/opt-out UCC and third-party trade/building offices.
+# TODO: Research zoning, health, fire, ROW, events, small-cell, air local agencies,
+# 401, mining, waste, liquor premises, highway-access/oversize and energy siting.

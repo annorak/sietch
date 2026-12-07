@@ -1,0 +1,15 @@
+# Reviewed subset, 2026-12-06. Agency assignments are in config/agencies/TN.yaml.
+state: TN
+rules:
+  - when: {kind: municipality, name_contains: Metropolitan Government of Nashville-Davidson County}
+    expect: [electrical, plumbing, mechanical]
+    note: "Metro Codes issues electrical, gas/mechanical and plumbing trade permits. Census classifies this consolidated government as a municipality, despite county in its name. This does not assign the same authority to every incorporated place in Davidson County. https://www.nashville.gov/departments/codes/construction-and-permits/trades-permits"
+not_applicable: []
+# TODO: Verify local air-program counties and exclude their records from claimed
+# TDEC source coverage unless the issuing authority is explicit in each record.
+# https://www.tn.gov/environment/permits/air.html
+# TODO: Match qualifying local stormwater programs to actual Census issuers and
+# determine which issue coverage rather than only reviewing erosion plans.
+# https://www.tn.gov/environment/permits/water/npdes-permits1/npdes-stormwater-permitting-program.html
+# TODO: Research state fire/building versus local construction jurisdiction and
+# county health responsibility before creating local permit expectations.

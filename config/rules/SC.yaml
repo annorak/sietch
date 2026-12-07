@@ -1,0 +1,20 @@
+# Reviewed 2026-12-06. Agency assignments live in agencies/SC.yaml only.
+# https://www.des.sc.gov/permits-regulations/permit-central
+state: SC
+rules:
+  # Name and municipality kind checked against the seeded Census issuer table.
+  - when:
+      kind: municipality
+      name_contains: CITY OF CHARLESTON
+    expect:
+    - building
+    - electrical
+    - plumbing
+    - mechanical
+    note: Charleston Permit Center publishes separate building and electrical, plumbing and mechanical sub-trade
+      applications; no countywide authority inferred. https://www.charleston-sc.gov/2483/Applications-Guidelines
+not_applicable: []
+# TODO: Separate DES septic/well authority from county building/zoning offices.
+# Verify food licensing after DHEC restructuring, air/Title V/hazardous waste,
+# fire/hazmat, building/trades, coastal/local land use, events and small-cell.
+# TODO: Establish historical delegations and ingest cited seed evidence.

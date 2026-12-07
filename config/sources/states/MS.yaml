@@ -1,0 +1,16 @@
+# Reviewed 2026-12-06. No sampled supported bulk export confirmed.
+sources: []
+# enSearch Active Permit and Coverage Search is a public query form:
+# https://opc.deq.state.ms.us/ensearchonline/epd-active-permits-and-coverages
+# Recently Issued report was fetched and sampled, including air construction
+# and NPDES renewals in multiple Mississippi counties; it is HTML, not bulk CSV.
+# https://opcgis.deq.state.ms.us/ensearchonline/report_permits.aspx
+# TODO: Resolve the report export/API contract and full historical permit
+# activity search, not just currently active or recently issued authorizations.
+
+# TODO: Request MDOT Permit and Motor Carrier Division issued over-dimensional
+# permits with dates, IDs, routes, class and historical retention. The application
+# portal https://permits.mdot.ms.gov/ was login-blocked, so do not automate
+# through it or register it as a verified public records source. Program manual:
+# https://mdot.ms.gov/documents/Enforcement/Permits/Permits%20Manual%2009.21.24.pdf
+# No highway source entry until a public permit-level export is sampled.

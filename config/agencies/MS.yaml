@@ -1,0 +1,16 @@
+# Reviewed 2026-12-06. Current authority does not establish record years.
+agencies:
+  # https://opc.deq.state.ms.us/ensearchonline
+  # enSearch explicitly identifies state NPDES, air construction/Title V, waste and geology mining programs.
+  - id: mdeq
+    name: Mississippi Department of Environmental Quality
+    website: https://www.mdeq.ms.gov/
+    permit_types: [npdes_discharge, air_construction, air_operating_title_v, hazardous_waste_rcra, solid_waste_facility, mining]
+  # Highway permit authority reviewed 2026-12-06.
+  # MDOT Permit and Motor Carrier Division is authorized by Transportation Commission order to issue over-dimensional permits; manual cites Mississippi Code 65-1-8(2)(c).
+  # https://mdot.ms.gov/documents/Enforcement/Permits/Permits%20Manual%2009.21.24.pdf
+  - id: mdot
+    name: Mississippi Department of Transportation
+    website: https://mdot.ms.gov/
+    permit_types: [oversize_overweight]
+# TODO: Reconcile remaining programs and historical issuer/delegation changes.

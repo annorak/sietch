@@ -1,0 +1,25 @@
+agencies:
+  # The residential guide places the building permit and occupancy certificate in DPW's Building Safety Code Division.
+  # https://opd.gov.mp/assets/cnmi-fs3_final_508.pdf
+  - id: dpw
+    name: Northern Mariana Islands Department of Public Works
+    website: https://opd.gov.mp/directory.html
+    permit_types: [building, certificate_of_occupancy]
+  # The Saipan zoning office handles zoning permits. Other islands have different controls.
+  # https://opd.gov.mp/assets/cnmi-fs3_final_508.pdf
+  - id: zoning
+    name: Commonwealth Zoning Board
+    website: https://opd.gov.mp/directory.html
+    permit_types: [zoning_permit]
+  # DEQ permits well construction and groundwater extraction. The 2025 solid
+  # waste plan identifies DEQ as the permit issuer under NMIAC 65-80.
+  # https://www.deq.gov.mp/safe-drinking-water.html
+  # https://opd.gov.mp/assets/cnmi-ciswmp-20250915.pdf
+  # DEQ granted certification WQC-2025-001 with conditions for Managaha Island.
+  # https://www.epa.gov/system/files/documents/2025-08/mp0020371-cnmi-managaha-island-npdes-permit-2025-08-06.pdf
+  - id: deq
+    name: Northern Mariana Islands Division of Environmental Quality
+    website: https://www.deq.gov.mp/safe-drinking-water.html
+    permit_types: [private_well, water_rights, solid_waste_facility, water_quality_401]
+# TODO: Classify DCRM's major siting and area-of-particular-concern permits. Their coastal scope includes projects other than energy facilities.
+# https://dcrm.gov.mp/our-programs/permitting/

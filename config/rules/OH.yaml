@@ -1,0 +1,20 @@
+# Reviewed 2026-12-06. Ohio EPA assignments live in agencies/OH.yaml.
+# https://dam.assets.ohio.gov/image/upload/epa.ohio.gov/Portals/41/sb/publications/permitguide.pdf
+# Guide distinguishes Ohio EPA district offices, local air agencies/health boards.
+state: OH
+rules:
+  # Name and municipality kind checked against the seeded Census issuer table.
+  - when:
+      kind: municipality
+      name_contains: CITY OF COLUMBUS
+    expect:
+    - electrical
+    - plumbing
+    - mechanical
+    note: Columbus BZS requires registered contractors to obtain mechanical, electrical and plumbing permits
+      separately after a building permit issues. https://www.columbus.gov/Business-Development/Building-Zoning-Services/Frequently-Asked-Questions
+not_applicable: []
+# TODO: Identify local air agencies/approved health districts by Census ID.
+# TODO: Research local trades/building, zoning, health, fire, ROW, events and
+# small-cell; ODNR drilling/mining/water rights, highways/oversize and liquor.
+# TODO: Reconcile delegation changes since the March 2017 guide.

@@ -1,0 +1,18 @@
+# Reviewed 2026-12-06. Current authority does not prove records coverage.
+agencies:
+  # https://gisdata.deq.virginia.gov/arcgis/rest/services/public/EDMA/MapServer/100
+  # DEQ publishes solid-waste permit numbers, issue dates and operating status.
+  - id: deq
+    name: Virginia Department of Environmental Quality
+    website: https://www.deq.virginia.gov/
+    permit_types: [solid_waste_facility]
+  # Highway permit authority reviewed 2026-12-06.
+  # Virginia DMV administers hauling permits through EZ Haul; do not assign this function to VDOT by inference.
+  # https://www.dmv.virginia.gov/businesses/hauling
+  - id: dmv
+    name: Virginia Department of Motor Vehicles
+    website: https://www.dmv.virginia.gov/
+    permit_types: [oversize_overweight]
+# TODO: Reconcile remaining programs and historic issuing/delegation boundaries.
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: deq.virginia.gov/.

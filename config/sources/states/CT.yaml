@@ -1,0 +1,33 @@
+# Complete official CSV export and actual records verified 2026-12-06.
+sources:
+- issuer_id: us-ct-agency-dcp
+  url: https://data.ct.gov/api/views/gm8q-ur5f/rows.csv?accessType=DOWNLOAD
+  platform: bulk_file
+  config:
+    url: https://data.ct.gov/api/views/gm8q-ur5f/rows.csv?accessType=DOWNLOAD
+    format: csv
+    bulk_review:
+      publisher: Connecticut Department of Consumer Protection
+      evidence_url: https://data.ct.gov/Business/Restaurant-Liquor-Licenses-All-Statuses-/gm8q-ur5f
+      scope: DCP restaurant liquor premises credentials in all statuses, including inactive records; DAS
+        provides shared portal support. Full CSV includes issue/effective/expiration dates, credential
+        code, address and status.
+      date_coverage: Sample LIR.0018482 Fairfield and LIR.0018497 Enfield have issue date 2012-03-28 and
+        inactive status. Sample dates do not establish earliest complete coverage.
+      history_gap: Restaurant category only; other premises categories require separate exports. Retention
+        of all expired, revoked and pre-eLicensing permits remains unverified.
+  cells:
+  - issuer_id: us-ct-agency-dcp
+    permit_type: liquor_premises
+
+# TODO: Sample remaining DCP liquor-premises classes, including package stores,
+# and DEEP air/water/stormwater issued-permit exports and their retained years.
+# Restaurant liquor records do not cover those permit types or issuers.
+# https://portal.ct.gov/deep/online-services/environmental-online-permits
+
+# TODO: Request CTDOT OS/OW Permit Office issued CVO permits and legacy
+# records with permit IDs, dates, routes and permit class. Resolve the program
+# statement covering state/local roadway movements against any separately
+# required local approvals rather than assigning all local governments.
+# https://portal.ct.gov/dot/permits/oversize-overweight-permits
+# No highway source entry until a public permit-level export is sampled.

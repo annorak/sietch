@@ -1,0 +1,22 @@
+# Reviewed 2026-12-06. Agency assignments live in agencies/RI.yaml only.
+# https://dem.ri.gov/owr-portal
+# OWR portal covers septic, construction RIPDES and water-quality certification; separate RIPDES/air catalogs identify state programs.
+state: RI
+rules:
+  # Name and municipality kind checked against the seeded Census issuer table.
+  - when:
+      kind: municipality
+      name_contains: CITY OF PROVIDENCE
+    expect:
+    - building
+    - electrical
+    - plumbing
+    - mechanical
+    - demolition
+    note: Providence explicitly offers building, mechanical, electrical, plumbing and demolition permits;
+      fire review retains city/state jurisdiction distinctions. https://www.providenceri.gov/inspection/online-permitting/
+not_applicable: []
+# TODO: Resolve CRMC coastal jurisdiction separately from DEM wetlands;
+# identify local trades/building/zoning/fire and health/food/pool issuers,
+# water-use/waste, liquor, events and small-cell authority.
+# TODO: Ingest cited catalogs with manual provenance and review historical delegation.

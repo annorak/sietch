@@ -1,0 +1,15 @@
+# Reviewed subset, 2026-12-06. Agency assignments are in config/agencies/MI.yaml.
+state: MI
+rules:
+  - when: {kind: municipality, name_contains: City of Detroit}
+    expect: [electrical, plumbing, mechanical]
+    note: "Detroit BSEED issues trade permits for mechanical, electrical and plumbing system construction, alteration and replacement. Census identity checked, municipality City of Detroit. https://detroitmi.gov/departments/buildings-safety-engineering-and-environmental-department-bseed/trade-permits"
+not_applicable: []
+# TODO: Match actual local health departments and multi-county districts before
+# assigning onsite sewage permits. EGLE calls this a required local-health service,
+# which does not establish that every county itself is the issuer.
+# https://www.michigan.gov/egle/regulatory-assistance/permits
+# TODO: Reconcile state versus local construction-code enforcing jurisdictions.
+# https://www.michigan.gov/lara/about/reports-data-sets
+# TODO: Distinguish Michigan Part 303 wetland authority from assumed federal 404
+# authority, including retained federal waters and historical effective dates.

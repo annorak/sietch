@@ -1,0 +1,23 @@
+# Reviewed subset, 2026-12-06. Divisions retained as issuing offices.
+agencies:
+  # KYTC's DRIVE Motor Carriers program publishes OW/OD permit services.
+  # https://drive.ky.gov/Motor-Carriers/Overweight-Over-Dimensional/Pages/default.aspx
+  - id: kytc
+    name: Kentucky Transportation Cabinet
+    website: https://drive.ky.gov/
+    permit_types: [oversize_overweight]
+  # The Division issues new, deepened and reopened well permits; weekly lists
+  # identify issued permits and locations.
+  # https://eec.ky.gov/Natural-Resources/Oil-and-Gas/Resources/Pages/Permit-Lists.aspx
+  - id: dog
+    name: Kentucky Energy and Environment Cabinet - Division of Oil and Gas
+    website: https://eec.ky.gov/Natural-Resources/Oil-and-Gas/
+    permit_types: [oil_gas_drilling]
+  # State KPDES wastewater discharge program.
+  # https://eec.ky.gov/Environmental-Protection/Water/PermitCert/KPDES/Pages/default.aspx
+  # Construction general permit is separately described in official guidance.
+  # https://eec.ky.gov/Environmental-Protection/Water/Protection/DocsEPSC/EPSC-KPDESPermits.pdf
+  - id: dow
+    name: Kentucky Energy and Environment Cabinet - Division of Water
+    website: https://eec.ky.gov/Environmental-Protection/Water/
+    permit_types: [npdes_discharge, stormwater_construction]

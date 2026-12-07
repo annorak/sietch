@@ -1,0 +1,20 @@
+# Reviewed 2026-12-06. No sampled supported bulk source confirmed.
+sources: []
+# MassDEP advertises permit search on the EEA Data Portal:
+# https://www.mass.gov/massdep-permitting-reporting
+# Current Title V permits are published as facility-specific PDFs:
+# https://www.mass.gov/lists/massachusetts-operating-permit-facilities
+# TODO: Obtain the full EEA public export contract and sample permit-type,
+# issuer/status, dates and geography. mass.gov returned HTTP 403 in this run.
+# EPA evaluation identifies ePLACE applications/public portal, but neither is
+# evidence that a downloadable complete historical permit ledger exists.
+# https://www.epa.gov/system/files/documents/2021-10/title-v-program-evaluation-2021-ma.pdf
+
+# TODO: Request MassDOT Highway Division OASIS issued reducible/non-reducible,
+# annual and trip permit exports with issue/expiry dates and routes. Establish
+# coverage across any older Truck Permit Office systems. Program catalog:
+# https://www.mass.gov/commercial-truck-permits
+# MassDOT public gateway: https://truckcheck.mass.gov/
+# No highway source entry until a public permit-level export is sampled.
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: mass.gov/commercial-truck-permits; mass.gov/lists/massachusetts-operating-permit-facilities; mass.gov/massdep-permitting-reporting.

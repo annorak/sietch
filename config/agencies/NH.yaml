@@ -1,0 +1,19 @@
+# Reviewed 2026-12-06. Current authority does not establish record years.
+agencies:
+  # https://www.epa.gov/caa-permitting/caa-permitting-new-hampshire
+  # statute: RSA 485-A:29-32. https://gc.nh.gov/rsa/html/L/485-A/485-A-mrg.htm
+  # EPA identifies state minor/PSD/Title V air permitting; RSA 485-A:29-32 establishes state sewage-system approval.
+  - id: des
+    name: New Hampshire Department of Environmental Services
+    website: https://www.des.nh.gov/
+    permit_types: [air_construction, air_operating_title_v, septic_onsite]
+  # Highway permit authority reviewed 2026-12-06.
+  # NHDOT administrative rules Tra 304 govern state oversize/overweight permits; movements on other road systems require permission from the relevant road authority.
+  # https://gc.nh.gov/rules/state_agencies/tra300.html
+  - id: dot
+    name: New Hampshire Department of Transportation
+    website: https://www.dot.nh.gov/
+    permit_types: [oversize_overweight]
+# TODO: Reconcile remaining programs and historical issuer/delegation changes.
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: des.nh.gov/; dot.nh.gov/.

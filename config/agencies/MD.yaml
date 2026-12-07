@@ -1,0 +1,20 @@
+# Reviewed 2026-12-06. Current authority does not prove records coverage.
+agencies:
+  # https://mde.maryland.gov/programs/Permits/Pages/ApprovalFactSheets.aspx
+  # Water: https://mde.maryland.gov/programs/Permits/WaterManagementPermits/Pages/waterpermits.aspx
+  # Waste/mining/drilling: https://mde.maryland.gov/programs/Permits/LandManagementPermits/Pages/index.aspx
+  # MDE fact sheets identify air construction and mining permit programs.
+  - id: mde
+    name: Maryland Department of the Environment
+    website: https://mde.maryland.gov/
+    permit_types: [air_construction, npdes_discharge, stormwater_construction, hazardous_waste_rcra, solid_waste_facility, mining, oil_gas_drilling]
+  # Highway permit authority reviewed 2026-12-06.
+  # MDOT SHA motor-carrier FAQ directs hauling and OS/OW applications to its Hauling Permits office.
+  # https://www.roads.maryland.gov/OC/SHA_FAQ_MotorCarrier.pdf
+  - id: mdot-sha
+    name: Maryland State Highway Administration
+    website: https://www.roads.maryland.gov/
+    permit_types: [oversize_overweight]
+# TODO: Reconcile remaining programs and historic issuing/delegation boundaries.
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: roads.maryland.gov/.

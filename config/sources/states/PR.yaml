@@ -1,0 +1,11 @@
+sources: []
+# TODO: Establish the issuing office for SIP construction rows and confirm a supported complete export. The planning board's layer has an empty copyright field. Sample case 2011-025000-PCO-25020 in Aibonito was issued; other adjudicated cases were canceled. The layer includes Caguas although the PEMAS catalog excludes its municipal permits.
+# https://sigejp.pr.gov/server/rest/services/MIPR/Permisos/MapServer/11
+# https://www.estadisticas.pr.gov/productos/pemas---permisos-de-construccion
+# The separate SuperSIP layer names OGPe on approved Juncos construction
+# case 2014-002900-PCO-009588. It also has closed cases. The public service
+# lists JSON, GeoJSON and PBF query formats and leaves publisher metadata blank.
+# https://sigejp.pr.gov/server/rest/services/MIPR/Permisos/MapServer/3
+# TODO: Verify a harvestable final Title V register and retention under both the former Junta and DRNA. The Spanish catalog lists final facility permits, including AES dated 2011-11-15, separately from proposals. The page heading does not identify the publisher to the listing connector.
+# https://www.drna.pr.gov/saca/acai/permisos/
+# https://www.drna.pr.gov/wp-content/uploads/2020/01/AES-Permiso.pdf

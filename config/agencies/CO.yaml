@@ -1,0 +1,31 @@
+# Reviewed subset, 2026-12-06.
+agencies:
+  # Legislature identifies CDOT as issuer for oversize/overweight state-highway
+  # movements; the program catalog's 403 does not negate that authority.
+  # https://content.leg.colorado.gov/content/size-and-weight-limitations
+  - id: cdot
+    name: Colorado Department of Transportation
+    website: https://www.codot.gov/
+    permit_types: [oversize_overweight]
+  # CDOT identifies CDPHE as issuer of its water-quality permits.
+  # https://www.codot.gov/programs/environmental/water-quality
+  # statute: Colorado Revised Statutes 25-8-501, discharge permit requirement.
+  - id: cdphe
+    name: Colorado Department of Public Health and Environment
+    website: https://cdphe.colorado.gov/
+    permit_types: [npdes_discharge]
+  # State revenue department explicitly identifies its licensing division.
+  # https://tax.colorado.gov/liquor-tax
+  - id: dor-liquor
+    name: Colorado Department of Revenue - Liquor and Tobacco Enforcement Division
+    website: https://sbg.colorado.gov/
+    permit_types: [liquor_premises]
+  # Official legacy site names the current commission; drilling requires a permit.
+  # https://ecmc.state.co.us/
+  # statute: Colorado Revised Statutes 34-60-106(1)(f).
+  - id: ecmc
+    name: Colorado Energy and Carbon Management Commission
+    website: https://ecmc.state.co.us/
+    permit_types: [oil_gas_drilling]
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: cdphe.colorado.gov/; sbg.colorado.gov/.

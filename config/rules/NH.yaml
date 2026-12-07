@@ -1,0 +1,22 @@
+# Reviewed 2026-12-06. Agency assignments live in agencies/NH.yaml only.
+# https://www.epa.gov/caa-permitting/caa-permitting-new-hampshire
+# EPA identifies state minor/PSD/Title V air permitting; RSA 485-A:29-32 establishes state sewage-system approval.
+state: NH
+rules:
+  # Name and municipality kind checked against the seeded Census issuer table.
+  - when:
+      kind: municipality
+      name_contains: CITY OF MANCHESTER
+    expect:
+    - building
+    - electrical
+    - plumbing
+    - mechanical
+    - demolition
+    note: Manchester Planning and Community Development publishes building, electrical, plumbing, heating
+      and demolition permit applications. https://www.manchesternh.gov/Departments/Planning-and-Comm-Dev/Building/Permit-Applications
+not_applicable: []
+# TODO: Match municipal health/local septic approval only where adopted;
+# state approval does not establish all-town authority. Review 401 certification,
+# state wetlands versus federal404, waste/water use and local trades/zoning/fire.
+# TODO: Ingest cited catalogs with manual provenance and review historical delegation.

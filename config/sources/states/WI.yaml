@@ -1,0 +1,17 @@
+# Reviewed 2026-12-06. No sampled supported bulk source confirmed.
+sources: []
+# DNR final WPDES permit search is a document-retrieval application:
+# https://dnr.wisconsin.gov/topic/Wastewater/PermitLists.html
+# https://apps.dnr.wi.gov/potw/
+# TODO: Inspect public result/export contract, sample permit numbers and term
+# dates, and locate a supported full inventory export before registry entry.
+# DNR explicitly asks users to request documents missing from this tool, so
+# absence from search is not evidence that no historic permit was issued.
+# TODO: Resolve construction NOI inventory separately from the generic permit:
+# https://dnr.wisconsin.gov/topic/Stormwater/construction
+
+# TODO: Resolve WisDOT OSOW issued trip and annual permit exports or request
+# records with issue/expiry dates, permit IDs, routes and legacy retention.
+# Distinguish state-issued movements from permits issued by local road owners.
+# https://wisconsindot.gov/Pages/dmv/com-drv-vehs/mtr-car-trkr/osowgeneral.aspx
+# No highway source entry until a public permit-level export is sampled.

@@ -1,0 +1,18 @@
+# Reviewed 2026-12-06. Current authority and historical coverage are separate.
+agencies:
+  # Individual permits and general stormwater authorizations are separate programs:
+  # https://www.iowadnr.gov/environmental-protection/water-quality/wastewater-permitting-npdes/current-permits
+  # Air bureau construction and Title V programs:
+  # https://www.iowadnr.gov/environmental-protection/air-quality
+  - id: dnr
+    name: Iowa Department of Natural Resources
+    website: https://www.iowadnr.gov/
+    permit_types: [npdes_discharge, stormwater_construction, air_construction, air_operating_title_v]
+  # Highway permit authority reviewed 2026-12-06.
+  # Iowa DOT Motor Carriers links its state oversize/overweight application and permit program.
+  # https://iowadot.gov/motor-carriers
+  - id: dot
+    name: Iowa Department of Transportation
+    website: https://iowadot.gov/
+    permit_types: [oversize_overweight]
+# TODO: Confirm local air-program delegations and waste/mining/water-use programs.

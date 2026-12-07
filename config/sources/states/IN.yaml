@@ -1,0 +1,19 @@
+# Reviewed and sampled through Fetcher 2026-12-06.
+# TODO: Obtain DOR Motor Carrier Services issued OSW permits and historical
+# registers. Ordering requires a transporting account; online ordering additionally
+# requires a user account. Do not treat applications or blank M-forms as records.
+# https://www.in.gov/dor/motor-carrier-services/oversizeoverweight-osw/ordering-an-oversizeoverweight-permit/
+sources:
+  - issuer_id: us-in-agency-idem
+    url: https://www.in.gov/idem/airpermit/files/permitted_sources.xlsx
+    platform: bulk_file
+    config:
+      url: https://www.in.gov/idem/airpermit/files/permitted_sources.xlsx
+      format: xlsx
+      bulk_review:
+        publisher: Indiana Department of Environmental Management
+        evidence_url: https://www.in.gov/idem/airpermit/
+        scope: Current statewide air-source inventory, catalog updated 2026-09-11. Sample includes Title V Renewal permit 47174 in Adams County issued 2024-07-18, expiration 2029-07-18. Permit Level distinguishes TV from FESOP, MSOP, SSOA, registration and exemption records.
+        history_gap: Quarterly current-source snapshot is not every historical permit action. Construction authorization and non-permit rows cannot be inferred from a facility's presence alone.
+    cells:
+      - {issuer_id: us-in-agency-idem, permit_type: air_operating_title_v}

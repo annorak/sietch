@@ -1,0 +1,32 @@
+# Full publisher CSV export and samples verified 2026-12-06 through Fetcher.
+sources:
+- issuer_id: us-tx-agency-tceq
+  url: https://data.texas.gov/api/views/7fq8-wig2/rows.csv?accessType=DOWNLOAD
+  platform: bulk_file
+  config:
+    url: https://data.texas.gov/api/views/7fq8-wig2/rows.csv?accessType=DOWNLOAD
+    format: csv
+    bulk_review:
+      publisher: Texas Commission on Environmental Quality
+      evidence_url: https://data.texas.gov/dataset/Texas-Commission-on-Environmental-Quality-Water-Qu/7fq8-wig2
+      scope: State Water Quality Division individual wastewater and stormwater permits, active and pending;
+        status must distinguish issued authorizations.
+      date_coverage: Sample WQ0000002000 is ACTIVE in Harris County with coverage beginning 1962-10-04.
+        WQ0000001000 in Brazoria County has a sentinel 1800-01-01 date; neither date proves complete historical
+        retention.
+      history_gap: Active/pending inventory does not establish retention of terminated permits. Coverage-begin
+        dates include sentinels and are not a verified issue-date field; collect the whole snapshot.
+  cells:
+  - issuer_id: us-tx-agency-tceq
+    permit_type: npdes_discharge
+
+# TODO: Obtain RRC drilling-permit action exports and surface-mining permit
+# registers, TABC issued/closed premises-license history, and the DSHS retail
+# food permit inventory for state-administered areas. TCEQ water records do not
+# cover these expected cells. Establish legacy retention for each program.
+# https://gov.texas.gov/uploads/files/business/Texas_Licenses_Permits_Guide.pdf
+
+# TODO: Request TxDMV TxPROS issued single-trip and annual OS/OW permit exports,
+# including permit IDs, issue/expiry dates, status, authorized routes and retained
+# legacy years; application access alone does not establish a public records feed.
+# No highway source entry until a public permit-level export is sampled.

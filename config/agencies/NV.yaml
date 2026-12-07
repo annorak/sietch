@@ -1,0 +1,40 @@
+agencies:
+  # NDEP air catalog includes NSR/Class I Title V; state air coverage excludes
+  # Clark/Washoe except specified power generation facilities.
+  # https://ndep.nv.gov/air/permitting
+  # https://ndep.nv.gov/air/compliance-and-enforcement
+  # NDEP's catalog names NPDES, construction stormwater and section 401 programs.
+  # https://www.ndep.nv.gov/land/mining/database-reports
+  # https://www.ndep.nv.gov/water/rivers-streams-lakes/401-certification
+  # BMRR administers mining regulation and reclamation permitting.
+  - id: ndep
+    name: Nevada Division of Environmental Protection
+    website: https://ndep.nv.gov/
+    permit_types: [air_construction, air_operating_title_v, npdes_discharge, stormwater_construction, water_quality_401, mining]
+  # NDWR's Water Rights Section approves new appropriations and changes and
+  # issues certificates. Domestic use has an explicit statutory exception.
+  # https://water.nv.gov/water-rights
+  # https://arcgis.water.nv.gov/arcgis/rest/services/NDWR/Water_Rights_Points_of_Diversion/FeatureServer
+  - id: ndwr
+    name: Nevada Division of Water Resources
+    website: https://water.nv.gov/
+    permit_types: [water_rights]
+  # Nevada DMV explicitly identifies NDOT as issuer for non-reducible oversize/overweight loads. DMV handles the separate multi-trailer/reducible over-length category.
+  # https://dmv.nv.gov/mcpermits.htm
+  - id: dot
+    name: Nevada Department of Transportation
+    website: https://www.dot.nv.gov/
+    permit_types: [oversize_overweight]
+  # Same DMV reference: reducible/multiple-trailer over-length permits belong
+  # to DMV, distinct from NDOT non-reducible OS/OW and ordinary trip/fuel permits.
+  - id: dmv
+    name: Nevada Department of Motor Vehicles
+    website: https://dmv.nv.gov/
+    permit_types: [oversize_overweight]
+
+# TODO: Establish NDEP/local RCRA and solid-waste scope from program statutes;
+# catalog links alone do not resolve local health authority or federal permits.
+# TODO: Research NDOT and other remaining state issuers and historical changes.
+# TODO: Ingest cited guides/catalogs with manual ingest before production loading.
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: dot.nv.gov/.

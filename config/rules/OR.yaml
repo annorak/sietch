@@ -1,0 +1,13 @@
+# Reviewed subset, 2026-12-06. Agency assignments are in config/agencies/OR.yaml.
+state: OR
+rules:
+  - when: {kind: municipality, name_contains: City of Portland}
+    expect: [building, electrical, plumbing, mechanical]
+    note: "Portland Permitting and Development accepts residential/commercial building, electrical, mechanical and plumbing permits through Development Hub PDX. This rule identifies Portland as issuer; the same page says it also publishes building permits for Maywood Park, which needs separate issuer attribution. https://www.portland.gov/ppd/submit-and-pay-application-permit-type"
+not_applicable: []
+# TODO: Research Lane Regional Air Protection Agency's distinct jurisdiction and
+# Census identity before attributing Lane County air permits to a local issuer.
+# TODO: Research BCD versus delegated local building/trade programs, DEQ versus
+# county onsite sewage agreements, and OWRD water-right authority and history.
+# TODO: Verify local liquor recommendations separately from issued OLCC licenses.
+# https://www.oregon.gov/olcc/lic/pages/licensing_activity.aspx

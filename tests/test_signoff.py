@@ -6,6 +6,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 import yaml
+from click import unstyle
 from psycopg.types.json import Jsonb
 from typer.testing import CliRunner
 
@@ -643,7 +644,7 @@ def test_invalid_review_is_rejected_before_report(db, signoff, change):
     review.write_text(yaml.safe_dump(value))
     result = invoke(review)
     assert result.exit_code == 2
-    assert "--review" in result.output
+    assert "--review" in unstyle(result.output)
     assert "M1 signoff report" not in result.output
 
 
@@ -853,4 +854,4 @@ def test_missing_rules_waiver_requires_complete_unique_jurisdiction_review(
     )
     result = invoke(review)
     assert result.exit_code == 2
-    assert "--review" in result.output
+    assert "--review" in unstyle(result.output)

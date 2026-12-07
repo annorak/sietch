@@ -1,0 +1,10 @@
+state: AS
+# Territorial boards and the health department have explicit assignments.
+rules: []
+not_applicable:
+  - when: {kind: state_agency}
+    permit_types: [npdes_discharge]
+    note: "EPA Region 9 issues NPDES discharge permits in American Samoa. https://www.epa.gov/npdes-permits/region-9"
+# TODO: Classify Commerce's coastal land-use permit separately from the Zoning Board variance. ASAC 26.0207 covers coastal impacts and exempts some activities.
+# https://www.osas.as/_files/ugd/4c56eb_4230571f871d4c7590fbe5ae9b1f771b.pdf
+# TODO: Establish village, territorial and federal roles in transport, waste, water and fire permits before generating additional cells.

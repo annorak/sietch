@@ -1,0 +1,18 @@
+# Reviewed 2026-12-06. Current authority does not establish record years.
+agencies:
+  # https://dwee.nebraska.gov/permitting
+  # https://dwee.nebraska.gov/permitting/air-permitting
+  # https://dwee.nebraska.gov/permitting/permit-assistance-questions
+  # DWEE current permit catalog and assistance guide identify NPDES, construction stormwater and air construction.
+  - id: dwee
+    name: Nebraska Department of Water, Energy, and Environment
+    website: https://dwee.nebraska.gov/
+    permit_types: [npdes_discharge, stormwater_construction, air_construction]
+  # Highway permit authority reviewed 2026-12-06.
+  # NDOT truck-permit program links its Automated Truck Permit System and state Permit Office; State Patrol enforcement is distinct from this issuing office.
+  # https://dot.nebraska.gov/business-center/permits/truck
+  - id: ndot
+    name: Nebraska Department of Transportation
+    website: https://dot.nebraska.gov/
+    permit_types: [oversize_overweight]
+# TODO: Reconcile remaining programs and historical issuer/delegation changes.

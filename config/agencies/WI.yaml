@@ -1,0 +1,17 @@
+# Reviewed 2026-12-06. Current authority does not prove records coverage.
+agencies:
+  # https://dnr.wisconsin.gov/topic/Wastewater/PermitLists.html
+  # https://dnr.wisconsin.gov/topic/Stormwater/construction
+  # DNR maintains final individual WPDES permits; construction stormwater is a separate DNR program.
+  - id: dnr
+    name: Wisconsin Department of Natural Resources
+    website: https://dnr.wisconsin.gov/
+    permit_types: [npdes_discharge, stormwater_construction]
+  # Highway permit authority reviewed 2026-12-06.
+  # WisDOT publishes the state OSOW vehicle permit program; local highway permits require separate jurisdiction review.
+  # https://wisconsindot.gov/Pages/dmv/com-drv-vehs/mtr-car-trkr/osowgeneral.aspx
+  - id: wisdot
+    name: Wisconsin Department of Transportation
+    website: https://wisconsindot.gov/
+    permit_types: [oversize_overweight]
+# TODO: Reconcile remaining programs and historic issuing/delegation boundaries.

@@ -1,0 +1,14 @@
+# Reviewed 2026-12-06 against the DEQ Environmental Permit Assistance Guide.
+state: OK
+rules:
+  - when: {kind: municipality, name_contains: City of Tulsa}
+    expect: [electrical, plumbing, mechanical, demolition]
+    note: "Tulsa's Permit Center issues trade permits; city flood-repair guidance explicitly identifies electrical/plumbing/mechanical and demolition permits. Census seed is CITY OF TULSA; county authority is not inferred. https://www.cityoftulsa.org/permits https://cityoftulsa.org/media/10290/cot-flood-permitting-color_new.pdf"
+not_applicable: []
+# DEQ's guide says construction sites may also need city/county coverage, but it
+# does not identify individual issuing governments. Do not expand this into an
+# all-local-government construction or stormwater expectation.
+# https://oklahoma.gov/content/dam/ok/en/deq/documents/executive-offices/Environmental%20Permit%20Assistance%20Guide.pdf
+# TODO: Establish municipal/county building, trades, zoning and ROW authority;
+# tribal trust/restricted-land and post-McGirt regulatory boundaries require
+# program-specific evidence before assigning state-published records by location.

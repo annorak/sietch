@@ -1,0 +1,23 @@
+# Reviewed and sampled through Fetcher 2026-12-06.
+# TODO: Obtain FDOT PAS issued oversize/overweight Trip and Blanket registers,
+# superseded/cancelled permits and legacy years. PAS self-issue instructions and
+# routing maps do not establish a public bulk permit export or historical coverage.
+# https://www.fdot.gov/maintenance/OWODPermits.shtm
+sources:
+  - issuer_id: us-fl-agency-dbpr-abt
+    url: https://www2.myfloridalicense.com/sto/file_download/extracts/bd4006lic.csv
+    platform: bulk_file
+    config:
+      url: https://www2.myfloridalicense.com/sto/file_download/extracts/bd4006lic.csv
+      format: csv
+      bulk_review:
+        publisher: Florida Department of Business and Professional Regulation - Division of Alcoholic Beverages and Tobacco
+        evidence_url: https://www2.myfloridalicense.com/alcoholic-beverages-and-tobacco/daily-license-status-reporting-data/
+        scope: Statewide retail alcoholic beverage license snapshot. Sample contains BEV license numbers, series, premises addresses, status, original licensure, effective and expiration fields. Some location fields are empty.
+        date_coverage: Sample original licensure dates span 1995-11-27 to 2026-12-04, with missing originals. Effective dates include apparent sentinel and future values and do not establish historical completeness.
+        history_gap: Daily replacement snapshot does not establish retention of every expired, revoked, transferred or pre-conversion license.
+    cells:
+      - {issuer_id: us-fl-agency-dbpr-abt, permit_type: liquor_premises}
+# TODO: DEP's NPDES facility link now opens Qlik, rather than an XLS file. Obtain
+# a reviewed export and establish retention of expired permits.
+# https://floridadep.gov/water/domestic-wastewater/content/wastewater-facility-information

@@ -1,0 +1,15 @@
+# Reviewed 2026-12-06. No supported bulk file sampled.
+# TODO: Obtain DMV issued oversize/overweight single-trip and excess-weight register
+# and historical years. Public CVO-127/CVO-109 applications and CVO-110 rules are
+# program evidence, not an issued-permit export. Preserve any separate local permits.
+# https://dmv.vermont.gov/CVO/permits
+# https://legislature.vermont.gov/statutes/section/23/013/01402
+sources: []
+# TODO: Issued-permit catalog links separate AirFacilities, WWDocs, ERT stormwater
+# and IWIS NPDES reports. Obtain a stable CSV/XLS export and inspect actual permit
+# issue dates, not report generation dates or application dates.
+# https://dec.vermont.gov/permits/issued-permits
+# TODO: Septic/potable-water search guidance reports archive entries beginning
+# 1969-09-18, with incomplete street fields. Establish issuance/retention coverage
+# before claiming the whole period, rather than treating a database start as proof.
+# https://dec.vermont.gov/sites/dec/files/dwgwp/ro/pdf/How%20do%20I%20find%20my%20Septic%20System%20or%20Well%20Permit%207.08.2019.pdf

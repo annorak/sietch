@@ -1,0 +1,25 @@
+# Reviewed 2026-12-06. Current authority and historical coverage are separate.
+agencies:
+  # State catalog attributes the sampled restaurant premises licensing data to DCP.
+  # https://data.ct.gov/Business/Restaurant-Liquor-Licenses-All-Statuses-/gm8q-ur5f
+  - id: dcp
+    name: Connecticut Department of Consumer Protection
+    website: https://portal.ct.gov/dcp
+    permit_types: [liquor_premises]
+  # State environmental permit guide and specific air/online program descriptions:
+  # https://portal.ct.gov/deep/permits-and-licenses/where-to-begin--users-guide-to-environmental-permits
+  # https://portal.ct.gov/deep/air/permits/air-permits--frequently-asked-questions
+  # https://portal.ct.gov/deep/online-services/environmental-online-permits
+  # https://portal.ct.gov/deep/permits-and-licenses/forms-guidance-fact-sheets
+  - id: deep
+    name: Connecticut Department of Energy and Environmental Protection
+    website: https://portal.ct.gov/deep
+    permit_types: [air_construction, air_operating_title_v, npdes_discharge, stormwater_construction]
+  # Highway permit authority reviewed 2026-12-06.
+  # CTDOT Bureau of Highway Operations OS/OW Permit Office issues route- and condition-specific permits through the Commercial Vehicle Operations portal.
+  # https://portal.ct.gov/dot/permits/oversize-overweight-permits
+  - id: dot
+    name: Connecticut Department of Transportation
+    website: https://portal.ct.gov/dot
+    permit_types: [oversize_overweight]
+# TODO: Review waste/401, withdrawals, energy-siting and other catalog programs.

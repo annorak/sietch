@@ -1,0 +1,23 @@
+# ATC official catalog and actual Socrata JSON sample reviewed 2026-12-06.
+sources:
+  - issuer_id: us-mo-agency-atc
+    url: https://data.mo.gov/api/views/fehg-zir5/rows.csv?accessType=DOWNLOAD
+    platform: bulk_file
+    config:
+      url: https://data.mo.gov/api/views/fehg-zir5/rows.csv?accessType=DOWNLOAD
+      format: csv
+      bulk_review:
+        publisher: Missouri Department of Public Safety - Division of Alcohol and Tobacco Control
+        evidence_url: https://atc.dps.mo.gov/reports/
+        scope: Statewide primary active licenses, with premises city/county and license type. Sample primary license 100298 is Retail by Drink in Osage Beach, Camden County; other sampled rows are Original Package Liquor in St. Louis and Jefferson counties. This view omits primary contact information, not all business contact fields.
+        history_gap: Active snapshot has no issue-date field in sampled records and ATC says reports omit suspensions and revocations. Review its separate out-of-business/new-license reports and suspension notices before claiming history.
+    cells:
+      - {issuer_id: us-mo-agency-atc, permit_type: liquor_premises}
+# TODO: DNR's issued-air HTML table includes actual permits since Jan 2, 1996,
+# but is not a verified fixed bulk export. Research a supported API/export and
+# the separate pre-1996 archive before adding it to this registry.
+# https://dnr.mo.gov/air/business-industry/permits/issued
+# TODO: Review MoCWIS effective/expired permit export contract and dates.
+
+# TODO: Seek the MoDOT Carrier Express issued OSOW register, route/permit identifiers, issue dates and predecessor-system coverage. Reviewed application instructions require a customer ID/password; no public bulk collection contract was verified.
+# Authority/records lead: https://www.modot.org/OSOW

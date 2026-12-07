@@ -1,0 +1,17 @@
+# Reviewed subset, 2026-12-06.
+agencies:
+  # 2 DE Admin. Code 2405 governs DelDOT OSOW hauling permits. Section 1.2.2
+  # preserves local authorities' separate permits for highways they maintain.
+  # https://deldot.gov/CLF4Apps/osow/pdfs/policy.pdf
+  - id: deldot
+    name: Delaware Department of Transportation
+    website: https://deldot.gov/
+    permit_types: [oversize_overweight]
+  # State well and water-allocation permit database.
+  # https://dnrec.delaware.gov/water/commercial-government/water-allocation/data/
+  # State catalog explicitly identifies DNREC's permitted septic systems dataset.
+  # https://dnrec.delaware.gov/dnrec-open-data/
+  - id: dnrec
+    name: Delaware Department of Natural Resources and Environmental Control
+    website: https://dnrec.delaware.gov/
+    permit_types: [private_well, water_rights, septic_onsite]

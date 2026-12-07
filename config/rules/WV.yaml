@@ -1,0 +1,11 @@
+# Reviewed 2026-12-06 against WVDEP's permit catalog and actual mine records.
+state: WV
+rules:
+  - when: {kind: municipality, name_contains: City of Charleston}
+    expect: [electrical, plumbing, mechanical, roofing, driveway, street_cut]
+    note: "Charleston Building Department issues electrical, plumbing, HVAC, roof and driveway permits and permits for excavations in city right-of-way. Census seed is CITY OF CHARLESTON; South Charleston remains separate. https://www.charlestonwv.gov/government/city-departments/building-commission/permits"
+not_applicable: []
+# TODO: Verify local building/trade code adoption and enforcement jurisdictions,
+# including municipal/county overlap, before adding expectations beyond BPS.
+# TODO: Resolve county/combined health-board food/pool/onsite/well authority and
+# local planning, fire, ROW and event issuers against Census seed identities.

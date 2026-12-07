@@ -1,0 +1,14 @@
+# Reviewed 2026-12-06. No sampled supported bulk export registered.
+# TODO: Obtain KDOT K-TRIPS issued oversize/overweight register and legacy records.
+# K-TRIPS returned a login page to Fetcher. K.S.A. 8-1911(a) separates state and
+# local highway authority; a statewide location alone cannot attribute local permits.
+# https://k-trips.ksdot.gov/
+# https://www.kslegislature.gov/b2025_26/laws/008_000_0000_chapter/008_019_0000_article/008_019_0011_section/008_019_0011_k/
+sources: []
+# TODO: KCC exposes recent drilling intents for the previous 365 days through an
+# embedded search and daily document downloads. Locate a permit-level CSV/XLS or
+# request the register, separating unapproved notices from approved permits.
+# https://www.kcc.ks.gov/notices-of-intents-search
+# TODO: Establish KEIMS public record export and historical coverage, rather than
+# using blank permit application spreadsheets as issued-permit data.
+# https://www.kdhe.ks.gov/313/Permitting

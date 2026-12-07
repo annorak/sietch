@@ -1,0 +1,22 @@
+# Reviewed subset, 2026-12-06.
+agencies:
+  # AOGCC issues Permits to Drill for oil/gas wells and related service wells.
+  # https://www.commerce.alaska.gov/web/aogcc/HowtoApply
+  - id: aogcc
+    name: Alaska Oil and Gas Conservation Commission
+    website: https://www.commerce.alaska.gov/web/aogcc/
+    permit_types: [oil_gas_drilling]
+  # DOT&PF Measurement Standards and Commercial Vehicle Compliance administers
+  # Alaska State-Wide Oversize Overweight Permits through AKSWOOP.
+  # https://dot.alaska.gov/mscvc/pages/permits.shtml
+  - id: dotpf
+    name: Alaska Department of Transportation and Public Facilities
+    website: https://dot.alaska.gov/
+    permit_types: [oversize_overweight]
+  # Official APDES program and construction authorization checklist name DEC.
+  # https://dec.alaska.gov/water/wastewater/
+  # https://dec.alaska.gov/water/wastewater/stormwater/permits-approvals/construction/new-permittees/
+  - id: dec
+    name: Alaska Department of Environmental Conservation
+    website: https://dec.alaska.gov/
+    permit_types: [npdes_discharge, stormwater_construction]

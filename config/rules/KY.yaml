@@ -1,0 +1,13 @@
+# Reviewed subset, 2026-12-06. Agency assignments are in config/agencies/KY.yaml.
+state: KY
+rules:
+  - when: {kind: municipality, name_contains: Urban County Government of Lexington-Fayette}
+    expect: [electrical]
+    note: "LFUCG Building Inspection issues electrical permits for electrical work in Fayette County. State electrician licensing and Commonwealth Inspection Bureau inspections are distinct. Census classifies the consolidated government as a municipality. https://www.lexingtonky.gov/working/building-permits/electrical-permits-licensing-inspections"
+not_applicable: []
+# TODO: Review Kentucky air division versus Louisville Metro air jurisdiction and
+# historical delegation before adding air expectations.
+# TODO: Review state/local building and plumbing inspection assignments and local
+# health-district septic/food programs against Census identities.
+# TODO: Research mine permits separately from oil/gas drilling authority.
+# https://eec.ky.gov/Natural-Resources/Oil-and-Gas/Resources/Pages/Permit-Lists.aspx

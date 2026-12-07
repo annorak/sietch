@@ -1,0 +1,18 @@
+agencies:
+  # OGPe adjudicates construction cases in its jurisdiction. The SIP catalog
+  # identifies separate municipal issuing offices and excludes some of their records.
+  # https://www.estadisticas.pr.gov/productos/pemas---permisos-de-construccion
+  - id: ogpe
+    name: Oficina de Gerencia de Permisos
+    website: https://www.permisos.pr.gov/
+    permit_types: [building]
+  # The final Title V table identifies the facility, permit, emission-source number and date.
+  # https://www.drna.pr.gov/saca/acai/permisos/
+  # Ley 171-2018 took effect on August 2, 2018. Sections 89–96 preserve
+  # existing orders and designate DRNA as the successor to the Junta.
+  # https://bvirtualogp.pr.gov/ogp/Bvirtual/leyesreferencia/PDF/171-2018.pdf
+  - id: drna
+    name: Departamento de Recursos Naturales y Ambientales
+    website: https://www.drna.pr.gov/saca/acai/permisos/
+    permit_types: [air_operating_title_v]
+# TODO: Identify the signatory on older and transitional Title V orders, including pre-2018 permits carried forward under the reorganization.

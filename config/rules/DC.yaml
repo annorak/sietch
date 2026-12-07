@@ -1,0 +1,11 @@
+# Reviewed 2026-12-06; Census issuer name and municipality kind checked in seeded DB.
+state: DC
+rules:
+  - when: {kind: municipality, name_contains: CITY OF WASHINGTON DC}
+    expect: [building, electrical, plumbing, mechanical, solar_pv, certificate_of_occupancy]
+    note: "DOB issues construction and supplemental trade permits for District properties; instant permits explicitly include electrical/mechanical/plumbing and limited solar installation. Existing Census Washington DC issuer represents the District government. https://dob.dc.gov/page/get-permit https://dob.dc.gov/instantpermits"
+not_applicable: []
+# DCRA-to-DOB construction issuance transition was 2022-10-01.
+# https://dcratransition.dc.gov/faqs
+# TODO: Verify demolition/roofing, zoning authority,
+# public-space/DDOT, FEMS, health, events and liquor; no NPDES delegation inferred.

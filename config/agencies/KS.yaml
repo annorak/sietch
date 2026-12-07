@@ -1,0 +1,27 @@
+# Reviewed subset, 2026-12-06.
+agencies:
+  # K.S.A. 8-1911(a) empowers the Secretary of Transportation on highways under
+  # the secretary's jurisdiction; local authorities retain their own roads.
+  # https://www.kslegislature.gov/b2025_26/laws/008_000_0000_chapter/008_019_0000_article/008_019_0011_section/008_019_0011_k/
+  - id: kdot
+    name: Kansas Department of Transportation
+    website: https://www.ksdot.gov/
+    permit_types: [oversize_overweight]
+  # KCC's official recent-intent search includes a permit date and approved
+  # drilling notices. Statute requires notice and commission approval before work.
+  # https://www.kcc.ks.gov/notices-of-intents-search
+  # statute: K.S.A. 55-151.
+  - id: kcc
+    name: Kansas Corporation Commission
+    website: https://www.kcc.ks.gov/
+    permit_types: [oil_gas_drilling]
+  # KDHE distinguishes federal NPDES from state non-overflow wastewater permits.
+  # https://www.kdhe.ks.gov/754/Pollution-Control-Wastewater-Programs
+  # Construction air permitting program and forms.
+  # https://www.kdhe.ks.gov/313/Permitting
+  - id: kdhe
+    name: Kansas Department of Health and Environment
+    website: https://www.kdhe.ks.gov/
+    permit_types: [npdes_discharge, air_construction]
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: ksdot.gov/.

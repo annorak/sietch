@@ -1,0 +1,23 @@
+agencies:
+  # DANR's state guide describes air, mining, oil/gas, solid waste, construction
+  # stormwater, surface-water discharge, water rights and section 401 programs.
+  # Board hearings apply to contested water rights and specified mining decisions;
+  # DANR administers the programs. Do not infer a separate local issuer from them.
+  # https://danr.sd.gov/Press/PermittingGuides.aspx
+  # https://danr.sd.gov/Environment/MineralsMining/Exploration/MinePermits.aspx
+  - id: danr
+    name: South Dakota Department of Agriculture and Natural Resources
+    website: https://danr.sd.gov/
+    permit_types: [air_construction, air_operating_title_v, mining, oil_gas_drilling, solid_waste_facility, stormwater_construction, npdes_discharge, water_rights, water_quality_401]
+  # The official motor-carrier handbook permits OS/OW issuance through the SDHP Permit Center, district offices, troopers and motor-carrier inspectors, including SDAPS. SDDOT supplies rules and specified route/engineering reviews; do not duplicate this assignment to DOT.
+  # https://sdtruckinfo.sd.gov/rules-regulations/motor-carrier-handbook/chapter-6/permits/
+  - id: dps
+    name: South Dakota Department of Public Safety - Highway Patrol
+    website: https://dps.sd.gov/
+    permit_types: [oversize_overweight]
+
+# TODO: Confirm the Board of Minerals and Environment and Water Management Board
+# signature/decision roles and whether each requires its own issuer identity.
+# TODO: Establish RCRA permitting scope, DOH food/pool and local onsite authority,
+# DOR premises licenses, DOT access permits and historical DENR/DANR changes.
+# TODO: Ingest state guide/catalog through manual ingest before production loading.

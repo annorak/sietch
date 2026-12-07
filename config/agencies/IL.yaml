@@ -1,0 +1,32 @@
+# Reviewed subset, 2026-12-06. State assignments do not assign local authority.
+agencies:
+  # ITAP permits cover movements on highways for which the state is responsible.
+  # https://idot.illinois.gov/doing-business/permit-and-sales-marketplace/oversize-and-overweight-permits.html
+  - id: idot
+    name: Illinois Department of Transportation
+    website: https://idot.illinois.gov/
+    permit_types: [oversize_overweight]
+  # Final air construction/operating and NPDES permits are agency records.
+  # https://epa.illinois.gov/foia.html
+  # CAAPP is the Clean Air Act Permit Program; the program summary separates it
+  # from FESOP and lifetime permits. https://epa.illinois.gov/topics/forms/permit-annual-summary.html
+  - id: epa
+    name: Illinois Environmental Protection Agency
+    website: https://epa.illinois.gov/
+    permit_types: [air_construction, npdes_discharge, hazardous_waste_rcra, solid_waste_facility]
+  # Weekly issued well permit logs, rather than applications or production totals.
+  # https://dnr.illinois.gov/oilandgas/oilgasweeklydrilllog.html
+  # 62 Ill. Adm. Code 240.210 prohibits drilling, deepening or converting a
+  # production well without the Department's permit. DNR OOGRM's January 2025
+  # guidance reproduces the rule and identifies the issuing Department.
+  # https://dnr.illinois.gov/content/dam/soi/en/web/dnr/oilandgas/documents/oilandgasfillableforms/OGF-OG10PermitApplicationGuidanceForm.pdf
+  - id: dnr
+    name: Illinois Department of Natural Resources
+    website: https://dnr.illinois.gov/
+    permit_types: [oil_gas_drilling]
+  # State liquor licenses and applications remain available through FOIA.
+  # https://ilcc.illinois.gov/divisions/legal/freedom-of-information-act-requests.html
+  - id: ilcc
+    name: Illinois Liquor Control Commission
+    website: https://ilcc.illinois.gov/
+    permit_types: [liquor_premises]

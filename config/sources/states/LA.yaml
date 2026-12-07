@@ -1,0 +1,18 @@
+# Reviewed 2026-12-06. No sampled supported bulk export confirmed.
+sources: []
+# LDEQ publishes permit records through EDMS and distinguishes LPDES individual
+# applications from issued documents; program catalog is not a permit ledger.
+# https://www.deq.louisiana.gov/page/lpdes
+# https://www.deq.louisiana.gov/about-ldeq/public-participation-permit-support
+# TODO: Resolve EDMS/permit-tracker public export or request a permit inventory
+# with AI ID, permit/activity ID, parish, type/status, issue/expiration dates.
+# TODO: Establish archived versus current permits and legacy system migration;
+# emissions inventories are not substitutes for permit issuance records.
+# https://www.deq.louisiana.gov/air-monitoring-and-reporting
+
+# TODO: Request DOTD LaGeaux issued truck permit exports for each term type,
+# with permit IDs, issue/expiry dates, routes and legacy records. Identify
+# emergency blanket authorizations separately from individual permit issuance.
+# Current catalog replaces the former DOTD_LaGeaux link:
+# https://dotd.la.gov/about/office-of-operations/oversized-and-overweight-truck-permits
+# No highway source entry until a public permit-level export is sampled.

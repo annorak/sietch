@@ -1,0 +1,13 @@
+# Reviewed 2026-12-06. State assignments are in agencies/WY.yaml.
+state: WY
+rules:
+  - when: {kind: municipality, name_contains: City of Cheyenne}
+    expect: [electrical, plumbing, mechanical]
+    note: "Cheyenne Building Permitting and Licensing issues construction permits for building, plumbing, mechanical and electrical construction within city limits. Census seed is CITY OF CHEYENNE; no county scope is inferred. https://www.cheyennecity.org/Your-Government/Departments/Compliance-Department/Building-Permitting-Licensing"
+not_applicable: []
+# TODO: Establish local building/trade/zoning jurisdictions and State Fire Marshal
+# building/fire scope; local adoption does not follow from Census BPS membership.
+# TODO: Resolve DEQ onsite wastewater delegation to counties. A state permit
+# archive covers DEQ issuance and pre-delegation years, not every county permit.
+# https://deq.wyoming.gov/water-quality/water-wastewater/permitting/
+# TODO: Research local health, alcohol, access/ROW and event responsibilities.

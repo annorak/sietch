@@ -1,0 +1,13 @@
+# Reviewed 2026-12-06. No statewide assumption about local trade/health permits.
+state: NC
+rules:
+  - when: {kind: municipality, name_contains: City of Raleigh}
+    expect: [electrical, plumbing, mechanical, demolition, driveway]
+    note: "Raleigh's residential permit directory identifies MEP trade, demolition and driveway permits within its jurisdiction. Road-owner and Wake County health approvals remain separate. Census seed is CITY OF RALEIGH. https://raleighnc.gov/permits/services/find-my-residential-permit"
+not_applicable: []
+# TODO: Match Buncombe, Forsyth and Mecklenburg air programs to their Census
+# issuers and inspect their Title V/construction authority and exports. NCDAQ's
+# repository excludes those programs; do not attach their cells to its export.
+# https://www.deq.nc.gov/about/divisions/air-quality/about-air-quality/daq-organizational-structure/regional-offices/local-air-programs
+# TODO: Resolve city/county inspection jurisdictions and local health-department
+# septic/well/food/pool responsibilities before assigning other local codes.

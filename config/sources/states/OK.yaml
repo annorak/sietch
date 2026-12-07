@@ -1,0 +1,23 @@
+# Official catalog, master workbook and status dictionary reviewed 2026-12-06.
+sources:
+  - issuer_id: us-ok-agency-occ
+    url: https://oklahoma.gov/content/dam/ok/en/occ/documents/og/ogdatafiles/ITD-wells-formations-base.xlsx
+    platform: bulk_file
+    config:
+      url: https://oklahoma.gov/content/dam/ok/en/occ/documents/og/ogdatafiles/ITD-wells-formations-base.xlsx
+      format: xlsx
+      bulk_review:
+        publisher: Oklahoma Corporation Commission
+        evidence_url: https://oklahoma.gov/occ/divisions/oil-gas/oil-gas-data.html
+        scope: Statewide Intent to Drill Master, updated daily. Sample API 35001200040000 in Adair County has approval April 27, 1999, expiry October 27, 1999 and WRA status. Repeated well rows represent formations. Workbook includes Permit_Status, Approval_Date, Reject_Date and Cancel_Date, so applications and rejected/deleted records require classification.
+        dictionary_url: https://oklahoma.gov/content/dam/ok/en/occ/documents/og/ogdatafiles/itd-wells-formations-data-dictionary.xlsx
+        history_gap: A historical 1999 example is verified but the catalog gives no complete earliest year. WRA means Well records approved; GAP means Geology approved. Do not treat every ITD row, formation row or current well status as a distinct issued drilling permit.
+    cells:
+      - {issuer_id: us-ok-agency-occ, permit_type: oil_gas_drilling}
+# TODO: OKEIS-Air documents CSV export of selected search results, but no fixed
+# export endpoint or supported pagination contract has been sampled yet.
+# https://oklahoma.gov/deq/divisions/air-quality/okeis.html
+# TODO: Review OPDES historical authorizations and RCRA/solid-waste bulk indexes.
+
+# TODO: Request the OkiePROS issued-permit/action register and legacy history via ODOT Size and Weight Permit Division. The reviewed official records form provides a concrete records route; it does not establish a public bulk endpoint. https://oklahoma.gov/content/dam/ok/en/odot/web-files/records%20request%20PD%20updated%208.29.23%20.pdf
+# Authority/records lead: https://oklahoma.gov/odot/about-us/laws-and-rules/size-and-weight-permits.html

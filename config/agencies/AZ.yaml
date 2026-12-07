@@ -1,0 +1,30 @@
+agencies:
+  # ADEQ's catalog identifies AZPDES individual/construction, TSDF, section 401,
+  # onsite wastewater and pool construction approvals. Assignments retain ADEQ's
+  # authority, without claiming exclusive authority where delegation applies.
+  # https://azdeq.gov/registrations-and-permits
+  # NSR/Part 70 outside county/tribal programs; specified source exceptions apply.
+  # https://www.epa.gov/caa-permitting/clean-air-act-permitting-arizona
+  # https://legacy.azdeq.gov/environ/Xair/permits/assist.html
+  - id: adeq
+    name: Arizona Department of Environmental Quality
+    website: https://azdeq.gov/
+    permit_types: [npdes_discharge, stormwater_construction, water_quality_401, hazardous_waste_rcra, septic_onsite, public_pool, air_construction, air_operating_title_v]
+  # Official agency license search documents DLLC premises licensing.
+  # https://www.azliquor.gov/query_historical/query.html
+  - id: dllc
+    name: Arizona Department of Liquor Licenses and Control
+    website: https://www.azliquor.gov/
+    permit_types: [liquor_premises]
+  # ADOT offers commercial oversize/overweight permits, including permit-office review and its online application service. State authorization does not establish county/city-road authority.
+  # https://azdot.gov/mvd/services/enforcement/commercial-vehicle-permits
+  - id: dot
+    name: Arizona Department of Transportation
+    website: https://azdot.gov/
+    permit_types: [oversize_overweight]
+
+# TODO: Research ADWR water-right/well, OGCC drilling, mine-land and ADOT permits.
+# TODO: Distinguish ADEQ solid-waste plan approvals from taxonomy facility permits.
+# TODO: Ingest cited catalogs with manual ingest; resolve historical delegations.
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: azdeq.gov/; azliquor.gov/.

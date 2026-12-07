@@ -72,5 +72,24 @@ agencies:
     name: California Film Commission
     permit_types: [film]
     website: https://film.ca.gov/
+  # CalRecycle acts as enforcement agency where no local LEA was designated.
+  # In ordinary LEA jurisdictions it concurs in standardized/full permits rather
+  # than replacing the LEA as issuer. Preserve that distinction during attribution.
+  # https://calrecycle.ca.gov/aboutus/
+  # https://calrecycle.ca.gov/SWFacilities/Enforcement/
+  # https://calrecycle.ca.gov/SWFacilities/Permitting/GeneralInfo/ProcessFlow/
+  - id: calrecycle
+    name: California Department of Resources Recycling and Recovery
+    website: https://calrecycle.ca.gov/
+    permit_types: [solid_waste_facility]
+  # OSFM's jurisdiction covers state-owned, specified state-occupied buildings
+  # and state institutions. Its February 2026 guide requires building-specific
+  # construction permits and special-event permits on those state properties.
+  # https://osfm.fire.ca.gov/what-we-do/fire-and-life-safety
+  # Guide sections 2.1 and 2.2, linked as Permitting and Inspection Requirements.
+  - id: osfm
+    name: California Department of Forestry and Fire Protection - Office of the State Fire Marshal
+    website: https://osfm.fire.ca.gov/
+    permit_types: [building, special_event]
 # TODO: Research remaining issuers and reconcile against other seeds.
 # TODO: Ingest cited source documents into raw/ before production seed loading.

@@ -1,0 +1,15 @@
+# Reviewed 2026-12-06. State assignments are in agencies/NV.yaml.
+state: NV
+rules:
+  - when: {kind: municipality, name_contains: City of Las Vegas}
+    expect: [electrical, plumbing, mechanical, roofing]
+    note: "Las Vegas lists city-issued electric service/device, piping, HVAC and reroofing permits. This is the incorporated city, not unincorporated Clark County or North Las Vegas. Census seed is CITY OF LAS VEGAS. https://www.lasvegasnevada.gov/Business/Permits-Licenses/Online-Permits-List"
+not_applicable: []
+# TODO: Resolve Clark County and Washoe air-program issuer identities before
+# assigning local NSR/Title V cells. NDEP excludes those areas except specific
+# power-generation facilities, so county location is insufficient attribution.
+# https://ndep.nv.gov/air/compliance-and-enforcement
+# TODO: Research health-district solid-waste, food/pool/onsite delegation and local
+# building/trades/ROW/zoning authority against Census governments and districts.
+# TODO: Liquor-premises licensing is local; identify each issuing jurisdiction
+# rather than treating a state tax registration as the premises license.

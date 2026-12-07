@@ -1,0 +1,39 @@
+agencies:
+  # Guam's joint permit guide assigns building, demolition, occupancy and highway encroachment permits to DPW.
+  # https://bsp.guam.gov/blpc/
+  - id: dpw
+    name: Guam Department of Public Works
+    website: https://dpw.guam.gov/blpc/
+    permit_types: [building, demolition, certificate_of_occupancy, row_encroachment]
+  # Guam EPA lists facility permits, onsite disposal approvals, well drilling and section 401 certifications.
+  # https://epa.guam.gov/applications/
+  - id: epa
+    name: Guam Environmental Protection Agency
+    website: https://epa.guam.gov/applications/
+    permit_types: [solid_waste_facility, septic_onsite, private_well, water_quality_401]
+  # The permit center identifies the Fire Prevention Bureau's operational permits.
+  # https://bsp.guam.gov/blpc/
+  - id: fire
+    name: Guam Fire Department
+    website: https://gfd.guam.gov/forms/
+    permit_types: [fire_operational]
+  # 21 GCA §§ 61303 and 61617 authorize Commission decisions on conditional uses and variances.
+  # https://dlm.guam.gov/guam-land-use-commission/
+  - id: gluc
+    name: Guam Land Use Commission
+    website: https://dlm.guam.gov/guam-land-use-commission/
+    permit_types: [conditional_use, variance]
+  # 10 GCA § 21101 and the territorial development guide, p. 95, identify
+  # the Division of Environmental Health's sanitary permit for food premises.
+  # https://bsp.guam.gov/wp-content/uploads/2026/05/2022-Guidebook-To-Development-Requirements-on-Guam-Final.pdf
+  - id: dphss
+    name: Guam Department of Public Health and Social Services
+    website: https://dphss.guam.gov/sanitary-permits
+    permit_types: [food_establishment]
+  # 11 GCA ch. 3, arts. 2–3 distinguish retail/on-sale licenses from
+  # individual employee permits. The ABC Board grants the premises licenses.
+  # https://www.guamtax.com/abc/index.html
+  - id: abc
+    name: Guam Alcoholic Beverage Control Board
+    website: https://www.guamtax.com/abc/index.html
+    permit_types: [liquor_premises]

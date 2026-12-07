@@ -1,0 +1,28 @@
+agencies:
+  # DEQ catalog identifies MAQP, Title V, RCRA, coal/hardrock/opencut, solid-waste,
+  # MPDES/construction stormwater, section 401 and major-facility siting programs.
+  # https://prod-deq.mt.gov/Permitting
+  - id: deq
+    name: Montana Department of Environmental Quality
+    website: https://deq.mt.gov/
+    permit_types: [air_construction, air_operating_title_v, hazardous_waste_rcra, mining, solid_waste_facility, npdes_discharge, stormwater_construction, water_quality_401, energy_facility_siting]
+  # DNRC issues beneficial-water-use permits and change authorizations, subject
+  # to explicit statutory exemptions. Pre-1973 claims have separate adjudication.
+  # https://dnrc.mt.gov/water-resources/water-rights/Apply-for-Water-Rights/
+  - id: dnrc
+    name: Montana Department of Natural Resources and Conservation
+    website: https://dnrc.mt.gov/
+    permit_types: [water_rights]
+  # MDT Motor Carrier Services administers commercial oversize/overweight permits and links eTRIPS with telephone ordering. Registration/GVW fee permits remain distinct.
+  # https://www.mdt.mt.gov/business/mcs/permits.aspx
+  - id: dot
+    name: Montana Department of Transportation
+    website: https://www.mdt.mt.gov/
+    permit_types: [oversize_overweight]
+
+# TODO: Research Board of Oil and Gas Conservation drilling, state Building Codes,
+# DPHHS health/local delegation, MDT access/ROW and DOR premises liquor licensing.
+# TODO: Ingest the state permit index and catalogs with manual ingest; establish
+# program-specific historical authority independently of digital record years.
+
+# TODO: Recheck exact citations unconfirmed by Fetcher and web.open: deq.mt.gov/.

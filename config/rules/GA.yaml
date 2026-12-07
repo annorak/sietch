@@ -1,0 +1,12 @@
+# Reviewed subset, 2026-12-06. Agency assignments are in config/agencies/GA.yaml.
+state: GA
+rules:
+  - when: {kind: municipality, name_contains: City of Savannah}
+    expect: [electrical, plumbing, mechanical]
+    note: "Savannah Development Services accepts standalone electrical, mechanical and plumbing permits through eTRAC. Census identity checked, municipality City of Savannah. https://www.savannahga.gov/893/Trade-Permits"
+not_applicable: []
+# TODO: Research local construction/trade, zoning, fire and health issuers against
+# Census identities. EPD's environmental jurisdiction does not assign those powers.
+# TODO: Reconcile agricultural versus non-farm water-withdrawal permit programs
+# and historical transfers before attributing older records.
+# https://epd.georgia.gov/watershed-protection-branch-lists

@@ -62,9 +62,14 @@ def test_seed_files_to_grouped_report(
         ]
         assert db.execute(
             "SELECT i.name, c.permit_type, c.status FROM cells c JOIN issuers i USING (issuer_id) "
-            "WHERE i.state_code IN ('CT', 'OK') ORDER BY i.name"
+            "WHERE i.level = 'local' AND i.state_code IN ('CT', 'OK') "
+            "ORDER BY i.name, c.permit_type"
         ).fetchall() == [
             ("CITY OF TULSA", "building", "expected"),
+            ("CITY OF TULSA", "demolition", "expected"),
+            ("CITY OF TULSA", "electrical", "expected"),
+            ("CITY OF TULSA", "mechanical", "expected"),
+            ("CITY OF TULSA", "plumbing", "expected"),
             ("TOWN OF TOLLAND", "building", "expected"),
         ]
         before = db.execute(

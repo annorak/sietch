@@ -1,0 +1,61 @@
+# Official Open Data DC annual exports fetched and format-validated 2026-12-06.
+# OCTO publishing: https://oca.dc.gov/page/map-data
+# Issuing-office transition: https://dcratransition.dc.gov/faqs
+sources:
+- issuer_id: us-dc-agency-octo
+  url: https://opendata.arcgis.com/datasets/4126c08db8434fea99a9d743cbb518f4_12.csv
+  platform: bulk_file
+  config:
+    urls:
+    - https://opendata.arcgis.com/datasets/4126c08db8434fea99a9d743cbb518f4_12.csv
+    - https://opendata.arcgis.com/datasets/ffd15e5b0d4046c4b904b11360fe66bc_11.csv
+    - https://opendata.arcgis.com/datasets/0f81c8a90867452b909c1b94dec383e6_10.csv
+    - https://opendata.arcgis.com/datasets/5f4ea2f25c9a45b29e15e53072126739_7.csv
+    - https://opendata.arcgis.com/datasets/4911fcf3527246ae9bf81b5553a48c4d_6.csv
+    - https://opendata.arcgis.com/datasets/d4891ca6951947538f6707a6b07ae225_5.csv
+    - https://opendata.arcgis.com/datasets/981c105beef74af38cc4090992661264_25.csv
+    - https://opendata.arcgis.com/datasets/5d14ae7dcd1544878c54e61edda489c3_24.csv
+    - https://opendata.arcgis.com/datasets/81a359c031464c53af6230338dbc848e_37.csv
+    - https://opendata.arcgis.com/datasets/42cbd10c2d6848858374facb06135970_9.csv
+    - https://opendata.arcgis.com/datasets/52e671890cb445eba9023313b1a85804_8.csv
+    - https://opendata.arcgis.com/datasets/066cda75c1754a088e821baa1cf8ac18_2.csv
+    - https://opendata.arcgis.com/datasets/fea4cae3ae1f41beb5531ecf2ef5efc3_3.csv
+    - https://opendata.arcgis.com/datasets/972618416ec14a9c91c77f9730a4461d_14.csv
+    - https://opendata.arcgis.com/datasets/6a809af9bfa14567b383edbc7f07e5b7_15.csv
+    - https://opendata.arcgis.com/datasets/55dccc27863f44beb6a923e032f35d28_16.csv
+    - https://opendata.arcgis.com/datasets/4aeaaa42c5e04b58b87f07e4511766c1_17.csv
+    - https://opendata.arcgis.com/datasets/7296e6392349498bb6ba6ba3db836644_18.csv
+    format: csv
+    bulk_review:
+      publisher: District of Columbia Office of the Chief Technology Officer
+      evidence_url: https://opendata.dc.gov/datasets/DCGIS::building-permits-in-2025/about
+      scope: OCTO/DC GIS publishes annual District construction and supplemental permit exports. DCRA
+        issued legacy permits; DOB assumed building-permit issuance on 2022-10-01. Existing Census Washington
+        DC government identity holds the covered construction/trade cells; OCTO has no issuance assignment.
+      date_coverage: All 18 annual layers and complete CSV exports for 2009-2026 fetched and sampled.
+        ISSUE_DATE samples fall in their named years. The 2025 export contains construction, electrical,
+        plumbing/gas, mechanical, solar, demolition and raze subtypes. No occupancy certificates were
+        observed in that export.
+      history_gap: Pre-2009 permits require separate records retrieval. Annual publication does not prove
+        legacy completeness or include every separately held DOB record. Retain undated and post-cutoff
+        rows; apply BACKFILL_AS_OF in parsing.
+      publisher_evidence_url: https://oca.dc.gov/page/map-data
+      transition_evidence_url: https://dcratransition.dc.gov/faqs
+  cells:
+  - issuer_id: us-dc-city-washington-dc
+    permit_type: building
+  - issuer_id: us-dc-city-washington-dc
+    permit_type: electrical
+  - issuer_id: us-dc-city-washington-dc
+    permit_type: plumbing
+  - issuer_id: us-dc-city-washington-dc
+    permit_type: mechanical
+  - issuer_id: us-dc-city-washington-dc
+    permit_type: solar_pv
+
+# TODO: Request DDOT Public Space Permit Office TOPS issued OS/OW permits
+# with permit IDs, issue/expiry dates, route, status and predecessor history.
+# Do not assume public-space construction permit feeds include vehicle haul
+# permits; TOPS application registration is not public bulk access.
+# https://ddot.dc.gov/sites/default/files/dc/sites/ddot/publication/attachments/OSOWFAQ_2023.pdf
+# No highway source entry until a public permit-level export is sampled.

@@ -1,0 +1,20 @@
+# Reviewed 2026-12-06. Current authority and historical coverage are separate.
+agencies:
+  # Permit Central explicitly identifies state septic/private well permits.
+  # https://www.des.sc.gov/permits-regulations/permit-central
+  # Public notice catalog includes NPDES, construction stormwater, 401,
+  # solid waste, mining and groundwater withdrawal programs.
+  # https://des.sc.gov/PublicNotices
+  - id: des
+    name: South Carolina Department of Environmental Services
+    website: https://des.sc.gov/
+    permit_types: [septic_onsite, private_well, npdes_discharge, stormwater_construction, water_quality_401, solid_waste_facility, mining, water_rights]
+  # Highway permit authority reviewed 2026-12-06.
+  # SCDOT OSOW Permit Office publishes single-trip and annual permits for movements under South Carolina size/weight laws.
+  # https://www.scdot.org/business/permits-osow.html
+  - id: scdot
+    name: South Carolina Department of Transportation
+    website: https://www.scdot.org/
+    permit_types: [oversize_overweight]
+# TODO: Reconcile historical DHEC environmental records into the DES successor;
+# check 2024 restructuring, food-program transfer and public-health roles.

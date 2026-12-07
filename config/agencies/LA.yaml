@@ -1,0 +1,22 @@
+# Reviewed 2026-12-06. Current authority and historical coverage are separate.
+agencies:
+  # LPDES authority/delegation and individual discharge permitting:
+  # https://www.deq.louisiana.gov/page/lpdes
+  # Title V permit program confirmed by annual compliance requirements:
+  # https://www.deq.louisiana.gov/air-monitoring-and-reporting
+  # Waste program catalogs:
+  # https://www.deq.louisiana.gov/page/solid-waste-permitting
+  # https://www.deq.louisiana.gov/page/hazardous-waste-permitting
+  - id: deq
+    name: Louisiana Department of Environmental Quality
+    website: https://www.deq.louisiana.gov/
+    permit_types: [npdes_discharge, air_operating_title_v, hazardous_waste_rcra, solid_waste_facility]
+  # Highway permit authority reviewed 2026-12-06.
+  # DOTD Office of Operations issues oversize/overweight truck permits through LaGeaux; the current catalog distinguishes trip, monthly, semiannual and annual permits.
+  # https://dotd.la.gov/about/office-of-operations/oversized-and-overweight-truck-permits
+  - id: dotd
+    name: Louisiana Department of Transportation and Development
+    website: https://dotd.la.gov/
+    permit_types: [oversize_overweight]
+# TODO: Confirm air construction, stormwater general permit, 401 and other
+# state environmental authorizations independently from their application forms.

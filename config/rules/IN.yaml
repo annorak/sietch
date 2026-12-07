@@ -1,0 +1,12 @@
+# Reviewed subset, 2026-12-06. Agency assignments are in config/agencies/IN.yaml.
+state: IN
+rules:
+  - when: {kind: county, name_contains: County of Allen}
+    expect: [building, electrical, plumbing, mechanical]
+    note: "Allen County Building Department issues building and trade permits, with electric, heating and plumbing application forms. County issuer retained rather than inventing a separate Fort Wayne state agency. This rule establishes the issuing office's permit types, not blanket jurisdiction for all Indiana counties. https://www.allencounty.in.gov/234/Building-Department"
+not_applicable: []
+# TODO: Research county/city construction and local health responsibility against
+# Census issuer identities. CFO permits do not imply local building authority.
+# TODO: Determine whether any historical local air delegation changes affect IDEM
+# records before asserting statewide historical air coverage.
+# https://www.in.gov/idem/airpermit/

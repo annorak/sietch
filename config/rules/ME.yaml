@@ -1,0 +1,15 @@
+# Reviewed subset, 2026-12-06. Agency assignments are in config/agencies/ME.yaml.
+state: ME
+rules:
+  - when: {kind: municipality, name_contains: City of Portland}
+    expect: [building, electrical, plumbing, mechanical]
+    note: "Portland Maine's July 2026 city fee schedule identifies building, HVAC sub-permits, plumbing and electrical permits. Census identity checked, municipality City of Portland; this is not the Oregon city. https://content.civicplus.com/api/assets/37f78d40-e471-418f-a61d-2c69ba84509b"
+not_applicable: []
+# TODO: Match municipal local plumbing inspectors before assigning onsite sewage
+# permits. The state archive receives town-issued permits at irregular intervals.
+# https://www5.maine.gov/dhhs/mecdc/services/business-services/hydrology-and-wastewater/a-b-c-d-resources
+# TODO: Review municipal construction/trade and land-use powers, DEP versus LUPC
+# development jurisdictions, and state fire-marshal exceptions.
+# TODO: Separate Maine Stormwater Law development permits from construction NPDES
+# authorizations before assigning the construction-stormwater taxonomy code.
+# https://www11.maine.gov/dep/mels/hub.html

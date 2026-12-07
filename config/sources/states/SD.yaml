@@ -1,0 +1,20 @@
+# State catalog -> public mining map -> actual GIS rows reviewed 2026-12-06.
+sources: []
+# DANR's catalog links a construction aggregate database and says its map includes
+# active licenses and historical sites since 1983. The current map's Sites layer
+# has site_no/operator/class/type/county but no license issue date; sampled site
+# 350001 is sand/gravel in Lawrence County. The MLAcre layer holds site/opid,
+# acreage and annual-report year (examples 2002 and 2014), not license grant dates.
+# https://danr.sd.gov/Press/DataAndMapping.aspx
+# https://sdgis.sd.gov/portal/apps/experiencebuilder/experience/?id=4096d702a381439abb9f42bec307f6bc
+# https://sdgis.sd.gov/host/rest/services/Hosted/NR32_Publish_2026_view/FeatureServer
+# TODO: Obtain the underlying license table and code definitions, join licenses
+# to sites without counting each pit/annual acreage polygon as a separate grant,
+# and verify the historical license range before adding a collection source.
+# TODO: Review the catalog's Stormwater Permit Database and Surface Water
+# Discharge Permitted Facility Database for complete public export contracts.
+# TODO: Obtain air, solid-waste, water-rights and oil/gas permit-action registers;
+# regulated air facilities include area sources that do not require a permit.
+
+# TODO: Review public SDAPS issued-permit exports or request the Highway Patrol grant/action register and predecessor records. The public handbook describes ordering, not an anonymous supported bulk feed; separate applications requiring DOT/Patrol review from issued permits.
+# Authority/records lead: https://sdtruckinfo.sd.gov/rules-regulations/motor-carrier-handbook/chapter-6/permits/

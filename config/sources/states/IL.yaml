@@ -1,0 +1,28 @@
+# Official ILOIL metadata and actual permit rows reviewed through Fetcher.
+# TODO: Obtain IDOT ITAP issued oversize/overweight permits for state-responsible
+# highways and establish legacy retention. The application/instant-issuance service
+# is confirmed; no public supported bulk register or available record years reviewed.
+# https://idot.illinois.gov/doing-business/permit-and-sales-marketplace/oversize-and-overweight-permits.html
+sources: []
+# TODO: Verify a complete permit export from ILOIL layer 8. The Illinois State
+# Geological Survey publishes this mixed well inventory. Sample DNR grant
+# 67729 for API 121913365500 is marked Permit to Drill Issued (2026-10-23).
+# The native probe did not establish the permit schema; PERMIT_DATE and
+# COMP_DATE have different meanings. The separate location ZIP lacks the
+# reviewed permit fields. Reconcile missing dates, renewals and older grants
+# against DNR's original records.
+# https://maps.isgs.illinois.edu/arcgis/rest/services/ILOIL/Wells/MapServer/8
+# TODO: ILCC's public portal offers CSV export but renders client-side and its
+# all-active download URL/sample has not been verified. Establish migration and
+# historical coverage across the 2026 portal transition.
+# https://ilccportal.illinois.gov/s/license-lookup
+# https://ilcc.illinois.gov/ilcc-portal/ilcc-portal-faqs.html
+# A Fetcher review of the portal on 2026-12-06 returned a Salesforce loading/CSS
+# error shell with a reCAPTCHA integration, not a downloadable all-active roster.
+# TODO: IEPA Document Explorer contains individual permits; annual permit-summary
+# PDFs are aggregate counts and must not be used as permit-level bulk sources.
+# https://epa.illinois.gov/foia.html
+# https://epa.illinois.gov/topics/forms/permit-annual-summary.html
+# TODO: Determine the first available weekly DNR permit log and obtain a
+# bulk grant/action register for weeks missing from its published PDF series.
+# https://dnr.illinois.gov/oilandgas/oilgasweeklydrilllog.html

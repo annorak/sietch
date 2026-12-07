@@ -1,0 +1,21 @@
+# Reviewed and sampled through Fetcher 2026-12-06.
+# TODO: Obtain KYTC Motor Carriers issued OW/OD permits and legacy register years.
+# DRIVE identifies the service and permit types; application links and legal-size
+# tables do not establish a public supported bulk file of issued permits.
+# https://drive.ky.gov/Motor-Carriers/Overweight-Over-Dimensional/Pages/default.aspx
+sources:
+  - issuer_id: us-ky-agency-dog
+    url: https://eec.ky.gov/Natural-Resources/Oil-and-Gas/Product%20ReportsNEW/Permit%20List%20for%20Week%20Ending%202026-11-27.xlsx
+    platform: bulk_file
+    config:
+      url: https://eec.ky.gov/Natural-Resources/Oil-and-Gas/Product%20ReportsNEW/Permit%20List%20for%20Week%20Ending%202026-11-27.xlsx
+      format: xlsx
+      bulk_review:
+        publisher: Kentucky Energy and Environment Cabinet - Division of Oil and Gas
+        evidence_url: https://eec.ky.gov/Natural-Resources/Oil-and-Gas/Resources/Pages/Permit-Lists.aspx
+        scope: Issued well permits for the week ending 2026-11-27. Sample contains drilling permit 113704, API 16053077850000, Clinton County, issued 2026-11-24; worksheet also has empty formatted rows.
+        date_coverage: Publication is for the week ending 2026-11-27. The sampled nonempty permit row has issue date 2026-11-24.
+        history_gap: One weekly publication only. Earlier linked weeks require separate sampling and enumeration; this is not a statewide historical archive.
+    cells:
+      - {issuer_id: us-ky-agency-dog, permit_type: oil_gas_drilling}
+# TODO: Enumerate remaining weekly workbooks and request years absent from catalog.

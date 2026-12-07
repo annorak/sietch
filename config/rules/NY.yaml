@@ -1,0 +1,15 @@
+# Reviewed 2026-12-06. Agency-specific expectations are assigned in agencies/NY.yaml.
+state: NY
+rules:
+  - when: {kind: municipality, name_contains: City of Buffalo}
+    expect: [electrical, plumbing, mechanical]
+    note: "Buffalo Permit and Inspection Services accepts and issues city trade permits for electrical, plumbing and mechanical work. Census general-purpose seed is CITY OF BUFFALO. https://www.buffalony.gov/719/Permits"
+not_applicable: []
+# TODO: Reconcile municipal and county code-enforcement jurisdictions, including
+# NYC's separate construction codes and state-owned building exceptions, before
+# adding electrical, plumbing, mechanical, demolition or occupancy expectations.
+# TODO: Resolve Adirondack Park Agency project/subdivision approvals against the
+# zoning taxonomy; APA's issued-permit list begins December 2022, not its authority.
+# https://apa.ny.gov/permitting/permits-issued.html
+# TODO: Identify local health-district food/pool/septic/well delegations, and DOT,
+# Public Service Commission and local ROW/film/event issuers individually.

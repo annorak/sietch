@@ -1,0 +1,10 @@
+state: GU
+# The joint center routes work to DPW, Guam EPA and the Fire Department.
+# Territorial agency assignments are in config/agencies/GU.yaml.
+# https://dpw.guam.gov/blpc/
+rules: []
+not_applicable:
+  - when: {kind: state_agency}
+    permit_types: [npdes_discharge]
+    note: "EPA Region 9 issues every NPDES discharge permit on Guam. Territorial agencies retain separate water quality certification duties. https://www.epa.gov/npdes-permits/gu"
+# TODO: Establish subdivision and seashore decision authority and identify minor setback variances delegated to the Land Management Director under 21 GCA § 61617(l).

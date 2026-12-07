@@ -1,0 +1,19 @@
+# Reviewed 2026-12-06. Current authority does not establish record years.
+agencies:
+  # https://dem.ri.gov/owr-portal
+  # https://dem.ri.gov/environmental-protection-bureau/water-resources/permitting/ripdes
+  # https://dem.ri.gov/environmental-protection-bureau/air-resources/air-permits/preconstruction-permits
+  # https://dem.ri.gov/environmental-protection-bureau/air-resources/air-permits/operating-permits
+  # OWR portal covers septic, construction RIPDES and water-quality certification; separate RIPDES/air catalogs identify state programs.
+  - id: dem
+    name: Rhode Island Department of Environmental Management
+    website: https://dem.ri.gov/
+    permit_types: [npdes_discharge, stormwater_construction, water_quality_401, septic_onsite, air_construction, air_operating_title_v]
+  # Highway permit authority reviewed 2026-12-06.
+  # 290-RICR-40-00-1 expressly grants RIDOT special size/weight permit authority under R.I. Gen. Laws 31-25-21 and 31-25-1(b) for highways in its jurisdiction.
+  # https://rules.sos.ri.gov/regulations/Part/290-40-00-1
+  - id: ridot
+    name: Rhode Island Department of Transportation
+    website: https://www.dot.ri.gov/
+    permit_types: [oversize_overweight]
+# TODO: Reconcile remaining programs and historical issuer/delegation changes.

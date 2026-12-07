@@ -3,6 +3,7 @@
 import json
 
 import pytest
+from click import unstyle
 from typer.testing import CliRunner
 
 from permits.cli import app
@@ -274,7 +275,8 @@ def test_resume_requires_and_records_reason(
     command = ["sources", "resume", "portal"]
     for args in (command, [*command, "--reason", "   "]):
         denied = runner.invoke(app, args)
-        assert denied.exit_code != 0 and "--reason" in denied.output
+        assert denied.exit_code != 0
+        assert "--reason" in unstyle(denied.output)
         assert db.execute("SELECT status FROM sources").fetchone() == (status,)
     reason = "Issuer restored public access"
     resumed = runner.invoke(app, [*command, "--reason", reason])

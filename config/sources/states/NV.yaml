@@ -1,0 +1,17 @@
+# Official GIS catalog chain, layer schema and two actual rows checked 2026-12-06.
+sources: []
+# TODO: Obtain a complete Division of Water Resources permit export. The GIS probe
+# could not recognize its permit schema and the Hub CSV returned HTTP 400.
+# Diversion points link only the latest permit. Humboldt application 13425
+# has a permit date and canceled status; 13922 has no permit date.
+# The permit database dates to 1992 and mapping began in 2007.
+# https://arcgis.water.nv.gov/arcgis/rest/services/NDWR/Water_Rights_Points_of_Diversion/FeatureServer/0
+# TODO: Review related Permit Owners/Permit Previous Apps tables and the Permit
+# Database to reconstruct superseded rights and unmapped pre-statutory claims.
+# TODO: BMRR publishes Regulation/Closure and Reclamation Project List reports;
+# their report viewers have not yielded a verified fixed CSV/XLSX/ZIP here.
+# https://www.ndep.nv.gov/land/mining/database-reports
+# TODO: Review NDEP NPDES, construction, air, RCRA and solid-waste bulk exports.
+
+# TODO: Seek NDOT non-reducible-load and DMV reducible over-length grant registers separately, with issue dates, permit identifiers and predecessor history. NDOT public permit page returned HTTP 403 in the project Fetcher; do not bypass it or treat DMV trip/fuel permits as these records.
+# Authority/records lead: https://dmv.nv.gov/mcpermits.htm

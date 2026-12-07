@@ -1,0 +1,16 @@
+# Reviewed 2026-12-06. No verified permit-level bulk source entered.
+sources: []
+# DCA construction spreadsheets report aggregate activity, not permit rows:
+# https://www.nj.gov/dca/codes/reporter/building_permits.shtml
+# NJPDES locations have FACILITY, PI, NJPDES and DISTYPE but no issue dates:
+# https://mapsdep.nj.gov/arcgis/rest/services/Features/Environmental_NJEMS/MapServer/12
+# TODO: Resolve DataMiner NJPDES permit-summary exports; sample authorization
+# status/dates and establish retention of expired/terminated permits.
+# TODO: Request municipal permit-level UCC records when no state export exists.
+
+# TODO: Request NJDOT SUPERLOAD issued OS/OW permits and the historical NJMVC
+# register, with issue/expiry dates, routes and delegation/transfer dates. The
+# state program identifies NJDOT as issuing on behalf of NJMVC; preserve both
+# the issuing office and statutory authority in provenance. Account registration
+# for SUPERLOAD is not evidence of a public bulk records endpoint.
+# No highway source entry until a public permit-level export is sampled.

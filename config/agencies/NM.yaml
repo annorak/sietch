@@ -1,0 +1,35 @@
+agencies:
+  # NMED air permitting covers the state outside Bernalillo County/tribal lands.
+  # https://www.env.nm.gov/air-quality/permitting-section-home-page/
+  # https://rsmt.air.net.env.nm.gov/
+  # Waste program authority is separate from its proposed NPDES delegation.
+  # https://www.env.nm.gov/hazardous-waste/
+  # https://www.env.nm.gov/solid-waste/
+  - id: nmed
+    name: New Mexico Environment Department
+    website: https://www.env.nm.gov/
+    permit_types: [air_construction, air_operating_title_v, hazardous_waste_rcra, solid_waste_facility]
+  # OCD explicitly permits new oil and gas wells; state authority does not imply
+  # BLM/BIA authorizations are issued by OCD.
+  # https://www.emnrd.nm.gov/ocd/
+  - id: emnrd-ocd
+    name: New Mexico Energy, Minerals and Natural Resources Department - Oil Conservation Division
+    website: https://www.emnrd.nm.gov/ocd/
+    permit_types: [oil_gas_drilling]
+  # MMD publishes approved mine permits separately from mine registrations.
+  # https://wwwapps.emnrd.nm.gov/MMD/MMDWebInfo/Home
+  - id: emnrd-mmd
+    name: New Mexico Energy, Minerals and Natural Resources Department - Mining and Minerals Division
+    website: https://www.emnrd.nm.gov/
+    permit_types: [mining]
+  # The June 1, 2022 amendment to 18.19.8 NMAC identifies DOT for permit issuance and replaces the DPS application URL with permits.dot.state.nm.us. NMDOT currently links Oversize/Overweight Permits. Historical DPS/Motor Transportation Police pages require period-specific reconciliation.
+  # https://www.srca.nm.gov/nmac/nmregister/xxxiii/18.19.8amend.pdf
+  # https://www.dot.nm.gov/business-support/permits/
+  - id: dot
+    name: New Mexico Department of Transportation
+    website: https://www.dot.nm.gov/
+    permit_types: [oversize_overweight]
+
+# TODO: Research OSE water rights/wells, CID state building/trades, RLD liquor
+# premises, NMED/local health and section 401 certification authority separately.
+# TODO: Ingest cited catalogs with manual ingest and research historical changes.

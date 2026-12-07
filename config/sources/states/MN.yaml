@@ -1,0 +1,20 @@
+# Reviewed 2026-12-06. No statewide permit-level bulk sample registered.
+# TODO: Obtain MnDOT's issued annual, seasonal and single-trip OSOW register,
+# preserving route, effective/expiration and cancellation information. Program
+# ordering guidance does not prove historical retention or a public bulk export.
+# https://www.dot.state.mn.us/cvo/oversize/index.html
+sources: []
+# TODO: Obtain the documented WIMN site-activities CSV by permit category and
+# reconcile it with site-specific permit-actions history. Unlike permit-actions,
+# site-activities supports stateCode/activityTypeCode filters without siteId.
+# The category lookup CSV below returned a CAPTCHA through Fetcher on 2026-12-06;
+# no category-filtered whole export was sampled or registered. Request MPCA's
+# statewide issued-permit export if public access remains blocked; classify
+# remediation/registration activities separately from issued permits.
+# https://services.pca.state.mn.us/api/doc/v1/wimn/site-activities
+# https://services.pca.state.mn.us/api/v1/wimn/activity-types?format=csv
+# https://services.pca.state.mn.us/api/doc/v1/wimn/sites/permit-actions
+# https://services.pca.state.mn.us/api/doc/v1/wimn/sites
+# TODO: Obtain MPARS water-appropriation export and establish terminated-rights
+# history. Annual reported water use is not the permit register itself.
+# https://www.dnr.state.mn.us/waters/watermgmt_section/appropriations/permits.html

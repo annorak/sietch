@@ -4,6 +4,7 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
+from permits.core.discovery import evidence_urls
 from permits.core.models import Outcome, Task
 from permits.core.source_registry import RegistryEntry, load_registry_entries
 from permits.discovery.finders.registry import RegistryFinder
@@ -101,13 +102,13 @@ def test_checked_in_bulk_inventory_uses_existing_taxonomy_and_seed_ids():
     from permits.discovery.issuers import parse_research
 
     entries = load_registry_entries(ROOT / "config/sources")
-    assert {entry.issuer_id for entry in entries} == {
+    assert {
         "us-federal-agency-epa",
         "us-federal-agency-fcc",
         "us-ca-agency-swrcb",
         "us-ca-agency-abc",
         "us-ca-agency-calgem",
-    }
+    } <= {entry.issuer_id for entry in entries}
     types = {
         permit["code"]
         for family in yaml.safe_load((ROOT / "config/taxonomy.yaml").read_bytes())[
@@ -127,7 +128,8 @@ def test_checked_in_bulk_inventory_uses_existing_taxonomy_and_seed_ids():
         assert entry.url == entry.config.get("url", entry.config.get("urls", [None])[0])
         review = entry.config["bulk_review"]
         assert review["publisher"] and review["scope"] and review["evidence_url"]
-        assert review["evidence_url"] in entry.candidate().evidence_urls
+        (catalog_location,) = evidence_urls(review["evidence_url"])
+        assert catalog_location in entry.candidate().evidence_urls
     fcc = next(entry for entry in entries if entry.issuer_id == "us-federal-agency-fcc")
     assert len(fcc.config["urls"]) == 14
     assert len(set(fcc.config["urls"])) == 14

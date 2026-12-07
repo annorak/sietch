@@ -1,0 +1,20 @@
+# Reviewed subset, 2026-12-06. Branches below belong to one state division.
+agencies:
+  # GDOT explicitly identifies DPS, not GDOT, as the Oversize Permit Unit owner.
+  # GAPROS issues single-trip and annual authorizations.
+  # https://www.dot.ga.gov/GDOT/pages/oversizepermits.aspx
+  - id: dps
+    name: Georgia Department of Public Safety
+    website: https://dps.georgia.gov/
+    permit_types: [oversize_overweight]
+  # Delegated wastewater authority and NPDES scope.
+  # https://epd.georgia.gov/forms-permits/watershed-protection-branch-forms-permits/wastewater-permitting
+  # Construction NPDES, air SIP/PSD/Title V, waste and mining programs are listed
+  # in the official Forms & Permits program navigation at that same URL.
+  # Water withdrawal and solid-waste registers identify EPD's state permits.
+  # https://epd.georgia.gov/watershed-protection-branch-lists
+  # https://epd.georgia.gov/about-us/land-protection-branch/solid-waste/regulated-solid-waste-facilities
+  - id: epd
+    name: Georgia Department of Natural Resources - Environmental Protection Division
+    website: https://epd.georgia.gov/
+    permit_types: [npdes_discharge, stormwater_construction, air_construction, air_operating_title_v, solid_waste_facility, mining, water_rights]

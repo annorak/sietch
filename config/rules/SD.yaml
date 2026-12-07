@@ -1,0 +1,12 @@
+# Reviewed 2026-12-06 against DANR's One-Stop Permitting and Regulation Guide.
+state: SD
+rules:
+  - when: {kind: municipality, name_contains: City of Sioux Falls}
+    expect: [electrical, plumbing, mechanical]
+    note: "Sioux Falls' building-permit FAQ requires separate electrical, plumbing and mechanical permits for homeowner work and explains contractor integration with building permits. Census seed is CITY OF SIOUX FALLS. https://www.siouxfalls.gov/business-permits/permits-licenses-inspections/permits/building-permits/building-permit-faqs"
+not_applicable: []
+# TODO: Establish city/county adoption and administration of building/trade and
+# zoning codes; state environmental permitting is not local construction authority.
+# TODO: Verify local health/onsite responsibilities and municipal highway, fire,
+# event and alcohol approvals against actual Census governments/districts.
+# TODO: Resolve tribal-land jurisdiction independently for each state program.

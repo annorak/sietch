@@ -1,0 +1,13 @@
+# Reviewed 2026-12-06 against DEQ's catalog and DNRC's permit requirements.
+state: MT
+rules:
+  - when: {kind: municipality, name_contains: City of Missoula}
+    expect: [electrical, plumbing, mechanical]
+    note: "Missoula's city inspection requirements explicitly distinguish its mechanical, electrical and plumbing trade permits and require their final approvals before the building final. Census seed is CITY OF MISSOULA; county coverage is not inferred. https://www.ci.missoula.mt.us/m/faq?cat=127"
+not_applicable: []
+# TODO: Reconcile certified local building-code programs with the state Building
+# Codes Program before assigning city/county trade expectations or exclusions.
+# TODO: Identify local health/subdivision delegation, conservation-district
+# 310-stream permits and floodplain administrators. A DNRC or DEQ map location
+# alone does not establish which county/district issues an authorization.
+# TODO: Distinguish state stream/wetland authorizations from federal section 404.

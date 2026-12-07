@@ -1,0 +1,15 @@
+# Reviewed 2026-12-06. State assignments are in agencies/AZ.yaml.
+state: AZ
+rules:
+  - when: {kind: municipality, name_contains: City of Phoenix}
+    expect: [electrical, plumbing, mechanical, demolition]
+    note: "Phoenix ordinance G-7397 adopts the city permit requirements effective August 1, 2025, including regulated electrical/mechanical/plumbing work and demolition. Governmental and utility exceptions in section 101.2 remain applicable. Census seed is CITY OF PHOENIX. https://www.phoenix.gov/content/dam/phoenix/pddsite/documents/codes-ordinances/amendmentcodes/2024-ibc-ch1.pdf"
+not_applicable: []
+# TODO: Reconcile Census identities for Maricopa/Pima county air agencies and the
+# Pinal County Air Quality Control District before adding local NSR/Title V cells.
+# EPA documents their areas and authority; ADEQ retains specified source classes
+# and tribal permitting is separate. Do not infer a county from facility geography.
+# https://www.epa.gov/caa-permitting/clean-air-act-permitting-arizona
+# TODO: Establish city/county building/trade, health delegation, access/ROW and
+# zoning responsibilities. ADEQ's onsite/pool catalog does not prove every county
+# exercises delegated authority or identify historical delegation start dates.

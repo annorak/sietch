@@ -1,0 +1,33 @@
+# Reviewed and sampled through Fetcher 2026-12-06.
+# TODO: Obtain MDOT MiTRIP issued single-trip and extended oversize/overweight
+# register, including expired/cancelled and legacy records. Registered-company
+# ordering access is documented, not a reviewed public statewide data export.
+# https://www.michigan.gov/mdot/business/permits/oversize-overweight
+sources:
+  - issuer_id: us-mi-agency-egle
+    url: https://opendata.arcgis.com/datasets/d024a395bc994b3bb86ce77bd0684e4c_0.csv
+    platform: bulk_file
+    config:
+      url: https://opendata.arcgis.com/datasets/d024a395bc994b3bb86ce77bd0684e4c_0.csv
+      format: csv
+      bulk_review:
+        publisher: Michigan Department of Environment, Great Lakes, and Energy
+        evidence_url: https://www.michigan.gov/egle/about/organization/water-resources/cafo
+        scope: Whole official EGLE 2024 regulated-CAFO layer. Sample contains 272 rows across 40 counties, comprising 242 NPDES general-permit certificates of coverage and 30 individual NPDES permits. All sampled rows have PermitNumber, PermitCategory, PermitStatus, first/latest issuance dates and effective/expiration dates. Example MIG010260, Newaygo County, first and most recently issued 2016-09-27, Extended status. Preserve Extended and Expired rows; this is the 2024 reporting inventory rather than all Michigan discharge permits.
+        date_coverage: ReportYear is 2024 for all 272 rows. First-issued dates span 2003-08-26 through 2024-08-30; most-recent-issued dates span 2004-04-20 through 2024-08-30. Four permit date fields are populated for every sampled row.
+        history_gap: Annual inventory does not retain every prior permit action or represent all NPDES programs. Review the separately published 2023 and Pre2023 layers and later annual publications; obtain terminated/missing permits and intermediate renewals from MiEnviro. Permit status and the printed expiration date must be interpreted separately because many rows are Extended.
+    cells:
+      - {issuer_id: us-mi-agency-egle, permit_type: npdes_discharge}
+# TODO: Sample and register the other official annual CAFO layers separately;
+# 2024 metadata and service explicitly identify 2023 and Pre2023 layers.
+# https://gisagoegle.state.mi.us/arcgis/rest/services/EGLE/ConcentratedAnimalFeedingOperations/FeatureServer
+# https://www.arcgis.com/sharing/rest/content/items/d024a395bc994b3bb86ce77bd0684e4c/info/metadata/metadata.xml?format=default&output=html
+# TODO: Obtain stable statewide exports from MiEnviro. Site Map Explorer warns it
+# is not a complete site record and excludes some old material and draft records.
+# https://www.michigan.gov/egle/maps-data/mienviroportal/site-map-explorer
+# TODO: Resolve a public bulk URL from MLCC's active/escrowed search and establish
+# terminated-license retention. Licensing Lists exposes a query, not a fixed file.
+# https://www.michigan.gov/lara/bureau-list/lcc/licensing-list
+# The linked active/escrow query at customers.mlcc.michigan.gov could not be
+# sampled because its robots.txt request failed TLS connection through Fetcher.
+# https://customers.mlcc.michigan.gov/SoM_ActiveEscrowLicenseList

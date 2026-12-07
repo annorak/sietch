@@ -1,0 +1,17 @@
+# Reviewed 2026-12-06. No sampled supported bulk export confirmed.
+sources: []
+# OWR publishes water-quality/stormwater decisions and permit letters:
+# https://www.ri.gov/press/view/38624
+# https://dem.ri.gov/environmental-protection-bureau/water-resources/permitting
+# https://dem.ri.gov/owr-portal
+# TODO: Inspect public search/export contract and sample approved permits before
+# adding a supported bulk source. Publisher says most WQC/STW decisions after
+# 2017-01-01 have downloadable letters; that is not proof of complete history.
+# TODO: Reconcile legacy records and new OWR portal migration coverage.
+
+# TODO: Request RIDOT issued divisible/nondivisible OS/OW permits with IDs,
+# issue/expiry dates, routes and historical retention. Establish publication
+# independently from the regulation and any application portal; the rule grants
+# state-road authority and does not establish a public permit export.
+# https://rules.sos.ri.gov/regulations/Part/290-40-00-1
+# No highway source entry until a public permit-level export is sampled.

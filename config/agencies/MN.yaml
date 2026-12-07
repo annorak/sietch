@@ -1,0 +1,22 @@
+# Reviewed subset, 2026-12-06.
+agencies:
+  # MnDOT explicitly issues OSOW annual, seasonal and single-trip permits.
+  # https://www.dot.state.mn.us/cvo/oversize/index.html
+  - id: mndot
+    name: Minnesota Department of Transportation
+    website: https://www.dot.state.mn.us/
+    permit_types: [oversize_overweight]
+  # NPDES/SDS discharges and construction stormwater coverage are MPCA permits.
+  # https://www.pca.state.mn.us/business-with-us/wastewater-permits
+  # https://www.pca.state.mn.us/business-with-us/construction-stormwater
+  - id: mpca
+    name: Minnesota Pollution Control Agency
+    website: https://www.pca.state.mn.us/
+    permit_types: [npdes_discharge, stormwater_construction]
+  # Water appropriation over statutory thresholds and listed exemptions.
+  # https://www.dnr.state.mn.us/waters/watermgmt_section/appropriations/permits.html
+  # statute: Minnesota Statutes 103G.271.
+  - id: dnr
+    name: Minnesota Department of Natural Resources
+    website: https://www.dnr.state.mn.us/
+    permit_types: [water_rights]

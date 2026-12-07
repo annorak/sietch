@@ -1,0 +1,23 @@
+# Reviewed 2026-12-06. Agency assignments live in agencies/CT.yaml only.
+# https://portal.ct.gov/deep/permits-and-licenses/where-to-begin--users-guide-to-environmental-permits
+state: CT
+rules:
+  # Name and municipality kind checked against the seeded Census issuer table.
+  - when:
+      kind: municipality
+      name_contains: CITY OF BRIDGEPORT
+    expect:
+    - building
+    - electrical
+    - plumbing
+    - mechanical
+    - fire_construction
+    - demolition
+    note: Bridgeport Building Department explicitly lists building, electrical, plumbing, HVAC, fire-protection
+      and demolition permits. Swimming-pool construction is not assigned as a pool operating permit. https://www.bridgeportct.gov/government/departments/building-department
+not_applicable: []
+# TODO: Resolve municipal inland-wetlands agencies separately from DEEP 401
+# and federal 404 powers; no blanket municipal environmental rule. Research
+# town/district health jurisdictions, building/trades/zoning/fire, events and
+# small-cell; reconcile Siting Council powers and historic DEEP/DEP records.
+# TODO: Establish historical delegations and ingest cited seed evidence.
